@@ -25,6 +25,11 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - **Tests**: French/English token parity fixtures, unit tests for directives,
   comments, literals, includes, error recovery and source positions, and CLI
   integration tests.
+- **M03 — Parser and AST**: `ec-ast` shared AST and canonical bilingual
+  rendering; `ec-parser` recursive-descent parser with error recovery, localized
+  syntax diagnostics (`E-P` codes), pointer types/intrinsics, nested-pointer
+  `>>` splitting, and bilingual AST-parity fixtures. `ec check` now validates
+  lexical and syntax layers.
 
 ### Changed (Development Order 002)
 
@@ -54,10 +59,12 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Notes
 
-- Lexical analysis, bilingual diagnostics and the CLI lexical check are
-  implemented; parser/AST work (M03) continues on `feature/compiler-parser`;
-  semantics and C generation are planned (M04–M05).
+- Lexical analysis, bilingual diagnostics, parser/AST and the CLI lexical +
+  syntax check are implemented; semantic analysis and C generation are planned
+  (M04–M05).
+- Unsupported syntax is rejected explicitly with `E-P` diagnostics; recognition
+  of a keyword does not imply support.
 - ADR-009 and the ADR-010…015 type-system proposals await owner approval; no
   proposed semantics are implemented as frozen behaviour.
-- Parser and semantic diagnostics will reuse the same localization architecture
-  as the lexical stage.
+- Parser and semantic diagnostics reuse the same localization architecture as
+  the lexical stage (semantic messages arrive with M04).

@@ -4,6 +4,13 @@
    Status: DRAFT for M01 review. Only rules marked APPROVED are frozen.
    Rules marked PENDING must not be implemented.
 
+   M03 implementation note: the parser implements the approved declarations,
+   statements, pointer types/intrinsics and primary/parenthesized expressions.
+   Binary operators, control flow, structures, constants, read and boolean/null
+   literals are explicitly rejected with E-P diagnostics until their grammar
+   and precedence decisions are approved. Top-level declarations are rejected
+   (OQ-12).
+
    Terminals are written as "fr" | "en" pairs: the active language mode
    supplies exactly one spelling. The directive selects the mode.
 
@@ -97,9 +104,11 @@ write_statement     = ( "ecrire" | "write" ), expression, ";" ;
 (* --------------------------- Expressions ----------------------------- *)
 
 expression          = ? PENDING: operator precedence and complete expression
-                        grammar are not approved yet (OQ-09).
-                        Symbols are tokenized (see LANGUAGE_SPEC §4.6).
-                        Do not implement precedence until approved. ? ;
+                        grammar are not approved yet (OQ-09, ADR-015).
+                        M03 implements primary expressions only (literals,
+                        identifiers, pointer intrinsics, parenthesized
+                        expressions); binary operators are rejected with
+                        E-P0106 until precedence is approved. ? ;
 
 pointer_address_expression
                     = ( "PointeurAdresse" | "PointerAddress" ),

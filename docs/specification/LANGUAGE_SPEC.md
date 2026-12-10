@@ -235,6 +235,11 @@ Approved for the initial compiler line:
 | Conditionals | `si`/`if`, `sinon`/`else`, `choisir`/`switch`, `cas`/`case`, `defaut`/`default` | Vocabulary approved; grammar pending (`OQ-15`) |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | Vocabulary approved; grammar pending (`OQ-15`) |
 
+**M03 implementation status:** declarations, assignment, return, output and
+blocks parse in both modes. The pending rows above (input, conditionals, loops)
+and the `fixe`/`const` declaration are **rejected explicitly** with `E-P`
+diagnostics; they are never silently parsed as something else.
+
 ## 9. Expressions — PENDING precedence
 
 Operator precedence is **not yet approved** (`OQ-09`). The compiler front end
@@ -247,6 +252,12 @@ Assignment target grammar must support pointer intrinsics as lvalues:
 ```c
 PointeurValeur(ptr) = 20;
 ```
+
+**M03 implementation status:** the parser implements integer and string
+literals, identifiers, pointer intrinsics (`PointerAddress`, `PointerValue`) and
+parenthesized expressions. Binary operators, floating literals and boolean/null
+literals are rejected explicitly until ADR-013/015 are approved; this is
+intentional and tested.
 
 ## 10. Pointers
 

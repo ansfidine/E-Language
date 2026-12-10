@@ -1,11 +1,11 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-10
-**Branch of record for this work:** `feature/compiler-lexer` (foundation
-corrections under Development Order 002)
-**Reporting cycle:** M00 (governance) + M01 (specification drafts) + M02
-compiler foundation (lexer, diagnostics, CLI skeleton) + Order 002 corrections
-(identity, bilingual diagnostics, lexical audit, type-system ADRs).
+**Branch of record for this work:** `feature/compiler-parser` (M03 parser/AST,
+stacked on the corrected `feature/compiler-lexer` foundation)
+**Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections
+(identity, bilingual diagnostics, lexical audit, type-system ADRs) + M03
+(parser/AST).
 
 ## 1. Snapshot
 
@@ -18,25 +18,24 @@ compiler foundation (lexer, diagnostics, CLI skeleton) + Order 002 corrections
 | Bilingual lexer | Done (M02 scope) | `ec-lexer`, 67 unit tests + 3 parity tests |
 | Bilingual diagnostics | Implemented (lexical stage) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Skeleton done | `ec --version`, `--help`, `check`; 15 integration tests |
-| Type-system decisions | ADR-010 … ADR-015 proposed | Awaiting owner approval |
-| Parser / AST (M03) | In progress on `feature/compiler-parser` | See parser branch status |
+| CLI (`ec`) | Skeleton done | `ec --version`, `--help`, `check`; 18 integration tests |
+| Parser / AST (M03) | **Implemented** | `ec-ast` + `ec-parser`; 20 unit tests + 4 bilingual AST parity tests |
 | Semantics / types (M04) | Not started | — |
 | C backend (M05) | Not started | — |
 | Specification | Draft v0.1 | `docs/specification/` |
 | ADRs | ADR-001 … ADR-015 | `docs/adr/` |
 
-Quality gates — all passing locally at the foundation-corrections commit:
+Quality gates — all passing locally at the M03 commit:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  95 tests PASS
+cargo test --workspace                                  122 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 15 CLI integration, 10 diagnostics unit, 67 lexer unit, 3 bilingual
-parity.
+Test detail: 18 CLI integration, 10 diagnostics unit, 67 lexer unit, 3 lexer
+parity, 20 parser unit, 4 parser bilingual parity.
 
 ## 2. Delivered in this cycle
 
@@ -91,6 +90,22 @@ parity.
 - **Keyword audit:** exactly 37 approved entries registered; proposed/deferred
   vocabulary remains unregistered and is test-enforced.
 
+### M03 — Parser and AST
+
+- **`ec-ast`:** shared AST for programs, includes, functions/entry points,
+  parameters (including arrays), types (including nested pointers), blocks,
+  definitions, assignments, output/return statements and expressions; every
+  node carries source spans; `Program::canonical` renders a span-free,
+  language-free form for parity tests.
+- **`ec-parser`:** recursive-descent parser with syntax error recovery,
+  localized FR/EN diagnostics under stable `E-P` codes, explicit rejection of
+  every unsupported feature, and the `>>` type-close split for nested pointer
+  types.
+- **Bilingual AST parity:** French and English fixtures produce identical
+  canonical ASTs; invalid pairs produce equivalent diagnostic codes.
+- **CLI:** `ec check` now performs lexical **and syntax** validation; it still
+  does not claim semantic validation (M04 not implemented).
+
 ## 3. Environment (verified)
 
 | Tool | Version / status |
@@ -109,9 +124,10 @@ affected area.
 
 **Order 002 status update:** OQ-01 → proposed ADR-012 · OQ-02 → proposed
 ADR-010/011 · OQ-03/OQ-19 → ADR-009 revised for approval · OQ-09 → proposed
-ADR-013/014/015 · OQ-16 → lexer contract + parser strategy · OQ-20 → lexical
-stage resolved (parser/semantic stages follow). All remain pending owner
-approval.
+ADR-013/014/015 · OQ-12 → parser rejects top-level declarations explicitly ·
+OQ-14/OQ-15 → parser rejects structures/control flow explicitly · OQ-16 →
+nested pointer parsing implemented (`>>` split) · OQ-20 → lexical and parser
+stages resolved (semantic stage follows). All remain pending owner approval.
 
 | ID | Question | Blocks |
 |---|---|---|
@@ -144,25 +160,26 @@ approval.
 
 ## 5. Known limitations
 
-- `ec check` performs lexical analysis only on this branch; parser output is
-  developed on `feature/compiler-parser`.
-- No semantic analyzer, type checker or C backend exists yet.
-- Parser and semantic diagnostics will use the same localization architecture as
-  the lexical stage, but only the lexical catalog exists today.
-- The lexer recognises keyword tokens for later milestones (control flow,
-  structures); the parser rejects them until their grammar is approved and
-  implemented. Recognition does not imply support.
+- `ec check` performs lexical and syntax validation only; semantic analysis,
+  type checking and code generation are not implemented (M04–M05).
+- Parser and semantic diagnostics use the same localization architecture; parser
+  messages are implemented, semantic messages arrive with M04.
+- Unsupported features are rejected explicitly: control flow (`E-P0101`),
+  structures (`E-P0102`), constants (`E-P0103`), read (`E-P0104`), boolean/null
+  literals (`E-P0105`), binary operators (`E-P0106`, precedence pending),
+  floating literals (`E-P0107`) and top-level declarations (`E-P0108`, OQ-12).
+  Rejection is intentional, not a parser bug.
 - Type widths, string representation, literal typing, conversions and operator
-  precedence are **proposed** (ADR-010…015), not implemented.
-- No standard library exists; `#inclure<lib.eh>` is lexed but not resolved.
+  precedence remain **proposed** (ADR-010…015), not implemented.
+- No standard library exists; `#inclure<lib.eh>` is parsed but not resolved.
 - `.eo`/`.elib`/`.epkg` formats are documented as intended extensions only.
 
 ## 6. Recommended next actions
 
 1. Owner/architect approval of the Order 002 corrections, ADR-009 and the
    proposal set ADR-010…015.
-2. Review and merge `feature/compiler-lexer` into `develop` (PR open, no merge
-   without approval).
-3. Review M03 parser/AST work on `feature/compiler-parser` (stacked on the
-   corrected foundation).
-4. Decide the gating type questions (OQ-01, OQ-02, OQ-09) before M04/M05.
+2. Review and merge the two stacked PRs (lexer foundation, then parser) into
+   `develop`; no merge without approval.
+3. Start **M04**: symbol tables, scopes and type checking, reusing the AST and
+   the localized diagnostic architecture.
+4. Decide the gating type questions (OQ-01, OQ-02, OQ-09, OQ-17) before M05.

@@ -15,9 +15,10 @@ English, and then move to C with almost no new concepts to learn.
 | Secondary name | **EC — Easy C** |
 | Compiler command | `ec` |
 
-> **Status: pre-alpha.** Only the bilingual lexer front end exists today.
-> The language specification is a draft under review. Nothing here is usable
-> for real programs yet.
+> **Status: pre-alpha.** The compiler front end includes a bilingual lexer,
+> localized diagnostics and a parser/AST with enforced French/English parity.
+> Semantic analysis and C generation are next. Nothing here is usable for real
+> programs yet.
 
 ## Philosophy
 

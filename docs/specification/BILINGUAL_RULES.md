@@ -1,8 +1,8 @@
 # Bilingual Rules — v0.1 (draft)
 
 **Status:** Approved architecture (ADR-003, Master Specification §5).
-**Implementation status:** lexer parity implemented and enforced by tests;
-parser/semantic/codegen stages do not exist yet.
+**Implementation status:** lexer parity and parser/AST parity are implemented
+and test-enforced; semantic parity (types) follows with M04.
 
 ## 1. The parity contract
 
@@ -13,7 +13,8 @@ A feature is **complete** only when:
 1. It exists in both modes.
 2. French and English produce **identical token kinds** after the language
    directive.
-3. (Once built) both produce the same AST and semantically equivalent C.
+3. Both produce the same **canonical AST** (spans, language mode and keyword
+   spellings excluded; parity fixtures use identical identifiers).
 4. Positive and negative tests exist in both modes.
 5. Documentation lists both spellings (`KEYWORDS.md`).
 
@@ -78,9 +79,12 @@ For every language feature, both modes need:
 | Negative (rejected, expected diagnostic code) | required | required |
 | Token/AST parity | compared against the other mode | compared against the other mode |
 
-Shared fixtures live in `tests/lexer/fixtures/{fr,en}/`; the parity test
-(`compiler/lexer/tests/bilingual_parity.rs`) asserts identical token kinds after
-the directive.
+Shared fixtures live in `tests/lexer/fixtures/{fr,en}/` (token parity) and
+`tests/parser/fixtures/{fr,en}/` (canonical AST parity). The parser test asserts
+identical canonical ASTs for equivalent programs; translated variable names
+(`nom`/`name`) are a documentation choice, so parity fixtures keep identifiers
+identical. Invalid fixture pairs are asserted to produce the same diagnostic
+codes.
 
 ## 6. Vocabulary guidance
 
