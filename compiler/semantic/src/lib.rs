@@ -19,8 +19,9 @@ pub use analyzer::{
     analyze, analyze_with_options, analyze_without_prelude, SemanticOptions, SemanticOutput,
 };
 pub use hir::{
-    HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirExprKind, HirFunction, HirInclude,
-    HirParam, HirProgram, HirReturn, HirStmt,
+    HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
+    HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
+    HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
 };
 pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
 pub use symbols::{Scope, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, SymbolTable};

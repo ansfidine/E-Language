@@ -10,8 +10,9 @@
 //! Statuses are documented in `docs/specification/KEYWORDS.md`:
 //!
 //! - Approved vocabulary is registered here.
-//! - Textual logical operators (`et`/`and`, …) are **not** registered: they
-//!   require final approval.
+//! - Textual logical operators (`et`/`and`, `ou`/`or`, `non`/`not`) are
+//!   registered by Development Order 007 and map to the same token kinds as
+//!   `&&`, `||` and `!`.
 //! - OOP vocabulary (`modele`/`blueprint`, …) is deferred to the v2.0
 //!   milestone and is **not** registered.
 //! - Memory intrinsics (`MemoireAllouer`, …) are proposed for a later phase and
@@ -200,6 +201,22 @@ pub const KEYWORDS: &[Keyword] = &[
         english: "continue",
         kind: TokenKind::Continue,
     },
+    // Logical operators (DO007): named and symbolic forms share token kinds.
+    Keyword {
+        french: "et",
+        english: "and",
+        kind: TokenKind::AndAnd,
+    },
+    Keyword {
+        french: "ou",
+        english: "or",
+        kind: TokenKind::OrOr,
+    },
+    Keyword {
+        french: "non",
+        english: "not",
+        kind: TokenKind::Bang,
+    },
     // Data structures.
     Keyword {
         french: "structure",
@@ -337,11 +354,6 @@ mod tests {
 
     #[test]
     fn pending_and_deferred_vocabulary_is_not_registered() {
-        // Textual logical operators: pending approval.
-        for word in ["et", "and", "ou", "or", "non", "not"] {
-            assert_eq!(lookup(LanguageMode::French, word), None, "{word}");
-            assert_eq!(lookup(LanguageMode::English, word), None, "{word}");
-        }
         // OOP vocabulary: deferred to v2.0.
         for word in ["modele", "blueprint", "classe", "class"] {
             assert_eq!(lookup(LanguageMode::French, word), None, "{word}");
@@ -350,12 +362,25 @@ mod tests {
     }
 
     #[test]
-    fn registry_contains_39_approved_keywords() {
-        // M04.2 (ADR-014): explicit conversion syntax adds the bilingual
-        // `convertir`/`convert` entry. 8 core + 1 conversion + 10 types
-        // + 3 literals + 5 conditionals + 5 loops + 4 structures
+    fn registry_contains_42_approved_keywords() {
+        // M04.2 added conversion syntax. DO007 adds the three textual logical
+        // operators. 8 core + 1 conversion + 10 types + 3 literals
+        // + 5 conditionals + 5 loops + 3 logical + 4 structures
         // + 3 pointer keywords.
-        assert_eq!(KEYWORDS.len(), 39);
+        assert_eq!(KEYWORDS.len(), 42);
+    }
+
+    #[test]
+    fn textual_logical_operators_share_symbolic_token_kinds() {
+        assert_eq!(lookup(LanguageMode::French, "et"), Some(TokenKind::AndAnd));
+        assert_eq!(
+            lookup(LanguageMode::English, "and"),
+            Some(TokenKind::AndAnd)
+        );
+        assert_eq!(lookup(LanguageMode::French, "ou"), Some(TokenKind::OrOr));
+        assert_eq!(lookup(LanguageMode::English, "or"), Some(TokenKind::OrOr));
+        assert_eq!(lookup(LanguageMode::French, "non"), Some(TokenKind::Bang));
+        assert_eq!(lookup(LanguageMode::English, "not"), Some(TokenKind::Bang));
     }
 
     #[test]

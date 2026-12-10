@@ -75,6 +75,74 @@ pub enum HirStmt {
     Assign(HirAssign),
     Display(HirExpr),
     Return(HirReturn),
+    If(HirIf),
+    While(HirWhile),
+    For(Box<HirFor>),
+    DoWhile(HirDoWhile),
+    Break(HirBreak),
+    Continue(HirContinue),
+}
+
+/// Typed conditional statement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirIf {
+    pub condition: HirExpr,
+    pub then_block: HirBlock,
+    pub else_branch: Option<HirElseBranch>,
+    pub span: Span,
+}
+
+/// Typed else arm; `else if` is recursive.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HirElseBranch {
+    Block(HirBlock),
+    If(Box<HirIf>),
+}
+
+/// Typed while loop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirWhile {
+    pub condition: HirExpr,
+    pub body: HirBlock,
+    pub span: Span,
+}
+
+/// Typed for loop with its initializer scope.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirFor {
+    pub scope: ScopeId,
+    pub initializer: Option<HirForInitializer>,
+    pub condition: Option<HirExpr>,
+    pub update: Option<HirAssign>,
+    pub body: HirBlock,
+    pub span: Span,
+}
+
+/// Typed for initializer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HirForInitializer {
+    Define(HirDefine),
+    Assign(HirAssign),
+}
+
+/// Typed do-while loop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirDoWhile {
+    pub body: HirBlock,
+    pub condition: HirExpr,
+    pub span: Span,
+}
+
+/// Typed `break` statement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirBreak {
+    pub span: Span,
+}
+
+/// Typed `continue` statement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirContinue {
+    pub span: Span,
 }
 
 /// A typed variable declaration.

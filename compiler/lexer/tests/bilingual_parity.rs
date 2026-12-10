@@ -72,6 +72,11 @@ fn header_free_hello_fixtures_have_identical_token_kinds() {
 }
 
 #[test]
+fn control_flow_fixtures_have_identical_token_kinds() {
+    assert_pair_parity("control_flow.e");
+}
+
+#[test]
 fn include_directive_paths_match_across_modes() {
     let french = kinds_of("fr/hello.e");
     let english = kinds_of("en/hello.e");

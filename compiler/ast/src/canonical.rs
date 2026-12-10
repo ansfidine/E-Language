@@ -9,8 +9,9 @@
 //! programs compare equal.
 
 use crate::{
-    AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, Item,
-    Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp,
+    AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, ElseBranch, Expr,
+    ForInitializer, FunctionDecl, Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef,
+    UnaryOp,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -87,7 +88,72 @@ fn write_stmt(out: &mut String, statement: &Stmt) {
         Stmt::Assign(assign) => write_assign(out, assign),
         Stmt::Display(display) => write_display(out, display),
         Stmt::Return(ret) => write_return(out, ret),
+        Stmt::If(statement) => write_if(out, statement),
+        Stmt::While(statement) => {
+            out.push_str("(while ");
+            write_expr(out, &statement.condition);
+            out.push(' ');
+            write_block(out, &statement.body);
+            out.push(')');
+        }
+        Stmt::For(statement) => write_for(out, statement),
+        Stmt::DoWhile(statement) => {
+            out.push_str("(do ");
+            write_block(out, &statement.body);
+            out.push(' ');
+            write_expr(out, &statement.condition);
+            out.push(')');
+        }
+        Stmt::Break(_) => out.push_str("(break)"),
+        Stmt::Continue(_) => out.push_str("(continue)"),
     }
+}
+
+fn write_if(out: &mut String, statement: &crate::IfStmt) {
+    out.push_str("(if ");
+    write_expr(out, &statement.condition);
+    out.push(' ');
+    write_block(out, &statement.then_block);
+    if let Some(else_branch) = &statement.else_branch {
+        out.push(' ');
+        match else_branch {
+            ElseBranch::Block(block) => {
+                out.push_str("(else ");
+                write_block(out, block);
+                out.push(')');
+            }
+            ElseBranch::If(nested) => {
+                out.push_str("(else ");
+                write_if(out, nested);
+                out.push(')');
+            }
+        }
+    }
+    out.push(')');
+}
+
+fn write_for(out: &mut String, statement: &crate::ForStmt) {
+    out.push_str("(for ");
+    match &statement.initializer {
+        Some(ForInitializer::Define(define)) => write_define(out, define),
+        Some(ForInitializer::Assign(assign)) => write_assign(out, assign),
+        None => out.push_str("(none)"),
+    }
+    out.push(' ');
+    if let Some(condition) = &statement.condition {
+        write_expr(out, condition);
+    } else {
+        out.push_str("(none)");
+    }
+    out.push(' ');
+    if let Some(update) = &statement.update {
+        write_assign(out, update);
+    } else {
+        out.push_str("(none)");
+    }
+    out.push(' ');
+    write_block(out, &statement.body);
+    out.push(')');
 }
 
 fn write_define(out: &mut String, define: &DefineStmt) {
@@ -206,6 +272,14 @@ fn binary_name(op: BinaryOp) -> &'static str {
         BinaryOp::Multiply => "mul",
         BinaryOp::Divide => "div",
         BinaryOp::Remainder => "mod",
+        BinaryOp::Equal => "eq",
+        BinaryOp::NotEqual => "ne",
+        BinaryOp::Less => "lt",
+        BinaryOp::LessEqual => "le",
+        BinaryOp::Greater => "gt",
+        BinaryOp::GreaterEqual => "ge",
+        BinaryOp::LogicalAnd => "and",
+        BinaryOp::LogicalOr => "or",
     }
 }
 
@@ -213,6 +287,7 @@ fn unary_name(op: UnaryOp) -> &'static str {
     match op {
         UnaryOp::Plus => "pos",
         UnaryOp::Negate => "neg",
+        UnaryOp::Not => "not",
     }
 }
 

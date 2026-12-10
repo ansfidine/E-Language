@@ -1,9 +1,9 @@
 # Compiler Architecture — v0.1
 
-**Status:** Describes the implemented compiler through M05 for the approved
-pre-alpha subset: front end, typed HIR, deterministic C17 backend, checked
-runtime, native toolchain invocation and native tests. Later language features
-remain explicitly deferred.
+**Status:** Describes the implemented compiler through M06 for the approved
+pre-alpha subset: front end, typed HIR (including structured control flow),
+deterministic C17 backend, checked runtime, native toolchain invocation and
+native tests. Arrays/structures/dynamic strings/file I/O remain deferred.
 
 ## 1. Principles
 
@@ -35,7 +35,7 @@ E source (.e)
 [4] Semantic analysis (symbols, scopes, resolution) ── implemented (M04.1)
    │
    ▼
-[5] Type checker + typed HIR                     ── implemented (M04.2/DO006)
+[5] Type checker + typed HIR + control flow      ── implemented (M04.2/DO006/M06)
    │
    ▼
 [6] C17 code generator (`ec-codegen`)            ── implemented (M05)
@@ -81,7 +81,7 @@ committed.
 | `LexOutput` | `ec-lexer` | Detected mode, tokens, diagnostics |
 | `SymbolId` / `ScopeId` / `TypeId` | `ec-semantic` / `ec-types` | Stable identifiers for declarations, scopes and written types |
 | `SymbolTable` / `Scope` / `Symbol` | `ec-semantic` | Declarations, categories, scopes, lookup |
-| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Fully typed HIR: resolved symbols/types, operators, calls, conversions, pointer ops, spans |
+| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Fully typed HIR: resolved symbols/types, operators, calls, conversions, pointer ops, control-flow statements, spans |
 | `GeneratedC` | `ec-codegen` | C17 source, native dependency manifest, entry-point metadata |
 | `PreludeProgram` | `ec-codegen` | Validated/analyzed ELib Prelude source used for lowering |
 
@@ -380,9 +380,9 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | Semantic unit tests (symbols, scopes, resolution, signatures, types, arithmetic, conversions, calls, pointers, Prelude) | `compiler/semantic/src/tests.rs` | Implemented (M04.2) |
 | Type-table tests | `compiler/types/src/lib.rs` | Implemented (M04.2) |
 | Semantic CLI tests | `compiler/cli/tests/cli.rs` + `tests/semantic/fixtures/` | Implemented |
-| Codegen unit tests (C output, types, strings, pointers, determinism, backend errors) | `compiler/codegen/src/tests.rs` | Implemented (M05) |
-| Native execution tests (FR/EN hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, runtime traps, spaces, failures) | `compiler/cli/tests/native.rs` | Implemented (M05) |
-| ASan/UBSan script (builtin + portable arithmetic fallback) | `scripts/sanitizers.sh` + `tests/native/` | Implemented (M05, Unix) |
+| Codegen unit tests (C output, types, strings, pointers, control flow, short-circuit guards, determinism, backend errors) | `compiler/codegen/src/tests.rs` | Implemented (M05/M06) |
+| Native execution tests (FR/EN hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, runtime traps, spaces, failures, control flow, recursion, short-circuiting) | `compiler/cli/tests/native.rs` | Implemented (M05/M06) |
+| ASan/UBSan script (builtin + portable arithmetic fallback, control flow) | `scripts/sanitizers.sh` + `tests/native/` | Implemented (M05/M06, Unix) |
 | Fuzzing / regression suites | planned | M26 |
 
 AST parity is asserted on the **canonical AST** (`Program::canonical`): source

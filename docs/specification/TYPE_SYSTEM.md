@@ -1,4 +1,4 @@
-# E Language Type System — v0.3 (M05 native subset)
+# E Language Type System — v0.4 (M05 hardening + M06 control flow)
 
 **Status:** Primitive and pointer types, literal typing, checked constant and
 runtime arithmetic, conversions, calls and native C17 execution are implemented
@@ -109,6 +109,10 @@ semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
 - Return checking covers the supported straight-line/nested-block subset: return
   values must match the declared type; non-void functions need a return; void
   functions cannot return a value.
+- M06 definite-return analysis is last-statement based: an `if` guarantees a
+  return only when all branches do; `do` inherits its body; `while`/`for` are
+  conservative because they may execute zero times and are not assumed to
+  terminate.
 
 ## 7. Literal typing (ADR-013)
 
@@ -162,6 +166,30 @@ M05 policy (tested):
 - Strings are written with `fwrite` and their explicit byte length, preserving
   embedded NUL and UTF-8; characters are encoded to UTF-8 by a runtime helper.
 - No user string is ever used as a C format string.
+
+## 9.1 Comparisons and logical expressions (M06)
+
+- `== != < <= > >=` yield `boolean`.
+- Numeric operands use the approved common-type/widening rules; literal typing
+  is symmetric. Boolean equality/inequality is supported; boolean ordering is
+  rejected. Character comparisons use Unicode scalar code-point order.
+- String equality/ordering and pointer comparisons remain deferred.
+- IEEE-754 comparison behavior applies, including NaN (`NaN == NaN` is false,
+  `NaN != NaN` is true).
+- `et`/`and`/`&&`, `ou`/`or`/`||` and `non`/`not`/`!` require boolean operands
+  and short-circuit left-to-right. The right operand is evaluated at most once
+  and only when required.
+- Bitwise/shift operators remain unsupported.
+
+## 9.2 Control-flow typing (M06)
+
+- Conditions require `boolean`; numeric truthiness is rejected (`E-T0020`).
+- Curly braces are mandatory for branches and loop bodies.
+- Branch and loop bodies have lexical scopes; `for` initializer variables are
+  scoped to the loop.
+- `break`/`continue` outside a loop are rejected (`E-T0021`); nested loops target
+  the nearest enclosing loop.
+- Invalid comparison/logical operands use `E-T0022`/`E-T0023`.
 
 ## 10. Typed HIR
 

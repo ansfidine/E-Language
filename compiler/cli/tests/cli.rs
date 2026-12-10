@@ -663,3 +663,51 @@ fn failed_translation_preserves_an_existing_output_file() {
         b"ORIGINAL-C"
     );
 }
+
+#[test]
+fn check_accepts_control_flow_examples() {
+    for relative in [
+        "examples/en/factorial.e",
+        "examples/fr/factorial.e",
+        "examples/en/fibonacci.e",
+        "examples/fr/fibonacci.e",
+        "examples/en/control_flow.e",
+        "examples/fr/control_flow.e",
+    ] {
+        let output = ec()
+            .arg("check")
+            .arg(fixture(relative))
+            .output()
+            .expect("run ec");
+        assert!(
+            output.status.success(),
+            "{} stderr: {}",
+            relative,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn semantic_control_flow_errors_are_localized() {
+    let workspace = TempWorkspace::new("control-flow-errors");
+    let numeric = workspace.path.join("numeric.e");
+    std::fs::write(
+        &numeric,
+        "@lang en;\nfunction main() { if (19) { display 1; } return 0; }\n",
+    )
+    .expect("write numeric condition");
+    let output = ec().arg("check").arg(&numeric).output().expect("run ec");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("E-T0020"));
+
+    let outside = workspace.path.join("outside.e");
+    std::fs::write(
+        &outside,
+        "@lang fr;\nfonction principal() { arreter; returner 0; }\n",
+    )
+    .expect("write loop control");
+    let output = ec().arg("check").arg(&outside).output().expect("run ec");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("E-T0021"));
+}

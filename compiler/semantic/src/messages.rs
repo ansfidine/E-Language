@@ -17,6 +17,13 @@ pub(crate) enum TypeContext {
     Return,
 }
 
+/// Loop-control statement kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoopControl {
+    Break,
+    Continue,
+}
+
 /// Specific invalid pointer operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerProblem {
@@ -98,6 +105,20 @@ pub(crate) enum SemanticMessage {
     },
     InvalidAssignmentTarget,
     InvalidCharacter,
+    InvalidCondition {
+        found: String,
+    },
+    LoopControlOutsideLoop {
+        control: LoopControl,
+    },
+    InvalidComparisonOperands {
+        left: String,
+        right: String,
+        operator: String,
+    },
+    InvalidLogicalOperand {
+        found: String,
+    },
 }
 
 impl SemanticMessage {
@@ -128,6 +149,10 @@ impl SemanticMessage {
             Self::FunctionUsedAsValue { .. } => "E-T0017",
             Self::InvalidAssignmentTarget => "E-T0018",
             Self::InvalidCharacter => "E-T0019",
+            Self::InvalidCondition { .. } => "E-T0020",
+            Self::LoopControlOutsideLoop { .. } => "E-T0021",
+            Self::InvalidComparisonOperands { .. } => "E-T0022",
+            Self::InvalidLogicalOperand { .. } => "E-T0023",
         }
     }
 
@@ -237,6 +262,24 @@ impl SemanticMessage {
             }
             Self::InvalidAssignmentTarget => "this expression is not assignable".to_string(),
             Self::InvalidCharacter => "invalid character value".to_string(),
+            Self::InvalidCondition { found } => format!(
+                "a condition must have type `boolean`, found `{found}`; numeric truthiness is not supported"
+            ),
+            Self::LoopControlOutsideLoop { control } => format!(
+                "`{}` is only allowed inside a loop",
+                match control {
+                    LoopControl::Break => "break/arreter",
+                    LoopControl::Continue => "continue/suivant",
+                }
+            ),
+            Self::InvalidComparisonOperands {
+                left,
+                right,
+                operator,
+            } => format!("cannot compare `{left}` and `{right}` with `{operator}`"),
+            Self::InvalidLogicalOperand { found } => format!(
+                "logical operators require `boolean` operands, found `{found}`"
+            ),
         }
     }
 
@@ -321,6 +364,24 @@ impl SemanticMessage {
             }
             Self::InvalidAssignmentTarget => "cette expression n'est pas assignable".to_string(),
             Self::InvalidCharacter => "valeur de caractère invalide".to_string(),
+            Self::InvalidCondition { found } => format!(
+                "une condition doit être de type `booleen`, trouvé `{found}` ; la vérité numérique implicite n'est pas prise en charge"
+            ),
+            Self::LoopControlOutsideLoop { control } => format!(
+                "`{}` n'est autorisé qu'à l'intérieur d'une boucle",
+                match control {
+                    LoopControl::Break => "arreter/break",
+                    LoopControl::Continue => "suivant/continue",
+                }
+            ),
+            Self::InvalidComparisonOperands {
+                left,
+                right,
+                operator,
+            } => format!("comparaison impossible entre `{left}` et `{right}` avec `{operator}`"),
+            Self::InvalidLogicalOperand { found } => format!(
+                "les opérateurs logiques exigent des opérandes `booleen`, trouvé `{found}`"
+            ),
         }
     }
 }

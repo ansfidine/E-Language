@@ -12,7 +12,7 @@ adjusted through project governance.
 |---|---|---|---|
 | v0.0.1 | Foundation | M00–M01 | **In review** |
 | v0.1.0 | First working compiler | M02–M05 | **Native subset implemented**; release prepared for review |
-| v0.2.0 | Core programming | M06–M08 | Planned |
+| v0.2.0 | Core programming | M06–M08 | **M06 implemented** (structured control flow); M07–M08 pending |
 | v0.3.0 | Data structures | M09 | Planned |
 | v0.4.0 | Pointers and memory | M10 | Planned |
 | v0.5.0 | Modular programming + library | M11–M12 | Planned |
@@ -48,7 +48,8 @@ adjusted through project governance.
 | M03.1 | Language syntax refinement: display/file-write separation, EC identity, math naming, ADR revisions, M04 plan | **Implemented** (Development Order 003) |
 | M04.1 | Semantic infrastructure: symbols, scopes, resolution, signatures, HIR, localized diagnostics | **Implemented** (Development Order 004) |
 | M04.2 | Type system: primitives, pointers, literals, arithmetic, conversions, calls, Prelude, typed HIR | **Implemented** (DO005; DO006 corrections applied) |
-| M05 | C17 code generation, checked runtime, GCC/Clang/MSVC integration, native executables, Prelude bootstrap, native tests | **Implemented** (Development Order 006; `.eo` objects remain future) |
+| M05 | C17 code generation, checked runtime, GCC/Clang/MSVC integration, native executables, Prelude bootstrap, native tests | **Implemented** (DO006; hardened by DO007) |
+| M06 | Conditions, else-if, comparisons, logical/short-circuit operators, while/for/do, break/continue, definite returns, recursion | **Implemented** (Development Order 007) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -142,12 +143,12 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of the DO006 corrections, M05 native backend and
-   ADR-021 decision record.
-2. Review and merge the stacked PRs (lexer, parser, semantic) in order; no merge
-   without explicit authorization.
-3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
-4. Issue the next development order for M06 (control flow and comparisons) or an
-   approved library milestone; do not start it implicitly.
-5. Resolve remaining gated items: dynamic strings, null semantics, include
-   resolution, file I/O, pointer arithmetic/casts, overloads and package metadata.
+1. Owner/architect review of the DO007 hardening and M06 evidence.
+2. Review and merge the stacked PRs (lexer, parser, semantic, M06) in order; no
+   merge without explicit authorization.
+3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization, keeping the
+   release baseline separate from unfinished M07 work.
+4. Issue the next development order (M07); do not start it implicitly.
+5. Resolve remaining gated items: switch statements, dynamic strings, null
+   semantics, include resolution, file I/O, pointer arithmetic/casts, overloads
+   and package metadata.

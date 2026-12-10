@@ -949,3 +949,315 @@ fn long_arithmetic_chains_lower_and_execute() {
     let output = run_source("long-expression", &source);
     assert_stdout(&output, "120\n");
 }
+
+#[test]
+fn french_and_english_conditionals_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let french = run_source(
+        "conditional-fr",
+        "@lang fr;\nfonction principal() { definir entier age = 19; si (age >= 18) { afficher \"Majeur\"; } sinon { afficher \"Mineur\"; } returner 0; }\n",
+    );
+    assert_stdout(&french, "Majeur\n");
+    let english = run_source(
+        "conditional-en",
+        "@lang en;\nfunction main() { define integer age = 17; if (age >= 18) { display \"Adult\"; } else { display \"Minor\"; } if (true) { display \"Always\"; } return 0; }\n",
+    );
+    assert_stdout(&english, "Minor\nAlways\n");
+}
+
+#[test]
+fn while_and_do_while_loop_semantics_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let zero_iterations = run_source(
+        "while-zero",
+        "@lang en;\nfunction main() { define integer i = 3; while (i < 3) { display i; i = i + 1; } display 9; return 0; }\n",
+    );
+    assert_stdout(&zero_iterations, "9\n");
+
+    let do_once = run_source(
+        "do-once",
+        "@lang en;\nfunction main() { define integer i = 9; do { display i; i = i + 1; } while (i < 10); while (true) { display 7; break; } return 0; }\n",
+    );
+    assert_stdout(&do_once, "9\n7\n");
+
+    let while_continue = run_source(
+        "while-continue",
+        "@lang en;\nfunction main() { define integer i = 0; while (i < 3) { i = i + 1; if (i == 2) { continue; } display i; } return 0; }\n",
+    );
+    assert_stdout(&while_continue, "1\n3\n");
+
+    let do_continue = run_source(
+        "do-continue",
+        "@lang en;\nfunction main() { define integer i = 0; do { i = i + 1; if (i < 3) { continue; } display i; } while (i < 4); return 0; }\n",
+    );
+    assert_stdout(&do_continue, "3\n4\n");
+}
+
+#[test]
+fn factorial_and_fibonacci_reference_programs_execute() {
+    if !ensure_native() {
+        return;
+    }
+    for file in ["examples/en/factorial.e", "examples/fr/factorial.e"] {
+        let output = ec().arg("run").arg(fixture(file)).output().expect("run ec");
+        assert_stdout(&output, "120\n");
+    }
+    for file in ["examples/en/fibonacci.e", "examples/fr/fibonacci.e"] {
+        let output = ec().arg("run").arg(fixture(file)).output().expect("run ec");
+        assert_stdout(&output, "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n");
+    }
+}
+
+#[test]
+fn factorial_overflow_inside_a_loop_is_checked() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "factorial-overflow",
+        "@lang en;\n\
+         function integer factorial(integer number) {\n\
+             define integer result = 1;\n\
+             for (define integer i = 2; i <= number; i = i + 1) { result = multiplication(result, i); }\n\
+             return result;\n\
+         }\n\
+         function main() { display factorial(13); return 0; }\n",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0003"));
+    assert!(
+        stderr.contains("program.e:") || stderr.contains("elib/prelude/arithmetic.e:"),
+        "missing source mapping: {stderr}"
+    );
+}
+
+#[test]
+fn runtime_source_mapping_inside_a_loop_points_to_the_operation() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-source-map",
+        "@lang en;\n\
+         function main() {\n\
+             define integer result = 1;\n\
+             for (define integer i = 2; i <= 13; i = i + 1) { result = result * i; }\n\
+             display result;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0003"), "{stderr}");
+    assert!(stderr.contains("program.e:4"), "{stderr}");
+}
+
+#[test]
+fn break_and_continue_preserve_for_loop_update_and_nesting() {
+    if !ensure_native() {
+        return;
+    }
+    let for_flow = run_source(
+        "break-continue",
+        "@lang en;\n\
+         function main() {\n\
+             for (define integer i = 0; i < 10; i = i + 1) {\n\
+                 if (i == 3) { continue; }\n\
+                 if (i == 6) { break; }\n\
+                 display i;\n\
+             }\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(&for_flow, "0\n1\n2\n4\n5\n");
+
+    let nested = run_source(
+        "nested-loops",
+        "@lang en;\n\
+         function main() {\n\
+             for (define integer i = 0; i < 3; i = i + 1) {\n\
+                 for (define integer j = 0; j < 3; j = j + 1) {\n\
+                     if (j == 1) { continue; }\n\
+                     if (j == 2) { break; }\n\
+                     display i * 10 + j;\n\
+                 }\n\
+             }\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(&nested, "0\n10\n20\n");
+}
+
+#[test]
+fn short_circuit_logical_operators_are_lazy_and_exactly_once() {
+    if !ensure_native() {
+        return;
+    }
+    let skipped = run_source(
+        "short-circuit-skip",
+        "@lang en;\n\
+         function boolean explode() { define integer zero = 0; display 99; display 1 / zero; return true; }\n\
+         function boolean tick() { display 7; return true; }\n\
+         function main() {\n\
+             display false and explode();\n\
+             display true or explode();\n\
+             display false && !explode();\n\
+             display true || !explode();\n\
+             display true and tick();\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(&skipped, "false\ntrue\nfalse\ntrue\n7\ntrue\n");
+
+    let evaluated = run_source(
+        "short-circuit-evaluate",
+        "@lang en;\n\
+         function boolean explode() { define integer zero = 0; display 1 / zero; return true; }\n\
+         function main() { display true and explode(); return 0; }\n",
+    );
+    assert_eq!(evaluated.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&evaluated.stderr).contains("E-R0004"));
+}
+
+#[test]
+fn comparisons_cover_numeric_boolean_float_and_character_cases() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "comparisons",
+        "@lang en;\n\
+         function main() {\n\
+             display 1 == 1;\n\
+             display 1 != 2;\n\
+             display 2 < 3;\n\
+             display 3 <= 3;\n\
+             display 4 > 3;\n\
+             display 4 >= 5;\n\
+             define boolean yes = true;\n\
+             define boolean no = false;\n\
+             display yes == yes;\n\
+             display yes != no;\n\
+             display 'a' < 'é';\n\
+             define double nan = 0.0 / 0.0;\n\
+             display nan == nan;\n\
+             display nan != nan;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(
+        &output,
+        "true\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn recursive_factorial_and_definite_returns_execute() {
+    if !ensure_native() {
+        return;
+    }
+    for source in [
+        "@lang en;\nfunction integer factorial(integer number) { if (number <= 1) { return 1; } return number * factorial(number - 1); }\nfunction main() { display factorial(5); return 0; }\n",
+        "@lang fr;\nfonction entier factorielle(entier nombre) { si (nombre <= 1) { returner 1; } returner nombre * factorielle(nombre - 1); }\nfonction principal() { afficher factorielle(5); returner 0; }\n",
+    ] {
+        let output = run_source("recursive-factorial", source);
+        assert_stdout(&output, "120\n");
+    }
+}
+
+#[test]
+fn logical_precedence_and_negation_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "precedence",
+        "@lang en;\n\
+         function main() {\n\
+             display 1 + 2 * 3 == 7 and not false or false;\n\
+             display (1 + 2) * 3 == 9 && !false;\n\
+             display not (1 < 2) or 2 < 3;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(&output, "true\ntrue\ntrue\n");
+}
+
+#[test]
+fn for_loop_omitted_clauses_and_break_are_supported() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "for-empty",
+        "@lang en;\nfunction main() { define integer i = 0; for (;;) { display i; break; } return 0; }\n",
+    );
+    assert_stdout(&output, "0\n");
+}
+
+#[test]
+fn control_flow_debug_and_release_are_equivalent() {
+    if !ensure_native() {
+        return;
+    }
+    let source = fixture("examples/en/factorial.e");
+    let debug = ec()
+        .arg("run")
+        .arg(&source)
+        .arg("--debug")
+        .output()
+        .expect("debug");
+    let release = ec()
+        .arg("run")
+        .arg(&source)
+        .arg("--release")
+        .output()
+        .expect("release");
+    assert!(debug.status.success());
+    assert!(release.status.success());
+    assert_eq!(debug.stdout, release.stdout);
+    assert_eq!(debug.stdout, b"120\n");
+}
+
+#[test]
+fn french_named_logical_operators_short_circuit() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "logical-fr",
+        "@lang fr;\n\
+         fonction booleen exploser() { definir entier zero = 0; afficher 1 / zero; returner vrai; }\n\
+         fonction principal() {\n\
+             afficher faux et exploser();\n\
+             afficher vrai ou exploser();\n\
+             afficher non faux;\n\
+             returner 0;\n\
+         }\n",
+    );
+    assert_stdout(&output, "faux\nvrai\nvrai\n");
+}
+
+#[test]
+fn division_by_zero_inside_a_loop_condition_is_checked_every_iteration() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-condition-error",
+        "@lang en;\nfunction main() { define integer zero = 0; while (1 / zero == 0) { display 1; } return 0; }\n",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("E-R0004"));
+
+    let break_skips_condition = run_source(
+        "do-break-condition",
+        "@lang en;\nfunction main() { define integer zero = 0; do { display 1; break; } while (1 / zero == 0); return 0; }\n",
+    );
+    assert_stdout(&break_skips_condition, "1\n");
+}

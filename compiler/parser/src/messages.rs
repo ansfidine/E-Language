@@ -82,7 +82,7 @@ impl ParserMessage {
                 expected_english(*what)
             ),
             Self::UnsupportedControlFlow { keyword } => format!(
-                "`{keyword}` statements are not supported yet (control flow is planned for M06–M07)"
+                "`{keyword}` is not supported in this control-flow subset (switch/case is deferred)"
             ),
             Self::UnsupportedStructure { keyword } => format!(
                 "`{keyword}` declarations are not supported yet (data structures are planned for M09)"
@@ -117,7 +117,7 @@ impl ParserMessage {
                 format!("attendu {}, trouvé {found}", expected_french(*what))
             }
             Self::UnsupportedControlFlow { keyword } => format!(
-                "les instructions `{keyword}` ne sont pas encore prises en charge (flux de contrôle prévu pour M06–M07)"
+                "`{keyword}` n'est pas pris en charge dans ce sous-ensemble de flux de contrôle (choisir/cas est différé)"
             ),
             Self::UnsupportedStructure { keyword } => format!(
                 "les déclarations `{keyword}` ne sont pas encore prises en charge (structures prévues pour M09)"
@@ -308,7 +308,7 @@ mod tests {
         assert!(message.render(Locale::English).contains("not supported"));
         assert!(message
             .render(Locale::French)
-            .contains("ne sont pas encore prises en charge"));
+            .contains("n'est pas pris en charge"));
     }
 
     #[test]

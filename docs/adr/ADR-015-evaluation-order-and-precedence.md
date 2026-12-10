@@ -92,5 +92,8 @@ Generated C must preserve EC's left-to-right evaluation semantics explicitly:
 ## Implementation status
 
 The precedence table and deterministic left-to-right evaluation rule are
-approved; M04.2 implements arithmetic precedence/unary parsing and type checking.
-Explicit C lowering (temporaries/sequencing) remains M05.
+approved. M04.2 implemented arithmetic precedence/unary parsing and type
+checking; M05 implemented explicit C lowering with sequencing. M06/DO007 adds
+relational, equality, logical-AND and logical-OR precedence, unary logical
+negation, and guarded short-circuit lowering. Bitwise/shift/conditional
+operators remain deferred and are rejected by the parser.

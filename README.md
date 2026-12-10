@@ -20,11 +20,13 @@ concepts to learn.
 > **Status: pre-alpha native compiler.** `ec` now performs bilingual lexing,
 > parsing, semantic/type checking, deterministic C17 generation, checked runtime
 > enforcement and native compilation for the approved subset: primitives,
-> typed pointers, arithmetic operators, conversions, function calls and the
-> integer ELib Prelude. Header-free programs require no imports.
+> typed pointers, arithmetic, comparisons, short-circuit logical operators,
+> conditionals, while/for/do loops, break/continue, recursion, conversions,
+> function calls and the integer ELib Prelude. Header-free programs require no
+> imports.
 >
-> Control flow, comparisons, arrays, structures, dynamic strings, file I/O,
-> include resolution and general pointer operations remain future milestones.
+> Switch statements, arrays, structures, dynamic strings, file I/O, include
+> resolution and general pointer operations remain future milestones.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -154,8 +156,9 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [Project status](docs/development/PROJECT_STATUS.md) | Current state and open questions |
 | [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Implemented semantic/type analysis and pending items |
 | [M05 codegen record](docs/development/M05_CODEGEN_PLAN.md) | Implemented C17 backend architecture and evidence |
+| [M06 control-flow record](docs/development/M06_CONTROL_FLOW.md) | Implemented conditions, comparisons, logical operators, loops and returns |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…021) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…028) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -201,6 +204,9 @@ cargo run -p ec-cli -- --version
 cargo run -p ec-cli -- check examples/en/hello.e
 cargo run -p ec-cli -- build examples/en/hello.e -o hello --release
 cargo run -p ec-cli -- run examples/en/arithmetic.e
+cargo run -p ec-cli -- run examples/en/factorial.e
+cargo run -p ec-cli -- run examples/en/fibonacci.e
+cargo run -p ec-cli -- run examples/en/control_flow.e
 cargo run -p ec-cli -- translate examples/en/hello.e --to c
 ```
 
@@ -226,10 +232,10 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 ## Current limitations
 
-Not yet implemented: control flow, comparisons/logical/bitwise operators,
-arrays, structures, dynamic strings, file I/O, include/module resolution,
-pointer arithmetic/casts/null, general pointer-lifetime analysis, overloads,
-generics, debugger and package manager. Direct return of a local/parameter
+Not yet implemented: switch statements, bitwise/shift operators, arrays,
+structures, dynamic strings, file I/O, include/module resolution, pointer
+arithmetic/casts/null, general pointer-lifetime analysis, overloads, generics,
+debugger and package manager. Direct return of a local/parameter
 address is rejected; indirect pointer escape is not covered by a memory-safety
 claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).

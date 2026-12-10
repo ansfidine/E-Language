@@ -1072,3 +1072,126 @@ fn pointer_provenance_allows_caller_owned_pointers() {
     );
     assert_clean(&inner_scope);
 }
+
+#[test]
+fn conditions_and_logical_operators_require_boolean_values() {
+    for body in [
+        "if (19) { display 1; }",
+        "while (0) { display 1; }",
+        "do { display 1; } while (1);",
+        "for (; 1; ) { display 1; }",
+    ] {
+        let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
+        let output = analyze_source(&source);
+        assert_has_code(&output, "E-T0020");
+    }
+    for expression in ["true and false", "true or false", "not false"] {
+        let source = format!(
+            "@lang en;\nfunction main() {{ define boolean value = {expression}; return 0; }}\n"
+        );
+        assert_clean(&analyze_source(&source));
+    }
+    for expression in ["1 and true", "true or 0", "not 1"] {
+        let source = format!(
+            "@lang en;\nfunction main() {{ define boolean value = {expression}; return 0; }}\n"
+        );
+        assert_has_code(&analyze_source(&source), "E-T0023");
+    }
+}
+
+#[test]
+fn comparison_semantics_cover_numeric_boolean_and_character_operands() {
+    let numeric = analyze_source(
+        "@lang en;\nfunction main() { define byte b = 200; define long l = 3; define decimal d = 1.5; define double x = 2.5; display b < l; display l == 3; display d < x; return 0; }\n",
+    );
+    assert_clean(&numeric);
+
+    let boolean = analyze_source(
+        "@lang en;\nfunction main() { define boolean a = true; define boolean b = false; display a == b; display a != b; display a < b; return 0; }\n",
+    );
+    assert_has_code(&boolean, "E-T0022");
+
+    let character = analyze_source(
+        "@lang en;\nfunction main() { display 'a' < 'b'; display 'é' >= 'e'; display '😀' != 'a'; return 0; }\n",
+    );
+    assert_clean(&character);
+
+    for expression in ["\"a\" == \"b\"", "true < false", "(1 < 2) < 3"] {
+        let source = format!("@lang en;\nfunction main() {{ display {expression}; return 0; }}\n");
+        assert_has_code(&analyze_source(&source), "E-T0022");
+    }
+}
+
+#[test]
+fn branch_and_loop_scopes_are_lexical() {
+    let branch = analyze_source(
+        "@lang en;\nfunction main() { if (true) { define integer inner = 1; display inner; } display inner; return 0; }\n",
+    );
+    assert_has_code(&branch, "E-S0002");
+
+    let loop_scope = analyze_source(
+        "@lang en;\nfunction main() { for (define integer i = 0; i < 2; i = i + 1) { display i; } display i; return 0; }\n",
+    );
+    assert_has_code(&loop_scope, "E-S0002");
+
+    let visible = analyze_source(
+        "@lang en;\nfunction main() { for (define integer i = 0; i < 2; i = i + 1) { display i + 1; } return 0; }\n",
+    );
+    assert_clean(&visible);
+}
+
+#[test]
+fn break_and_continue_require_an_enclosing_loop() {
+    for statement in ["break;", "continue;"] {
+        let source = format!("@lang en;\nfunction main() {{ {statement} return 0; }}\n");
+        assert_has_code(&analyze_source(&source), "E-T0021");
+    }
+    let nested = analyze_source(
+        "@lang en;\nfunction main() { while (true) { for (define integer i = 0; i < 2; i = i + 1) { if (i == 0) { continue; } break; } break; } return 0; }\n",
+    );
+    assert_clean(&nested);
+}
+
+#[test]
+fn definite_return_analysis_handles_branches_and_conservative_loops() {
+    let both = analyze_source(
+        "@lang en;\nfunction integer classify(integer age) { if (age >= 18) { return 1; } else { return 0; } }\n",
+    );
+    assert_clean(&both);
+
+    let one = analyze_source(
+        "@lang en;\nfunction integer classify(integer age) { if (age >= 18) { return 1; } }\n",
+    );
+    assert_has_code(&one, "E-T0014");
+
+    let while_loop =
+        analyze_source("@lang en;\nfunction integer value() { while (true) { return 1; } }\n");
+    assert_has_code(&while_loop, "E-T0014");
+
+    let do_loop =
+        analyze_source("@lang en;\nfunction integer value() { do { return 1; } while (false); }\n");
+    assert_clean(&do_loop);
+
+    let recursive = analyze_source(
+        "@lang en;\nfunction integer factorial(integer number) { if (number <= 1) { return 1; } return number * factorial(number - 1); }\n",
+    );
+    assert_clean(&recursive);
+}
+
+#[test]
+fn pointer_provenance_is_conservatively_merged_across_branches_and_loops() {
+    let branch = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(boolean condition, Pointer<integer> caller) { define integer local = 1; define Pointer<integer> result = caller; if (condition) { result = PointerAddress(local); } return result; }\n",
+    );
+    assert_has_code(&branch, "E-T0010");
+
+    let loop_branch = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(integer count, Pointer<integer> caller) { define integer local = 1; define Pointer<integer> result = caller; for (define integer i = 0; i < count; i = i + 1) { result = PointerAddress(local); } return result; }\n",
+    );
+    assert_has_code(&loop_branch, "E-T0010");
+
+    let valid = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(boolean condition, Pointer<integer> a, Pointer<integer> b) { define Pointer<integer> result = a; if (condition) { result = b; } return result; }\n",
+    );
+    assert_clean(&valid);
+}

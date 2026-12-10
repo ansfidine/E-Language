@@ -70,12 +70,33 @@ Milestone numbers refer to the Master Development Specification v1.0.
   tests.
 - Tests at hardening gate: **279**.
 
+### Added — M06 structured control flow (Development Order 007)
+
+- `si`/`if`, optional `sinon`/`else`, recursive `sinon si`/`else if`; mandatory
+  braces and boolean-only conditions.
+- Comparisons `== != < <= > >=` for numeric operands, boolean equality and
+  Unicode character code-point order; IEEE-754 NaN behavior.
+- Named/symbolic logical operators `et`/`and`/`&&`, `ou`/`or`/`||`,
+  `non`/`not`/`!` with left-to-right short-circuiting and exactly-once
+  evaluation.
+- `tantque`/`while`, `pour`/`for` with optional header clauses, and
+  `faire`/`do ... tantque`/`while`.
+- `arreter`/`break` and `suivant`/`continue`, targeting the nearest loop;
+  for-continue runs the update, do-continue evaluates the condition, break skips
+  both.
+- Branch/loop lexical scopes, loop-scoped `for` initializers and definite-return
+  analysis (conservative for while/for, branch-complete for if/else).
+- Native factorial, Fibonacci, recursion and bilingual control-flow examples.
+- Tests at M06 gate: **312**.
+
 ### Documentation
 
 - ADR-010 revised; **ADR-021** added for the M05 backend/runtime; ADR-005/012
   lifetime and string implementation notes updated; **ADR-022** (generated C
-  escaping), **ADR-023** (artifact publication/source protection) and
-  **ADR-024** (pointer lifetime policy) added.
+  escaping), **ADR-023** (artifact publication/source protection),
+  **ADR-024** (pointer lifetime policy), **ADR-025** (control-flow grammar),
+  **ADR-026** (comparison semantics), **ADR-027** (logical operators) and
+  **ADR-028** (loop lowering/definite returns) added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
 
