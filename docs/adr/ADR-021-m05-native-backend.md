@@ -40,6 +40,8 @@ by independent audit:
 
 - Fixed-width primitives map exactly to `stdint.h` types; `decimal` → `float`,
   `double` → `double`, `boolean` → `bool`, `character` → `uint32_t`.
+  `_Static_assert` checks reject targets that do not provide the approved widths
+  or IEEE-754 binary32/binary64 mantissa precision.
 - Strings are immutable `{const char *data; size_t length;}` values. Literals
   are static, UTF-8 bytes are octal-escaped, embedded NUL is preserved, and
   display uses explicit lengths (never user format strings).

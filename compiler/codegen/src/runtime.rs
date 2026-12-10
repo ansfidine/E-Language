@@ -54,6 +54,21 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
 #define EC_RUNTIME_FN
 #endif
 
+/* Native target validation. The backend refuses to silently change EC type
+   semantics on a target that does not provide the approved fixed widths and
+   IEEE-754 binary32/binary64 representations. */
+_Static_assert(CHAR_BIT == 8, "EC requires 8-bit bytes");
+_Static_assert(sizeof(uint8_t) == 1, "EC byte requires uint8_t");
+_Static_assert(sizeof(int16_t) == 2, "EC short requires int16_t");
+_Static_assert(sizeof(int32_t) == 4, "EC integer requires int32_t");
+_Static_assert(sizeof(int64_t) == 8, "EC long requires int64_t");
+_Static_assert(sizeof(uint32_t) == 4, "EC character requires uint32_t");
+_Static_assert(sizeof(float) == 4, "EC decimal requires 32-bit float");
+_Static_assert(sizeof(double) == 8, "EC double requires 64-bit double");
+_Static_assert(FLT_RADIX == 2, "EC decimal/double require binary floating point");
+_Static_assert(FLT_MANT_DIG == 24, "EC decimal requires binary32 precision");
+_Static_assert(DBL_MANT_DIG == 53, "EC double requires binary64 precision");
+
 typedef struct {
     const char *data;
     size_t length;

@@ -52,10 +52,12 @@ fonction entier modulo(entier a, entier b) { returner a % b; }
    disabled to avoid self-import.
 3. Install the compiled Prelude declarations/objects and export metadata.
 4. Compile ordinary programs with the Prelude in the initial environment.
-5. Validate bootstrap determinism in tests once code generation exists.
+5. Validate bootstrap determinism in tests and tri-platform native CI.
 
-M04.1/M04.2 do not implement the Prelude; semantic resolution will later treat
-it as an initial environment rather than a keyword table.
+M05 implements this bootstrap for the integer Prelude: `arithmetic.e` is
+validated against its metadata, analyzed without recursive Prelude injection and
+lowered from typed HIR. The Prelude remains an initial environment, not a keyword
+table.
 
 ## 4. Bilingual export resolution (proposal)
 
@@ -172,15 +174,20 @@ normal EC functionality.
 | Functionality | Native dependency |
 |---|---|
 | Console display | `stdio.h` |
-| Memory allocation | `stdlib.h` |
+| Runtime termination | `stdlib.h` |
 | Fixed-width integers | `stdint.h` |
-| Advanced mathematics | `math.h` + math library |
-| Native strings | `string.h` |
-| Time | `time.h` |
+| Boolean | `stdbool.h` |
+| Portable integer formatting | `inttypes.h` |
+| String length | `stddef.h` |
+| Integer/floating limits | `limits.h`, `float.h` |
+| Advanced mathematics (future) | `math.h` + math library |
+| Native strings (future) | `string.h` |
+| Time (future) | `time.h` |
 
-Linking requirements (for example `-lm`) are part of the same dependency model.
-Third-party native code requires a documented FFI boundary. M05 implements this;
-M04 only prepares the metadata model.
+Linking requirements are part of the same manifest; the current M05 runtime
+needs no external math library. Third-party native code requires a documented FFI
+boundary. M05 implements automatic header emission and an empty current linker
+manifest; include resolution and user libraries remain future work.
 
 ## 8. Repository architecture (long-term)
 

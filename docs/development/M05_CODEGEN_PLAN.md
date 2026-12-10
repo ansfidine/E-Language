@@ -19,6 +19,8 @@ as the M05 preparation plan; the implementation record below supersedes the
   file/line, exit status `1`.
 - Prelude: `elib/prelude/arithmetic.e` is parsed, analyzed without recursive
   Prelude injection, validated against metadata, and lowered from typed HIR.
+- Target validation: generated `_Static_assert` checks for integer/floating widths
+  and binary32/binary64 precision.
 - Strings: `ec_string { const char *data; size_t length; }`, static literals,
   explicit lengths, embedded NUL and UTF-8 preserved, `fwrite` display.
 - Display formatting: one newline per statement; booleans localized; `decimal`

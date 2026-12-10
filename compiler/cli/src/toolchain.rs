@@ -107,20 +107,29 @@ fn probe(program: &str, kind: CompilerKind) -> Result<(), String> {
     let output = command
         .output()
         .map_err(|error| format!("cannot run ({error})"))?;
-    if !output.status.success() {
-        return Err("version probe failed".to_string());
-    }
-    if kind == CompilerKind::Msvc {
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        if !text.to_ascii_lowercase().contains("microsoft") {
-            return Err("not a Microsoft C compiler".to_string());
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    match kind {
+        CompilerKind::Gnu => {
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err("version probe failed".to_string())
+            }
+        }
+        CompilerKind::Msvc => {
+            // `cl /Bv` may exit nonzero after printing the banner. Presence of
+            // the Microsoft banner is the reliable availability signal.
+            if text.to_ascii_lowercase().contains("microsoft") {
+                Ok(())
+            } else {
+                Err("not a Microsoft C compiler".to_string())
+            }
         }
     }
-    Ok(())
 }
 
 /// Compile a generated C file to a native executable.

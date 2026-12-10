@@ -30,15 +30,33 @@ fn native_required() -> bool {
 }
 
 fn probe(program: &str) -> bool {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    let msvc = name == "cl" || name == "cl.exe" || name.contains("clang-cl");
     let mut command = Command::new(program);
-    #[cfg(windows)]
-    command.args(["/nologo", "/Bv"]);
-    #[cfg(not(windows))]
-    command.arg("--version");
-    command
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    if msvc {
+        command.args(["/nologo", "/Bv"]);
+    } else {
+        command.arg("--version");
+    }
+    match command.output() {
+        Ok(output) => {
+            if msvc {
+                let text = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                text.to_ascii_lowercase().contains("microsoft")
+            } else {
+                output.status.success()
+            }
+        }
+        Err(_) => false,
+    }
 }
 
 fn compiler_available() -> bool {

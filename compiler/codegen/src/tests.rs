@@ -36,6 +36,7 @@ fn hello_generates_c17_without_manual_headers() {
     assert!(output.has_entry_point);
     assert!(!output.entry_point_has_parameters);
     assert!(output.c_source.contains("int main(void)"));
+    assert!(output.c_source.contains("_Static_assert(CHAR_BIT == 8"));
     assert!(output.c_source.contains("ec_display_string"));
     assert!(output.c_source.contains("Hello, World!"));
     assert!(output.dependencies.contains(&"stdint.h"));
