@@ -663,6 +663,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             self.push_line("}");
             return Ok(());
         }
+        let exits_before_condition = block_always_exits_loop(&statement.body);
         self.push_line("for (;;) {");
         let label = if block_contains_continue(&statement.body) {
             Some(self.next_loop_label())
@@ -676,6 +677,11 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.push_line("{");
         self.lower_block_contents(&statement.body)?;
         self.push_line("}");
+        if exits_before_condition {
+            self.loops.pop();
+            self.push_line("}");
+            return Ok(());
+        }
         if let Some(label) = &label {
             self.push_line(format!("{label}: ;"));
         }
