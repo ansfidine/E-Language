@@ -3,11 +3,15 @@
 Files under `examples/reference/` are **reference programs for future
 milestones**. They are intentionally **not** parser-supported or executable yet.
 
-Current status of each program is stated in its header comment. Do not add them
-to CLI acceptance tests or treat them as current fixtures.
-
 | Program | Requires |
 |---|---|
-| `fr/arithmetic.e`, `en/arithmetic.e` | Arithmetic expressions and named mathematical functions (ADR-017), operator precedence (ADR-015), type checking (M04), code generation (M05) |
+| `fr/student_management.e`, `en/student_management.e` | Structures, arrays, loops, conditions, indexing, member access, library includes, dynamic strings, pointer operations, type checking and code generation — all future/unapproved |
 
-Current, parser-supported examples remain in `examples/fr/` and `examples/en/`.
+The arithmetic references were promoted to executable examples once native C17
+compilation was verified:
+
+- `examples/fr/arithmetic.e`
+- `examples/en/arithmetic.e`
+
+Current executable examples live in `examples/fr/` and `examples/en/`. Hello
+World and arithmetic require **no include**; the Prelude is automatic.

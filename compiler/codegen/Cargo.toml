@@ -1,0 +1,20 @@
+[package]
+name = "ec-codegen"
+description = "Deterministic C17 backend for the E Language compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+ec-ast = { path = "../ast" }
+ec-diagnostics = { path = "../diagnostics" }
+ec-lexer = { path = "../lexer" }
+ec-parser = { path = "../parser" }
+ec-semantic = { path = "../semantic" }
+ec-types = { path = "../types" }
+
+[lints]
+workspace = true

@@ -6,6 +6,79 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [0.1.0-alpha.1] — 2026-12-11 (prepared, not tagged or published)
+
+### Added
+
+- **M05 — Native C17 backend (`ec-codegen`)**: deterministic lowering from
+  typed HIR for primitives, pointers, functions/calls, arithmetic, conversions,
+  display and the Prelude; stable generated names; prototypes; evaluation-order
+  temporaries; `#line` source mapping.
+- **Checked runtime**: add/subtract/multiply overflow, division/remainder by
+  zero, signed-minimum `/-1` and `%-1`, unary negation and invalid explicit
+  conversions; localized `E-R0001`…`E-R0009`; nonzero exit status.
+- **Native ELib Prelude bootstrap**: `elib/prelude/arithmetic.e` is validated
+  against metadata, analyzed without recursive Prelude injection and compiled
+  from its typed HIR.
+- **Native display**: integer, float (`%.9g`/`%.17g`), localized boolean,
+  Unicode character and immutable UTF-8 string output; embedded NUL preserved;
+  one newline per display.
+- **CLI**: `ec build`, `ec run`, `ec translate --to c`, `-o`, `--keep-c`,
+  `--debug`, `--release`; GCC/Clang and Microsoft `cl` detection; safe argument
+  arrays; temporary cleanup; paths with spaces; executable existence checks.
+- **Tests**: 20 native execution tests, 12 codegen unit tests and ASan/UBSan
+  scripts covering builtin and portable checked arithmetic.
+
+### Fixed — Development Order 006 audit corrections
+
+- Floating-point-to-integer conversions use mathematically correct exclusive
+  upper bounds and validate the truncated value before casting; `2^63` cannot
+  enter `long`.
+- Non-numeric types (boolean, string, character, pointer, void) can no longer
+  enter arithmetic merely because their `TypeId`s match.
+- `decimal` constant evaluation performs every operation at binary32 precision;
+  native lowering uses `float` temporaries and disables FP contraction.
+- Signed-minimum division/remainder by `-1` are explicit checked errors for every
+  supported signed width (ADR-010).
+- Literal operand typing is symmetric (`byteValue + 1` and `1 + byteValue`).
+- Definition initializers cannot read the variable being defined; outer
+  shadowed variables remain resolvable.
+- Direct return of a local/parameter address is rejected (`E-T0010`).
+- Contextual literal-typing retries no longer duplicate diagnostics.
+- Float exponent literals (`1e300`, `1.5E-3`) are lexed.
+- Prelude metadata is validated against the actual E implementation; mismatches
+  fail compiler initialization.
+- Only the active language mode's Prelude aliases resolve.
+
+### Hardened — Development Order 007 (before M06)
+
+- C17 escaping neutralizes all nine trigraph sequences with fixed octal `\077`;
+  preserves quotes, backslashes, control bytes, embedded NUL and UTF-8; applies to
+  strings, `#line` paths and runtime source locations.
+- User-controlled paths are removed from generated C comments; comment text uses
+  a conservative ASCII charset.
+- Native artifacts compile in private staging directories, are verified, and are
+  published with backup/rollback. Existing executables survive failed builds;
+  success without a new artifact is rejected.
+- Source protection rejects source/alias collisions (canonical, relative,
+  symlink, Unix hard link), directories and `--keep-c` path collisions.
+- Pointer provenance rejects local-address aliases, nested aliases and storing
+  inner-scope addresses in outer-scope pointers while allowing caller-owned
+  pointers.
+- Private staging directories, real C17 compile/run toolchain validation,
+  binary32-suffix floating literals, long-expression and identifier-collision
+  tests.
+- Tests at hardening gate: **279**.
+
+### Documentation
+
+- ADR-010 revised; **ADR-021** added for the M05 backend/runtime; ADR-005/012
+  lifetime and string implementation notes updated; **ADR-022** (generated C
+  escaping), **ADR-023** (artifact publication/source protection) and
+  **ADR-024** (pointer lifetime policy) added.
+- README, language specification, type system, architecture, status, M05 record
+  and release preparation updated for native execution.
+
 ## [Unreleased]
 
 ### Added
@@ -35,6 +108,73 @@ Milestone numbers refer to the Master Development Specification v1.0.
   ADR-016); EC (Easy C) identity synchronized; approved mathematical function
   naming documented (ADR-017); ADR-009…015 revised; parser nesting guard
   (`E-P0110`); future arithmetic reference programs added; M04 semantic plan.
+- **M04.1 — Semantic infrastructure (Order 004)**: `ec-types` (stable type IDs
+  and pending type slots) and `ec-semantic` (symbol tables, program/function/
+  block scopes, duplicate detection, identifier resolution, entry-point and
+  signature validation, resolved HIR, localized `E-S` diagnostics). `ec check`
+  now runs lexer → parser → semantic resolution.
+- **Library architecture (Order 004)**: ADR-018 (Prelude/four-layer library
+  architecture), revised ADR-017 (ELib Prelude primary, no intrinsic-first
+  arithmetic), ELib architecture, include-resolution proposal and ADR-009…015
+  approval package. Header-free Hello World and arithmetic references; future
+  student-management reference programs.
+- **Tests (M04.1)**: semantic symbol/scope/resolution/signature diagnostics,
+  pointer resolution, type IDs, large symbol tables, determinism, CLI semantic
+  errors, include retention, header-free parity.
+- **M04.2 — Type system, arithmetic and compiler integration (Order 005)**:
+  semantic primitive/pointer types with canonical IDs; typed HIR with literals,
+  operators, calls, conversions and pointer operations; context-sensitive
+  literals and boundary checks; checked constant integer arithmetic; explicit
+  `convertir<T>`/`convert<T>` conversions; ordinary function calls with
+  signature/argument/return checks; pointer compatibility, address/deref
+  validation; integer ELib Prelude integration through a prelude scope with
+  bilingual aliases; expanded localized `E-S`/`E-T` diagnostics.
+- **Tests (M04.2)**: primitive types and boundaries, constant overflow,
+  division/remainder by zero, float behavior, conversions, function calls,
+  recursion/forward references, returns, Prelude availability/canonical aliases,
+  shadowing/warnings, entry points, pointers, display, strings/characters,
+  include warnings, bilingual parity and determinism.
+
+### Changed (Development Order 005)
+
+- ADR-009…018 approved; **ADR-019** (metadata-based bilingual exports) and
+  **ADR-020** (scope/shadowing/entry policy) added and approved.
+- Parser now supports `+ - * / %`, unary `+ -`, floating/boolean/character
+  literals, function calls and explicit conversions; comparison/logical/bitwise
+  operators remain explicit rejections.
+- `ec check` performs full lexical, syntax and semantic/type checking for the
+  supported subset; unresolved includes make the result explicitly partial.
+- Keyword registry updated from 38 to **39** entries (conversion keyword).
+- Prelude signatures are injected into a prelude scope; local declarations shadow
+  them; French/English names share one canonical symbol.
+- Header-free official type/function/arithmetic examples added and checked;
+  student-management references remain future-only.
+- M05 C17 backend architecture documented in
+  `docs/development/M05_CODEGEN_PLAN.md`.
+
+### Fixed (M04.2)
+
+- Minimum signed literals (`-32768`, `-2147483648`,
+  `-9223372036854775808`) are folded correctly after unary negation instead of
+  being rejected as out-of-range positive literals.
+- Unsupported operators and null now produce explicit parser diagnostics;
+  floating literals were moved from rejected to supported.
+- Include directives now emit a warning and a partial-check CLI message instead
+  of being silently ignored.
+
+### Changed (Development Order 004)
+
+- **ADR-017 revised:** named arithmetic functions are provided by ELib Prelude,
+  not primarily by compiler intrinsics. Core operators remain compiler semantics;
+  one arithmetic engine; inlining allowed only with observable equivalence.
+- Basic Hello World and arithmetic reference examples require **no include**;
+  `lib.eh` is optional and the Prelude is automatically available once
+  arithmetic is implemented.
+- `ec check` now performs lexical, syntax and **symbol-resolution** validation;
+  success wording explicitly avoids claiming type checking.
+- `argumentC`/`argumentV` remain documentation conventions; entry-point
+  signatures are validated when present.
+- CLI semantic diagnostics reuse the localized catalog architecture.
 
 ### Changed (M03.1)
 
@@ -87,12 +227,15 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Notes
 
-- Lexical analysis, bilingual diagnostics, parser/AST and the CLI lexical +
-  syntax check are implemented; semantic analysis and C generation are planned
-  (M04–M05).
-- Unsupported syntax is rejected explicitly with `E-P` diagnostics; recognition
-  of a keyword does not imply support.
-- ADR-009 and the ADR-010…015 type-system proposals await owner approval; no
-  proposed semantics are implemented as frozen behaviour.
-- Parser and semantic diagnostics reuse the same localization architecture as
-  the lexical stage (semantic messages arrive with M04).
+- Lexical analysis, bilingual diagnostics, parser/AST, M04.1 symbol resolution
+  and M04.2 type checking are implemented for the supported subset. Runtime
+  checks, include resolution, dynamic strings and C generation remain future
+  work. The project is pre-alpha.
+- Unsupported syntax is rejected explicitly with `E-P`/`E-S`/`E-T` diagnostics;
+  recognition of a keyword does not imply support.
+- ADR-009…020 are approved where recorded; implementation details still pending
+  are documented in each ADR.
+- Library functions are not lexer keywords; the integer Prelude is integrated
+  through semantic metadata, with native source bootstrapping planned for M05.
+- Includes are parsed but unresolved; `ec check` reports a partial semantic
+  result (warning) rather than silently claiming full validation.

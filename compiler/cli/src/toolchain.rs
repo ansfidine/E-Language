@@ -1,0 +1,309 @@
+//! Native compiler detection and safe process invocation.
+//!
+//! No shell is used: every compiler is spawned with an explicit argument
+//! vector. Source paths and output paths may contain spaces. Toolchains are
+//! never downloaded or installed automatically.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompilerKind {
+    /// GCC/Clang-style driver (`-std=c17`, `-o`).
+    Gnu,
+    /// Microsoft `cl` (`/std:c17`, `/Fe:`).
+    Msvc,
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeCompiler {
+    pub program: String,
+    pub kind: CompilerKind,
+}
+
+#[derive(Debug)]
+pub struct ToolchainError {
+    pub message: String,
+    pub diagnostics: String,
+}
+
+impl ToolchainError {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            diagnostics: String::new(),
+        }
+    }
+
+    fn with_diagnostics(message: impl Into<String>, diagnostics: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            diagnostics: diagnostics.into(),
+        }
+    }
+}
+
+/// Detect a usable native C17 compiler.
+///
+/// `EC_CC` and `CC` are honoured first (an executable name or path, not a
+/// shell command). Otherwise the platform candidates are probed.
+pub fn detect() -> Result<NativeCompiler, ToolchainError> {
+    let mut candidates: Vec<(String, CompilerKind)> = Vec::new();
+    for variable in ["EC_CC", "CC"] {
+        if let Ok(value) = std::env::var(variable) {
+            if !value.trim().is_empty() {
+                let kind = kind_for(&value);
+                candidates.push((value, kind));
+            }
+        }
+    }
+    #[cfg(windows)]
+    let defaults = ["cl", "clang", "gcc", "cc"];
+    #[cfg(not(windows))]
+    let defaults = ["cc", "gcc", "clang"];
+    for program in defaults {
+        candidates.push((program.to_string(), kind_for(program)));
+    }
+
+    let mut failures = Vec::new();
+    let explicit_count = usize::from(std::env::var("EC_CC").is_ok() || std::env::var("CC").is_ok());
+    for (index, (program, kind)) in candidates.into_iter().enumerate() {
+        match probe(&program, kind) {
+            Ok(()) => {
+                let explicit = index < explicit_count;
+                if explicit {
+                    return Ok(NativeCompiler { program, kind });
+                }
+                match probe_c17(&program, kind) {
+                    Ok(()) => return Ok(NativeCompiler { program, kind }),
+                    Err(error) => failures.push(format!("{program}: {error}")),
+                }
+            }
+            Err(error) => failures.push(format!("{program}: {error}")),
+        }
+    }
+    Err(ToolchainError::new(format!(
+        "no usable C17 compiler found (tried {}). Install GCC or Clang (or use \
+         `EC_CC` to select a compiler). On Windows, run from a Visual Studio \
+         developer prompt or install LLVM/MinGW.",
+        failures.join("; ")
+    )))
+}
+
+fn kind_for(program: &str) -> CompilerKind {
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    if name == "cl" || name == "cl.exe" || name.contains("clang-cl") {
+        CompilerKind::Msvc
+    } else {
+        CompilerKind::Gnu
+    }
+}
+
+fn probe(program: &str, kind: CompilerKind) -> Result<(), String> {
+    let mut command = Command::new(program);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    match kind {
+        CompilerKind::Gnu => {
+            command.arg("--version");
+        }
+        CompilerKind::Msvc => {
+            command.args(["/nologo", "/Bv"]);
+        }
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("cannot run ({error})"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    match kind {
+        CompilerKind::Gnu => {
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err("version probe failed".to_string())
+            }
+        }
+        CompilerKind::Msvc => {
+            // `cl /Bv` may exit nonzero after printing the banner. Presence of
+            // the Microsoft banner is the reliable availability signal.
+            if text.to_ascii_lowercase().contains("microsoft") {
+                Ok(())
+            } else {
+                Err("not a Microsoft C compiler".to_string())
+            }
+        }
+    }
+}
+
+/// Validate that the detected compiler can actually compile and run C17, not
+/// merely print a version banner. Explicit `EC_CC`/`CC` overrides are trusted
+/// after the version probe so wrapper scripts remain usable.
+fn probe_c17(program: &str, kind: CompilerKind) -> Result<(), String> {
+    let probe = ProbeDirectory::new()?;
+    let c_path = probe.path().join("probe.c");
+    let exe_path = probe.path().join(executable_name("probe"));
+    std::fs::write(
+        &c_path,
+        "#include <stdint.h>\nint main(void) { int32_t value = 41; value = value + 1; return value == 42 ? 0 : 1; }\n",
+    )
+    .map_err(|error| format!("cannot write C17 probe: {error}"))?;
+    let compiler = NativeCompiler {
+        program: program.to_string(),
+        kind,
+    };
+    compile(&compiler, &c_path, &exe_path, false, probe.path(), &[])
+        .map_err(|error| format!("C17 probe failed: {}", error.message))?;
+    let status = Command::new(&exe_path)
+        .status()
+        .map_err(|error| format!("cannot execute C17 probe: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("C17 probe executable failed".to_string())
+    }
+}
+
+struct ProbeDirectory {
+    path: PathBuf,
+}
+
+impl ProbeDirectory {
+    fn new() -> Result<Self, String> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = std::fs::DirBuilder::new();
+            builder.mode(0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = std::fs::DirBuilder::new();
+        for attempt in 0..16u32 {
+            let path = std::env::temp_dir().join(format!(
+                "ec-c17-probe-{}-{stamp}-{attempt}",
+                std::process::id()
+            ));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self { path }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(format!("cannot create C17 probe directory: {error}")),
+            }
+        }
+        Err("cannot create a unique C17 probe directory".to_string())
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ProbeDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Compile a generated C file to a native executable.
+pub fn compile(
+    compiler: &NativeCompiler,
+    c_path: &Path,
+    executable: &Path,
+    debug: bool,
+    object_directory: &Path,
+    link_libraries: &[&str],
+) -> Result<(), ToolchainError> {
+    let mut command = Command::new(&compiler.program);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    match compiler.kind {
+        CompilerKind::Gnu => {
+            command
+                .arg("-std=c17")
+                .arg("-Wall")
+                .arg("-Wextra")
+                .arg("-Werror")
+                .arg("-pedantic")
+                .arg("-ffp-contract=off");
+            if debug {
+                command.arg("-O0").arg("-g");
+            } else {
+                command.arg("-O2");
+            }
+            command.arg("-o").arg(executable).arg(c_path);
+            for library in link_libraries {
+                command.arg(format!("-l{library}"));
+            }
+        }
+        CompilerKind::Msvc => {
+            let object = object_directory.join("ec_program.obj");
+            command
+                .arg("/nologo")
+                .arg("/std:c17")
+                .arg("/W4")
+                .arg("/WX")
+                .arg("/fp:precise");
+            if debug {
+                let pdb = object_directory.join("ec_program.pdb");
+                command
+                    .arg("/Od")
+                    .arg("/Zi")
+                    .arg("/FS")
+                    .arg(format!("/Fd:{}", pdb.display()));
+            } else {
+                command.arg("/O2");
+            }
+            command
+                .arg(format!("/Fe:{}", executable.display()))
+                .arg(format!("/Fo:{}", object.display()))
+                .arg(c_path);
+            // The Microsoft C runtime provides the math symbols used by the
+            // generated display helpers; no separate `m` library is linked.
+        }
+    }
+    let output = command.output().map_err(|error| {
+        ToolchainError::new(format!(
+            "cannot run native compiler `{}`: {error}",
+            compiler.program
+        ))
+    })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let mut diagnostics = String::new();
+    diagnostics.push_str(&String::from_utf8_lossy(&output.stdout));
+    diagnostics.push_str(&String::from_utf8_lossy(&output.stderr));
+    Err(ToolchainError::with_diagnostics(
+        format!(
+            "native compiler `{}` failed with status {}",
+            compiler.program,
+            output
+                .status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "signal".to_string())
+        ),
+        diagnostics,
+    ))
+}
+
+/// Return a platform-appropriate executable file name.
+pub fn executable_name(stem: &str) -> String {
+    #[cfg(windows)]
+    {
+        format!("{stem}.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        stem.to_string()
+    }
+}

@@ -1,6 +1,7 @@
 # ADR-012: String representation — immutable UTF-8 for the initial release
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — immutable UTF-8 with explicit length (Development
+  Order 005); dynamic ownership details remain deferred
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —
@@ -36,7 +37,7 @@ typedef struct {
 - Indexing yields a byte or a character only after a dedicated decision
   (`OQ-18` character semantics); not part of the initial release.
 
-## Clarifications required before approval
+## Clarifications recorded at approval
 
 ### Ownership and lifetime
 
@@ -76,8 +77,12 @@ typedef struct {
 | Owned/GC string | Hides memory management, contradicts the C-transition mission |
 | String interning by default | Fast equality, but memory-lifetime complexity |
 
-## Approval required
+## Implementation status
 
-Approve immutable UTF-8 plus the `{data, length}` struct, or select a different
-representation. Until approved, no `string` code generation or ELib string API
-may be implemented.
+The immutable UTF-8 `{data, length}` type is approved and implemented for
+literals, initialization, assignment compatibility and display validation in
+M04.2. M05 lowers it to `ec_string { const char *data; size_t length; }`, emits
+static literal storage with explicit byte lengths, preserves embedded NUL and
+UTF-8 bytes, and displays with `fwrite` using the length (never a user-controlled
+format string). Dynamic allocation/ownership/lifetime rules remain pending; no
+GC is introduced and no dynamic string API is claimed.

@@ -1,6 +1,7 @@
 # ADR-015: Evaluation order and operator precedence
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — C17 precedence and deterministic evaluation order
+  (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —
@@ -88,8 +89,8 @@ Generated C must preserve EC's left-to-right evaluation semantics explicitly:
 | Right-to-left evaluation | No benefit; confuses readers of `f(a(), b())` |
 | Different precedence (e.g. Python-like) | Breaks the C-transition mission |
 
-## Approval required
+## Implementation status
 
-Approve the precedence table and the left-to-right evaluation rule before
-expressions are parsed or evaluated. Until then, the M03 parser implements only
-primary and parenthesized expressions, and rejects binary operators explicitly.
+The precedence table and deterministic left-to-right evaluation rule are
+approved; M04.2 implements arithmetic precedence/unary parsing and type checking.
+Explicit C lowering (temporaries/sequencing) remains M05.

@@ -16,8 +16,8 @@
 //! splits it into two closing `>` tokens with adjusted spans (ADR-005, OQ-16).
 
 use ec_ast::{
-    AssignStmt, AssignTarget, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, IncludeDecl,
-    Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef,
+    AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl,
+    IncludeDecl, Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
@@ -452,7 +452,7 @@ impl<'s> Parser<'s> {
                 self.synchronize_statement();
                 None
             }
-            TokenKind::True | TokenKind::False | TokenKind::Null => {
+            TokenKind::Null => {
                 let keyword = self.text(self.peek_span()).to_string();
                 let span = self.peek_span();
                 self.report(ParserMessage::UnsupportedLiteral { keyword }, span);
@@ -591,17 +591,94 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_expr_inner(&mut self) -> Option<Expr> {
-        let expression = self.parse_primary()?;
-        while let Some(operator) = self.binary_operator_text() {
+        let expression = self.parse_additive()?;
+        while let Some(operator) = self.unsupported_binary_operator() {
             let span = self.peek_span();
             self.report(ParserMessage::UnsupportedBinaryOperator { operator }, span);
             self.bump();
-            let _ = self.parse_primary();
+            let _ = self.parse_additive();
         }
         Some(expression)
     }
 
-    fn binary_operator_text(&self) -> Option<String> {
+    fn parse_additive(&mut self) -> Option<Expr> {
+        let mut left = self.parse_multiplicative()?;
+        loop {
+            let op = match self.peek().map(|token| &token.kind) {
+                Some(TokenKind::Plus) => BinaryOp::Add,
+                Some(TokenKind::Minus) => BinaryOp::Subtract,
+                _ => break,
+            };
+            self.bump();
+            let right = self.parse_multiplicative()?;
+            let span = left.span().merge(right.span());
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_multiplicative(&mut self) -> Option<Expr> {
+        let mut left = self.parse_unary()?;
+        loop {
+            let op = match self.peek().map(|token| &token.kind) {
+                Some(TokenKind::Star) => BinaryOp::Multiply,
+                Some(TokenKind::Slash) => BinaryOp::Divide,
+                Some(TokenKind::Percent) => BinaryOp::Remainder,
+                _ => break,
+            };
+            self.bump();
+            let right = self.parse_unary()?;
+            let span = left.span().merge(right.span());
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_unary(&mut self) -> Option<Expr> {
+        match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Plus) => {
+                let start = self.bump()?.span;
+                let operand = self.parse_unary()?;
+                let span = Span::new(start.start, operand.span().end);
+                Some(Expr::Unary {
+                    op: UnaryOp::Plus,
+                    operand: Box::new(operand),
+                    span,
+                })
+            }
+            Some(TokenKind::Minus) => {
+                let start = self.bump()?.span;
+                let operand = self.parse_unary()?;
+                let span = Span::new(start.start, operand.span().end);
+                Some(Expr::Unary {
+                    op: UnaryOp::Negate,
+                    operand: Box::new(operand),
+                    span,
+                })
+            }
+            Some(TokenKind::Bang) | Some(TokenKind::Tilde) => {
+                let operator = self.text(self.peek_span()).to_string();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedBinaryOperator { operator }, span);
+                self.bump();
+                let _ = self.parse_unary();
+                None
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn unsupported_binary_operator(&self) -> Option<String> {
         let token = self.peek()?;
         let is_operator = matches!(
             &token.kind,
@@ -611,11 +688,6 @@ impl<'s> Parser<'s> {
                 | TokenKind::LessEqual
                 | TokenKind::Greater
                 | TokenKind::GreaterEqual
-                | TokenKind::Plus
-                | TokenKind::Minus
-                | TokenKind::Star
-                | TokenKind::Slash
-                | TokenKind::Percent
                 | TokenKind::AndAnd
                 | TokenKind::OrOr
                 | TokenKind::Amp
@@ -654,6 +726,36 @@ impl<'s> Parser<'s> {
                     span: token.span,
                 })
             }
+            TokenKind::FloatLiteral { text } => {
+                let text = text.clone();
+                self.bump();
+                Some(Expr::FloatLiteral {
+                    text,
+                    span: token.span,
+                })
+            }
+            TokenKind::True => {
+                self.bump();
+                Some(Expr::BooleanLiteral {
+                    value: true,
+                    span: token.span,
+                })
+            }
+            TokenKind::False => {
+                self.bump();
+                Some(Expr::BooleanLiteral {
+                    value: false,
+                    span: token.span,
+                })
+            }
+            TokenKind::CharacterLiteral { value } => {
+                let value = *value;
+                self.bump();
+                Some(Expr::CharacterLiteral {
+                    value,
+                    span: token.span,
+                })
+            }
             TokenKind::StringLiteral { value } => {
                 let value = value.clone();
                 self.bump();
@@ -665,11 +767,34 @@ impl<'s> Parser<'s> {
             TokenKind::Identifier => {
                 let name = self.text(token.span).to_string();
                 self.bump();
-                Some(Expr::Identifier {
-                    name,
-                    span: token.span,
-                })
+                if self.check(&TokenKind::OpenParen) {
+                    self.bump();
+                    let mut args = Vec::new();
+                    if !self.check(&TokenKind::CloseParen) {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.check(&TokenKind::Comma) {
+                                self.bump();
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+                    Some(Expr::Call {
+                        callee: name,
+                        callee_span: token.span,
+                        args,
+                        span: Span::new(token.span.start, close.span.end),
+                    })
+                } else {
+                    Some(Expr::Identifier {
+                        name,
+                        span: token.span,
+                    })
+                }
             }
+            TokenKind::Convert => self.parse_conversion(),
             TokenKind::PointerAddress => self.parse_intrinsic(true),
             TokenKind::PointerValue => self.parse_intrinsic(false),
             TokenKind::OpenParen => {
@@ -681,12 +806,7 @@ impl<'s> Parser<'s> {
                     span: Span::new(token.span.start, close.span.end),
                 })
             }
-            TokenKind::FloatLiteral { .. } => {
-                self.report(ParserMessage::UnsupportedFloatLiteral, token.span);
-                self.bump();
-                None
-            }
-            TokenKind::True | TokenKind::False | TokenKind::Null => {
+            TokenKind::Null => {
                 let keyword = self.text(token.span).to_string();
                 self.report(ParserMessage::UnsupportedLiteral { keyword }, token.span);
                 self.bump();
@@ -704,6 +824,21 @@ impl<'s> Parser<'s> {
                 None
             }
         }
+    }
+
+    fn parse_conversion(&mut self) -> Option<Expr> {
+        let keyword = self.bump()?;
+        self.expect(TokenKind::Less, ExpectedWhat::OpenAngle)?;
+        let ty = self.parse_type()?;
+        let _ = self.expect_type_close()?;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let value = self.parse_expr()?;
+        let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        Some(Expr::Convert {
+            ty,
+            value: Box::new(value),
+            span: Span::new(keyword.span.start, close.span.end),
+        })
     }
 
     fn parse_intrinsic(&mut self, is_address: bool) -> Option<Expr> {
@@ -1010,24 +1145,50 @@ function main(integer argumentC, string argumentV[]) {
     #[test]
     fn unsupported_binary_operators_are_rejected() {
         let output =
-            parse_source("@lang en;\nfunction main() { define integer x = 1 + 2; return 0; }\n");
+            parse_source("@lang en;\nfunction main() { define integer x = 1 == 2; return 0; }\n");
         assert_eq!(codes(&output), vec!["E-P0106"]);
-        assert!(output.diagnostics.as_slice()[0].message.contains("`+`"));
+        assert!(output.diagnostics.as_slice()[0].message.contains("`==`"));
     }
 
     #[test]
-    fn unsupported_float_literals_are_rejected() {
+    fn float_literals_parse() {
         let output =
             parse_source("@lang en;\nfunction main() { define decimal x = 3.14; return 0; }\n");
-        assert_eq!(codes(&output), vec!["E-P0107"]);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert!(output.program.canonical().contains("(float 3.14)"));
     }
 
     #[test]
     fn unsupported_literals_are_rejected() {
         let output =
-            parse_source("@lang fr;\nfonction principal() { afficher vrai; returner 0; }\n");
+            parse_source("@lang fr;\nfonction principal() { afficher nul; returner 0; }\n");
         assert_eq!(codes(&output), vec!["E-P0105"]);
-        assert!(output.diagnostics.as_slice()[0].message.contains("`vrai`"));
+        assert!(output.diagnostics.as_slice()[0].message.contains("`nul`"));
+    }
+
+    #[test]
+    fn boolean_character_and_arithmetic_expressions_parse() {
+        let output = parse_source(
+            "@lang en;\nfunction main() {\n    define boolean active = true;\n    define character letter = 'A';\n    define integer x = 10 + 5 * 2;\n    define integer y = (10 + 5) * 2;\n    define integer z = -x + +y;\n    return 0;\n}\n",
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(bool true)"));
+        assert!(canonical.contains("(char \"A\")"));
+        assert!(canonical.contains("(add (int 10) (mul (int 5) (int 2)))"));
+        assert!(canonical.contains("(mul (paren (add (int 10) (int 5))) (int 2))"));
+        assert!(canonical.contains("(add (neg (id x)) (pos (id y)))"));
+    }
+
+    #[test]
+    fn function_calls_and_conversions_parse() {
+        let output = parse_source(
+            "@lang en;\nfunction integer square(integer n) { return n * n; }\nfunction main() { define integer x = convert<integer>(square(5)); return 0; }\n",
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(call square (int 5))"));
+        assert!(canonical.contains("(convert integer (call square (int 5)))"));
     }
 
     #[test]

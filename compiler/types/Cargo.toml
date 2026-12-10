@@ -1,0 +1,12 @@
+[package]
+name = "ec-types"
+description = "Semantic type representation for the E Language compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -4,14 +4,16 @@
    Status: DRAFT for M01 review. Only rules marked APPROVED are frozen.
    Rules marked PENDING must not be implemented.
 
-   M03 implementation note: the parser implements the approved declarations,
-   statements, pointer types/intrinsics and primary/parenthesized expressions.
-   Console output uses `afficher`/`display` (ADR-016); `ecrire`/`write` are
-   reserved for file writing and rejected with E-P0109 until specified.
-   Binary operators, control flow, structures, constants, read and boolean/null
-   literals are explicitly rejected with E-P diagnostics until their grammar
-   and precedence decisions are approved. Top-level declarations are rejected
-   (OQ-12). Nesting depth is bounded (E-P0110).
+   M04.2 implementation note: the parser and type checker implement the approved
+   declarations, statements, pointer types/intrinsics, primitive/pointer types,
+   arithmetic (+ - * / %), unary + -, function calls and explicit conversions.
+   Comparisons, logical/bitwise operators, control flow, structures, constants,
+   read, file writing, null and top-level declarations are rejected explicitly.
+   Runtime overflow checks and code generation are M05.
+
+   Basic programs require no include and `lib.eh` is optional (ADR-018). The
+   ELib Prelude is automatically available. Quoted include paths and module
+   resolution are proposed only (docs/architecture/INCLUDE_RESOLUTION.md).
 
    Terminals are written as "fr" | "en" pairs: the active language mode
    supplies exactly one spelling. The directive selects the mode.
@@ -111,12 +113,33 @@ display_statement   = ( "afficher" | "display" ), expression, ";" ;  (* APPROVED
 
 (* --------------------------- Expressions ----------------------------- *)
 
-expression          = ? PENDING: operator precedence and complete expression
-                        grammar are not approved yet (OQ-09, ADR-015).
-                        M03 implements primary expressions only (literals,
-                        identifiers, pointer intrinsics, parenthesized
-                        expressions); binary operators are rejected with
-                        E-P0106 until precedence is approved. ? ;
+expression          = additive ;
+
+additive            = multiplicative, { ( "+" | "-" ), multiplicative } ;
+
+multiplicative      = unary, { ( "*" | "/" | "%" ), unary } ;
+
+unary               = [ "+" | "-" ], primary ;
+
+primary             = integer_literal
+                    | float_literal
+                    | string_literal
+                    | character_literal
+                    | ( "vrai" | "true" | "faux" | "false" )
+                    | identifier, [ "(", [ argument_list ], ")" ]
+                    | conversion_expression
+                    | pointer_address_expression
+                    | pointer_value_expression
+                    | "(", expression, ")" ;                    (* APPROVED/IMPLEMENTED *)
+
+argument_list       = expression, { ",", expression } ;
+
+conversion_expression
+                    = ( "convertir" | "convert" ), "<", type, ">",
+                      "(", expression, ")" ;                    (* APPROVED, ADR-014 *)
+
+(* Comparisons, logical/bitwise operators, member access and indexing are not
+   implemented; the parser rejects them explicitly (E-P0106). *)
 
 pointer_address_expression
                     = ( "PointeurAdresse" | "PointerAddress" ),

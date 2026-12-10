@@ -1,0 +1,487 @@
+//! Localized semantic and type diagnostics (M04.1/M04.2).
+//!
+//! Stable codes:
+//! `E-S0001`–`E-S0006` semantic/scope; `E-T0001`–`E-T0019` types.
+//! Warnings (`E-S0005`, `E-S0006`) do not change the exit status.
+
+use ec_diagnostics::{Diagnostic, Locale, Severity, Span};
+
+use crate::symbols::SymbolKind;
+
+/// Where a type requirement came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypeContext {
+    Initializer,
+    Assignment,
+    Argument,
+    Return,
+}
+
+/// Specific invalid pointer operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PointerProblem {
+    AddressOfTemporary,
+    DereferenceNonPointer,
+    PointerToVoid,
+    PointerConversion,
+    AddressOfLocalEscapes,
+    AddressOutlivesPointer,
+}
+
+/// A semantic diagnostic message before localization.
+#[derive(Debug, Clone)]
+pub(crate) enum SemanticMessage {
+    DuplicateDeclaration {
+        name: String,
+        category: SymbolKind,
+    },
+    UndefinedIdentifier {
+        name: String,
+    },
+    EntryPointParameterCount {
+        found: usize,
+    },
+    EntryPointFirstParameterType,
+    EntryPointSecondParameterType,
+    UnresolvedInclude {
+        path: String,
+    },
+    ShadowedDeclaration {
+        name: String,
+    },
+    InvalidVariableType {
+        type_name: String,
+    },
+    IncompatibleTypes {
+        found: String,
+        expected: String,
+        context: TypeContext,
+    },
+    IncorrectArgumentCount {
+        function: String,
+        expected: usize,
+        found: usize,
+    },
+    InvalidArithmeticOperands {
+        left: String,
+        right: String,
+    },
+    InvalidArithmeticOperand {
+        found: String,
+    },
+    IntegerOverflow,
+    DivisionByZero {
+        remainder: bool,
+    },
+    InvalidConversion {
+        found: String,
+        expected: String,
+    },
+    InvalidPointerOperation {
+        problem: PointerProblem,
+    },
+    InvalidDisplayType {
+        found: String,
+    },
+    ReturnValueInVoid,
+    MissingReturnValue,
+    MissingReturnStatement,
+    InvalidLiteral {
+        text: String,
+        expected: String,
+    },
+    NotCallable {
+        name: String,
+    },
+    FunctionUsedAsValue {
+        name: String,
+    },
+    InvalidAssignmentTarget,
+    InvalidCharacter,
+}
+
+impl SemanticMessage {
+    /// Stable, language-independent code.
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::DuplicateDeclaration { .. } => "E-S0001",
+            Self::UndefinedIdentifier { .. } => "E-S0002",
+            Self::EntryPointParameterCount { .. } => "E-S0003",
+            Self::EntryPointFirstParameterType | Self::EntryPointSecondParameterType => "E-S0004",
+            Self::UnresolvedInclude { .. } => "E-S0005",
+            Self::ShadowedDeclaration { .. } => "E-S0006",
+            Self::InvalidVariableType { .. } => "E-T0001",
+            Self::IncompatibleTypes { .. } => "E-T0002",
+            Self::IncorrectArgumentCount { .. } => "E-T0005",
+            Self::InvalidArithmeticOperands { .. } => "E-T0006",
+            Self::InvalidArithmeticOperand { .. } => "E-T0006",
+            Self::IntegerOverflow => "E-T0007",
+            Self::DivisionByZero { .. } => "E-T0008",
+            Self::InvalidConversion { .. } => "E-T0009",
+            Self::InvalidPointerOperation { .. } => "E-T0010",
+            Self::InvalidDisplayType { .. } => "E-T0011",
+            Self::ReturnValueInVoid => "E-T0012",
+            Self::MissingReturnValue => "E-T0013",
+            Self::MissingReturnStatement => "E-T0014",
+            Self::InvalidLiteral { .. } => "E-T0015",
+            Self::NotCallable { .. } => "E-T0016",
+            Self::FunctionUsedAsValue { .. } => "E-T0017",
+            Self::InvalidAssignmentTarget => "E-T0018",
+            Self::InvalidCharacter => "E-T0019",
+        }
+    }
+
+    /// Severity; shadowing and unresolved includes are warnings.
+    pub(crate) fn severity(&self) -> Severity {
+        match self {
+            Self::UnresolvedInclude { .. } | Self::ShadowedDeclaration { .. } => Severity::Warning,
+            _ => Severity::Error,
+        }
+    }
+
+    /// Render the message in `locale`.
+    pub(crate) fn render(&self, locale: Locale) -> String {
+        match locale {
+            Locale::English => self.render_english(),
+            Locale::French => self.render_french(),
+        }
+    }
+
+    /// Build a localized diagnostic.
+    pub(crate) fn to_diagnostic(
+        &self,
+        locale: Locale,
+        span: impl Into<Option<Span>>,
+    ) -> Diagnostic {
+        let message = self.render(locale);
+        match self.severity() {
+            Severity::Warning => Diagnostic::warning(self.code(), message, span),
+            _ => Diagnostic::error(self.code(), message, span),
+        }
+    }
+
+    fn render_english(&self) -> String {
+        match self {
+            Self::DuplicateDeclaration { name, category } => format!(
+                "duplicate {} `{name}` in the same scope",
+                category_english(*category)
+            ),
+            Self::UndefinedIdentifier { name } => format!("undefined identifier `{name}`"),
+            Self::EntryPointParameterCount { found } => format!(
+                "the entry point must take no parameters or exactly two parameters (`argumentC`, `argumentV`), found {found}"
+            ),
+            Self::EntryPointFirstParameterType => {
+                "the first entry-point parameter (`argumentC`) must have type `integer`".to_string()
+            }
+            Self::EntryPointSecondParameterType => {
+                "the second entry-point parameter (`argumentV`) must be an array of `string` (`texte argumentV[]`)".to_string()
+            }
+            Self::UnresolvedInclude { path } => format!(
+                "include `{path}` is not resolved yet; imported declarations are not validated"
+            ),
+            Self::ShadowedDeclaration { name } => format!(
+                "declaration `{name}` shadows an outer declaration"
+            ),
+            Self::InvalidVariableType { type_name } => {
+                format!("type `{type_name}` cannot be used for a variable")
+            }
+            Self::IncompatibleTypes {
+                found,
+                expected,
+                context,
+            } => format!(
+                "cannot use a value of type `{found}` as `{expected}` in {}",
+                context_english(*context)
+            ),
+            Self::IncorrectArgumentCount {
+                function,
+                expected,
+                found,
+            } => format!(
+                "function `{function}` expects {expected} argument(s), found {found}"
+            ),
+            Self::InvalidArithmeticOperands { left, right } => {
+                format!("invalid arithmetic operands: `{left}` and `{right}`")
+            }
+            Self::InvalidArithmeticOperand { found } => {
+                format!("invalid arithmetic operand of type `{found}`")
+            }
+            Self::IntegerOverflow => "integer overflow in constant expression".to_string(),
+            Self::DivisionByZero { remainder } => {
+                if *remainder {
+                    "remainder by zero in constant expression".to_string()
+                } else {
+                    "division by zero in constant expression".to_string()
+                }
+            }
+            Self::InvalidConversion { found, expected } => {
+                format!("cannot convert `{found}` to `{expected}`")
+            }
+            Self::InvalidPointerOperation { problem } => pointer_english(*problem).to_string(),
+            Self::InvalidDisplayType { found } => {
+                format!("values of type `{found}` cannot be displayed")
+            }
+            Self::ReturnValueInVoid => "a void function cannot return a value".to_string(),
+            Self::MissingReturnValue => {
+                "a non-void function must return a value".to_string()
+            }
+            Self::MissingReturnStatement => {
+                "missing return statement in a non-void function".to_string()
+            }
+            Self::InvalidLiteral { text, expected } => {
+                format!("invalid `{expected}` literal `{text}`")
+            }
+            Self::NotCallable { name } => format!("`{name}` is not a function"),
+            Self::FunctionUsedAsValue { name } => {
+                format!("function `{name}` cannot be used as a value")
+            }
+            Self::InvalidAssignmentTarget => "this expression is not assignable".to_string(),
+            Self::InvalidCharacter => "invalid character value".to_string(),
+        }
+    }
+
+    fn render_french(&self) -> String {
+        match self {
+            Self::DuplicateDeclaration { name, category } => format!(
+                "déclaration en double : {} `{name}` dans la même portée",
+                category_french(*category)
+            ),
+            Self::UndefinedIdentifier { name } => format!("identifiant `{name}` non défini"),
+            Self::EntryPointParameterCount { found } => format!(
+                "le point d'entrée doit prendre aucun paramètre ou exactement deux paramètres (`argumentC`, `argumentV`), trouvé {found}"
+            ),
+            Self::EntryPointFirstParameterType => {
+                "le premier paramètre du point d'entrée (`argumentC`) doit avoir le type `entier`".to_string()
+            }
+            Self::EntryPointSecondParameterType => {
+                "le second paramètre du point d'entrée (`argumentV`) doit être un tableau de `texte` (`texte argumentV[]`)".to_string()
+            }
+            Self::UnresolvedInclude { path } => format!(
+                "l'inclusion `{path}` n'est pas encore résolue ; les déclarations importées ne sont pas validées"
+            ),
+            Self::ShadowedDeclaration { name } => format!(
+                "la déclaration `{name}` masque une déclaration externe"
+            ),
+            Self::InvalidVariableType { type_name } => {
+                format!("le type `{type_name}` ne peut pas être utilisé pour une variable")
+            }
+            Self::IncompatibleTypes {
+                found,
+                expected,
+                context,
+            } => format!(
+                "impossible d'utiliser une valeur de type `{found}` comme `{expected}` dans {}",
+                context_french(*context)
+            ),
+            Self::IncorrectArgumentCount {
+                function,
+                expected,
+                found,
+            } => format!(
+                "la fonction `{function}` attend {expected} argument(s), trouvé {found}"
+            ),
+            Self::InvalidArithmeticOperands { left, right } => {
+                format!("opérandes arithmétiques invalides : `{left}` et `{right}`")
+            }
+            Self::InvalidArithmeticOperand { found } => {
+                format!("opérande arithmétique invalide de type `{found}`")
+            }
+            Self::IntegerOverflow => {
+                "dépassement d'entier dans une expression constante".to_string()
+            }
+            Self::DivisionByZero { remainder } => {
+                if *remainder {
+                    "reste de division par zéro dans une expression constante".to_string()
+                } else {
+                    "division par zéro dans une expression constante".to_string()
+                }
+            }
+            Self::InvalidConversion { found, expected } => {
+                format!("conversion impossible de `{found}` vers `{expected}`")
+            }
+            Self::InvalidPointerOperation { problem } => pointer_french(*problem).to_string(),
+            Self::InvalidDisplayType { found } => {
+                format!("les valeurs de type `{found}` ne peuvent pas être affichées")
+            }
+            Self::ReturnValueInVoid => {
+                "une fonction vide ne peut pas retourner de valeur".to_string()
+            }
+            Self::MissingReturnValue => {
+                "une fonction non vide doit retourner une valeur".to_string()
+            }
+            Self::MissingReturnStatement => {
+                "instruction de retour manquante dans une fonction non vide".to_string()
+            }
+            Self::InvalidLiteral { text, expected } => {
+                format!("littéral `{expected}` invalide `{text}`")
+            }
+            Self::NotCallable { name } => format!("`{name}` n'est pas une fonction"),
+            Self::FunctionUsedAsValue { name } => {
+                format!("la fonction `{name}` ne peut pas être utilisée comme valeur")
+            }
+            Self::InvalidAssignmentTarget => "cette expression n'est pas assignable".to_string(),
+            Self::InvalidCharacter => "valeur de caractère invalide".to_string(),
+        }
+    }
+}
+
+fn category_english(category: SymbolKind) -> &'static str {
+    match category {
+        SymbolKind::Variable => "variable",
+        SymbolKind::Parameter => "parameter",
+        SymbolKind::Function => "function",
+        SymbolKind::EntryPoint => "entry point",
+    }
+}
+
+fn category_french(category: SymbolKind) -> &'static str {
+    match category {
+        SymbolKind::Variable => "variable",
+        SymbolKind::Parameter => "paramètre",
+        SymbolKind::Function => "fonction",
+        SymbolKind::EntryPoint => "point d'entrée",
+    }
+}
+
+fn context_english(context: TypeContext) -> &'static str {
+    match context {
+        TypeContext::Initializer => "this initializer",
+        TypeContext::Assignment => "this assignment",
+        TypeContext::Argument => "this argument",
+        TypeContext::Return => "this return",
+    }
+}
+
+fn context_french(context: TypeContext) -> &'static str {
+    match context {
+        TypeContext::Initializer => "cette initialisation",
+        TypeContext::Assignment => "cette affectation",
+        TypeContext::Argument => "cet argument",
+        TypeContext::Return => "ce retour",
+    }
+}
+
+fn pointer_english(problem: PointerProblem) -> &'static str {
+    match problem {
+        PointerProblem::AddressOfTemporary => {
+            "cannot take the address of this expression; use a variable or parameter"
+        }
+        PointerProblem::DereferenceNonPointer => "cannot dereference a non-pointer value",
+        PointerProblem::PointerToVoid => "pointers to `void` are not supported yet",
+        PointerProblem::PointerConversion => "pointer conversions are not supported yet",
+        PointerProblem::AddressOfLocalEscapes => {
+            "returning the address of a local variable or parameter would dangle"
+        }
+        PointerProblem::AddressOutlivesPointer => {
+            "storing the address of a shorter-lived local in this pointer would dangle"
+        }
+    }
+}
+
+fn pointer_french(problem: PointerProblem) -> &'static str {
+    match problem {
+        PointerProblem::AddressOfTemporary => {
+            "impossible de prendre l'adresse de cette expression ; utilisez une variable ou un paramètre"
+        }
+        PointerProblem::DereferenceNonPointer => {
+            "impossible de déréférencer une valeur qui n'est pas un pointeur"
+        }
+        PointerProblem::PointerToVoid => {
+            "les pointeurs vers `vide`/`void` ne sont pas encore pris en charge"
+        }
+        PointerProblem::PointerConversion => {
+            "les conversions de pointeurs ne sont pas encore prises en charge"
+        }
+        PointerProblem::AddressOfLocalEscapes => {
+            "retourner l'adresse d'une variable locale ou d'un paramètre produirait un pointeur invalide"
+        }
+        PointerProblem::AddressOutlivesPointer => {
+            "stocker l'adresse d'une variable locale de portée plus courte dans ce pointeur produirait un pointeur invalide"
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ec_diagnostics::{Locale, Severity};
+
+    use super::{PointerProblem, SemanticMessage, TypeContext};
+    use crate::symbols::SymbolKind;
+
+    #[test]
+    fn codes_and_severities_are_stable() {
+        assert_eq!(
+            SemanticMessage::DuplicateDeclaration {
+                name: "x".to_string(),
+                category: SymbolKind::Variable
+            }
+            .code(),
+            "E-S0001"
+        );
+        assert_eq!(
+            SemanticMessage::UnresolvedInclude {
+                path: "math.eh".to_string()
+            }
+            .code(),
+            "E-S0005"
+        );
+        assert_eq!(
+            SemanticMessage::UnresolvedInclude {
+                path: "math.eh".to_string()
+            }
+            .severity(),
+            Severity::Warning
+        );
+        assert_eq!(
+            SemanticMessage::IncompatibleTypes {
+                found: "long".to_string(),
+                expected: "integer".to_string(),
+                context: TypeContext::Assignment
+            }
+            .code(),
+            "E-T0002"
+        );
+        assert_eq!(
+            SemanticMessage::InvalidPointerOperation {
+                problem: PointerProblem::AddressOfTemporary
+            }
+            .code(),
+            "E-T0010"
+        );
+        assert_eq!(SemanticMessage::IntegerOverflow.code(), "E-T0007");
+    }
+
+    #[test]
+    fn messages_are_localized() {
+        let incompatible = SemanticMessage::IncompatibleTypes {
+            found: "long".to_string(),
+            expected: "integer".to_string(),
+            context: TypeContext::Initializer,
+        };
+        assert!(incompatible
+            .render(Locale::English)
+            .contains("cannot use a value of type `long` as `integer`"));
+        assert!(incompatible
+            .render(Locale::French)
+            .contains("impossible d'utiliser"));
+
+        let include = SemanticMessage::UnresolvedInclude {
+            path: "math.eh".to_string(),
+        };
+        assert!(include.render(Locale::English).contains("not resolved yet"));
+        assert!(include
+            .render(Locale::French)
+            .contains("n'est pas encore résolue"));
+    }
+
+    #[test]
+    fn entry_point_messages_are_localized() {
+        let count = SemanticMessage::EntryPointParameterCount { found: 1 };
+        assert!(count
+            .render(Locale::English)
+            .contains("no parameters or exactly two"));
+        assert!(count
+            .render(Locale::French)
+            .contains("aucun paramètre ou exactement deux"));
+    }
+}

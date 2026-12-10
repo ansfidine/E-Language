@@ -1,6 +1,6 @@
 # ADR-005: Pointer syntax and intrinsics
 
-- **Status:** Accepted
+- **Status:** **Approved and implemented (M05 supported subset)**
 - **Date:** 2026-12-10
 - **Authority:** Master Development Specification v1.0 §9
 - **Supersedes:** —
@@ -41,6 +41,19 @@ Rules:
   variable) is an aliasing acceptance test.
 - Pointer concepts remain fully visible: no hidden references or GC-managed
   handles.
+
+## Lifetime policy (M05)
+
+- M05 lowers variable/parameter address-of and writable dereference for the
+  approved examples and nested pointers.
+- **Directly returning the address of a local variable or parameter is rejected**
+  with `E-T0010` because the pointee would dangle.
+- Indirect escape (storing a local address in a pointer variable that is later
+  returned or passed outward) is not proven safe and is not covered by a
+  memory-safety claim. Dynamic allocation, null, arithmetic, casts and general
+  lifetime analysis remain deferred.
+- `ec check` still accepts pointer-return signatures; only the direct escape
+  pattern is diagnosed in the supported subset.
 
 ## Alternatives considered
 

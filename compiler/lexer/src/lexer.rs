@@ -382,6 +382,28 @@ impl<'a> Lexer<'a> {
                 self.pos += 1;
             }
         }
+        // Decimal exponent: `1e9`, `1.5E-3`. Only consume the exponent when it
+        // is well-formed so `1e` remains an integer followed by an identifier.
+        let exponent_follows = match self.peek() {
+            Some('e' | 'E') => match self.peek_nth(1) {
+                Some(character) if character.is_ascii_digit() => true,
+                Some('+' | '-') => {
+                    matches!(self.peek_nth(2), Some(character) if character.is_ascii_digit())
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if exponent_follows {
+            is_float = true;
+            self.pos += 1;
+            if matches!(self.peek(), Some('+' | '-')) {
+                self.pos += 1;
+            }
+            while matches!(self.peek(), Some(character) if character.is_ascii_digit()) {
+                self.pos += 1;
+            }
+        }
         let text = self.text[start..self.pos].to_string();
         let kind = if is_float {
             TokenKind::FloatLiteral { text }
@@ -1151,7 +1173,7 @@ function main(integer argumentC, string argumentV[]) {
     #[test]
     fn numbers_are_classified() {
         let out = output(
-            "@lang en;\ndefine integer a = 42;\ndefine decimal b = 3.14;\ndefine decimal c = 19.;\n",
+            "@lang en;\ndefine integer a = 42;\ndefine decimal b = 3.14;\ndefine decimal c = 19.;\ndefine double d = 1e9;\ndefine double e = 1.5E-3;\n",
         );
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         let integers: Vec<&str> = out
@@ -1171,7 +1193,7 @@ function main(integer argumentC, string argumentV[]) {
             })
             .collect();
         assert_eq!(integers, vec!["42", "19"]);
-        assert_eq!(floats, vec!["3.14"]);
+        assert_eq!(floats, vec!["3.14", "1e9", "1.5E-3"]);
     }
 
     #[test]

@@ -103,16 +103,17 @@ definir entier n = PointeurValeur(ptr);   // read through the pointer
 functions:
 
 - They are typed by the compiler, not by the standard library.
-- User redefinition of these names is an error (planned, M04).
+- User redefinition of these names is an error (intrinsics are reserved
+  keywords; M04.2 type checking validates their use).
 - They must not be lowered as ordinary function calls.
 
 ## 4. Type composition
 
 - Pointers nest in the type grammar: `Pointeur<Pointeur<entier>>`.
-- Parsing note: `Pointeur<...>` uses `<` and `>`, which also appear as
-  comparison operators. The parser must disambiguate in type position; the
-  strategy is part of M03/M09 work (`OQ-16`). The lexer correctly emits
-  `Less`/`Greater` tokens today.
+- Parsing note: `Pointeur<...>` uses `<` and `>` in type position; the parser
+  splits a `ShiftRight` (`>>`) token into two closing angles, implemented and
+  tested in M03. Pointer arithmetic, comparisons, casts, void pointers and
+  `const`/`fixe` pointers remain **PENDING** (`OQ-16`).
 - Pointer arithmetic, pointer comparison, casting, `void` pointers and
   `const`/`fixe` pointers are **PENDING** (`OQ-16`, `OQ-07`). Do not implement
   them early.
@@ -140,7 +141,13 @@ Educational diagnostics planned for Phase 4:
 | Component | Status |
 |---|---|
 | Lexer: `Pointeur`, `PointeurAdresse`, `PointeurValeur` tokens | Implemented, parity-tested |
-| Parser: typed pointer declarations and intrinsic calls | Planned (M03) |
-| Semantic analysis: lvalue and pointer type rules | Planned (M04) |
-| Code generation: `&` / `*` lowering | Planned (M05/M09) |
-| Pointer arithmetic, casts, const | Not approved |
+| Parser: typed pointer declarations and intrinsic calls | Implemented (M03) |
+| Semantic analysis: pointer identifier resolution | Implemented (M04.1) |
+| Semantic analysis: address-of/deref/pointer compatibility checks | Implemented (M04.2) |
+| Code generation: `&` / `*` lowering | **Implemented** (M05) |
+| Direct local/parameter address return | Rejected (`E-T0010`) |
+| Local-address aliases and nested-pointer aliases | Rejected (`E-T0010`, ADR-024) |
+| Inner-scope address stored in outer-scope pointer | Rejected (`E-T0010`, ADR-024) |
+| Caller-owned/parameter pointer returned | Allowed |
+| Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |
+| Branch-sensitive/arbitrary indirect escape, general lifetime safety | Not proven; no safety claim |

@@ -1,6 +1,7 @@
 # ADR-013: Literal typing
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — context-typed literals with range checking
+  (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —
@@ -83,7 +84,7 @@ selection, implicit narrowing) are subtle and surprising for beginners.
 | Always default to `entier`, floats to `double` | Simple, but rejects large literals that would fit `long` contexts |
 | Context-only typing (no default) | Explicit, but verbose and awkward in expressions |
 
-## Approval required
+## Implementation status
 
-Approve the context-typing rules and defaults before literal type checking is
-implemented.
+The context-typing rules and defaults are approved and implemented in M04.2,
+including range checks and minimum-integer folding. Suffixes remain unapproved.

@@ -5,6 +5,7 @@
 //! token kinds after the language directive must be identical.
 
 use std::fs;
+use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 
 use ec_diagnostics::SourceFile;
@@ -45,9 +46,12 @@ fn assert_pair_parity(name: &str) {
         english.len(),
         "fixture `{name}` produces a different number of tokens between modes"
     );
+    // Literal payloads (string/integer text) are program data, not language
+    // spelling; structural token kinds must match across modes.
+    let french_shapes: Vec<_> = french[1..].iter().map(discriminant).collect();
+    let english_shapes: Vec<_> = english[1..].iter().map(discriminant).collect();
     assert_eq!(
-        &french[1..],
-        &english[1..],
+        french_shapes, english_shapes,
         "fixture `{name}` is not bilingual-parity clean"
     );
 }
@@ -60,6 +64,11 @@ fn hello_fixtures_have_identical_token_kinds() {
 #[test]
 fn pointer_fixtures_have_identical_token_kinds() {
     assert_pair_parity("pointers.e");
+}
+
+#[test]
+fn header_free_hello_fixtures_have_identical_token_kinds() {
+    assert_pair_parity("header_free_hello.e");
 }
 
 #[test]

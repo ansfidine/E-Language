@@ -17,10 +17,16 @@ concepts to learn.
 | Source extension | `.e` |
 | Slogan | Easy to learn. Ready for C. |
 
-> **Status: pre-alpha.** The compiler front end includes a bilingual lexer,
-> localized diagnostics and a parser/AST with enforced French/English parity.
-> Semantic analysis and C generation are next. Nothing here is usable for real
-> programs yet.
+> **Status: pre-alpha native compiler.** `ec` now performs bilingual lexing,
+> parsing, semantic/type checking, deterministic C17 generation, checked runtime
+> enforcement and native compilation for the approved subset: primitives,
+> typed pointers, arithmetic operators, conversions, function calls and the
+> integer ELib Prelude. Header-free programs require no imports.
+>
+> Control flow, comparisons, arrays, structures, dynamic strings, file I/O,
+> include resolution and general pointer operations remain future milestones.
+> The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
+> but not tagged or published.
 
 ## Philosophy
 
@@ -43,7 +49,6 @@ changes:
 
 ```c
 @lang fr;
-#inclure<lib.eh>
 
 fonction principal() {
     definir entier age = 19;
@@ -54,7 +59,6 @@ fonction principal() {
 
 ```c
 @lang en;
-#include<lib.eh>
 
 function main() {
     define integer age = 19;
@@ -72,7 +76,6 @@ French:
 
 ```c
 @lang fr;
-#inclure<lib.eh>
 
 fonction principal() {
     afficher "Bonjour le monde !";
@@ -84,7 +87,6 @@ English:
 
 ```c
 @lang en;
-#include<lib.eh>
 
 function main() {
     display "Hello, World!";
@@ -92,10 +94,48 @@ function main() {
 }
 ```
 
+Basic programs require **no include**. The ELib Prelude (`addition`,
+`soustraction`/`subtraction`, `multiplication`, `division`, `modulo`) is
+automatically available as ordinary E functions — not keywords — and is
+compiled from `elib/prelude/arithmetic.e`.
+
+Build and run:
+
+```bash
+cargo run -p ec-cli -- run examples/en/hello.e
+cargo run -p ec-cli -- run examples/fr/hello.e
+```
+
+Native output:
+
+```text
+Hello, World!
+```
+
+```text
+Bonjour le monde !
+```
+
 The approved design reserves `afficher` / `display` for screen output and
 `ecrire` / `write` for file writing. File I/O syntax and implementation are
 pending; the compiler rejects file writing explicitly until its specification is
 approved. `ecrire` / `write` must never silently print to the console.
+
+### Type system and ELib Prelude
+
+The supported subset includes fixed-width integers (`byte`, `short`, `integer`,
+`long`), IEEE-754 `decimal`/`double`, `boolean`, Unicode-scalar `character`,
+immutable UTF-8 `string`, `void` and typed pointers. Integer overflow,
+division/remainder by zero, signed-minimum `/-1`/`%-1`, invalid negation and
+unsafe conversions are checked at compile time for constants and at runtime for
+dynamic values. Floating-point-to-integer conversions validate the truncated
+value against exclusive bounds and never cast an out-of-range value.
+
+The five approved arithmetic functions are ordinary E Language functions from
+the automatically available ELib Prelude. Function calls, arithmetic operators
+and explicit `convertir<T>` / `convert<T>` conversions are type-checked and
+lowered from typed HIR. Display supports integers, floats, booleans, characters
+and UTF-8 strings with explicit byte lengths, including embedded NUL.
 
 ## Documentation
 
@@ -104,14 +144,19 @@ approved. `ecrire` / `write` must never silently print to the console.
 | [Language specification](docs/specification/LANGUAGE_SPEC.md) | Draft v0.1 language specification |
 | [Keyword blueprint](docs/specification/KEYWORDS.md) | Approved and proposed bilingual vocabulary |
 | [Grammar](docs/specification/GRAMMAR.ebnf) | EBNF grammar (draft) |
-| [Type system](docs/specification/TYPE_SYSTEM.md) | Types and open type decisions |
-| [Pointers](docs/specification/POINTERS.md) | Pointer types and intrinsics |
+| [Type system](docs/specification/TYPE_SYSTEM.md) | Implemented primitive/pointer types, literals, conversions |
+| [Pointers](docs/specification/POINTERS.md) | Pointer types, intrinsics and checking |
 | [Bilingual rules](docs/specification/BILINGUAL_RULES.md) | Parity rules and invariants |
 | [Compiler architecture](docs/architecture/COMPILER_ARCHITECTURE.md) | Pipeline, crates, diagnostics, CLI |
+| [ELib architecture](docs/architecture/ELIB_ARCHITECTURE.md) | Prelude, libraries, bilingual exports, bootstrap |
+| [Include resolution](docs/architecture/INCLUDE_RESOLUTION.md) | Proposed include/module search and security rules |
 | [Roadmap](docs/development/ROADMAP.md) | Phases, milestones and releases |
 | [Project status](docs/development/PROJECT_STATUS.md) | Current state and open questions |
-| [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Planned symbol tables, scopes and type checking |
-| [ADRs](docs/adr/) | Architecture decision records |
+| [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Implemented semantic/type analysis and pending items |
+| [M05 codegen record](docs/development/M05_CODEGEN_PLAN.md) | Implemented C17 backend architecture and evidence |
+| [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…021) |
+| [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
 
@@ -121,32 +166,49 @@ compiler/
 ├── lexer/         # Bilingual lexer and keyword registry          (implemented)
 ├── ast/           # Shared AST and canonical rendering            (implemented)
 ├── parser/        # Recursive-descent parser                      (implemented)
-├── cli/           # `ec` command-line interface (lexical + syntax)
-├── semantic/      # (planned, M04)
-├── types/         # (planned, M04)
-└── codegen/       # (planned, M05)
-docs/              # Specification, architecture, ADRs, roadmap
-examples/          # Reference programs (fr/ en/); future references marked
-tests/             # Shared fixtures (bilingual parity, invalid programs)
+├── types/         # Semantic types, IDs and signatures            (M04.2)
+├── semantic/      # Symbols, scopes, type checker and typed HIR     (M04.2/DO006)
+├── codegen/       # Deterministic C17 backend and checked runtime   (M05)
+└── cli/           # `ec` check/build/run/translate + toolchain      (M05)
+elib/              # Prelude source compiled from E               (M05)
+docs/              # Specification, architecture, ADRs, releases
+examples/          # Executable FR/EN programs; future references marked
+tests/             # Shared fixtures, native sanitizer programs
 ```
 
 Directories are added progressively — no empty placeholder crates.
 
-`examples/reference/` contains **future reference programs** (for example
-arithmetic) that are not parser-supported yet. Current parser-supported examples
-live in `examples/fr/` and `examples/en/`.
+`examples/fr/` and `examples/en/` contain executable programs, including Hello
+World, types, functions and arithmetic/Prelude references. `examples/reference/`
+keeps only future programs that still require unapproved structures, loops,
+arrays or imports; the student-management references are explicitly marked as
+non-executable.
 
-## Building
+## Building and using `ec`
 
-Prerequisites: a Rust stable toolchain. A C compiler (GCC or Clang) will be
-required from the code-generation milestone onward.
+Prerequisites:
+
+- Rust stable (rustup).
+- A C17 compiler: GCC or Clang on Linux/macOS; Microsoft `cl` (Visual Studio
+  developer environment) on Windows. LLVM/Clang or MinGW may also be used. The
+  compiler is detected with `EC_CC`/`CC` overrides; it is never downloaded.
 
 ```bash
 cargo build --workspace
 cargo test --workspace
 cargo run -p ec-cli -- --version
-cargo run -p ec-cli -- check examples/fr/hello.e
+
+cargo run -p ec-cli -- check examples/en/hello.e
+cargo run -p ec-cli -- build examples/en/hello.e -o hello --release
+cargo run -p ec-cli -- run examples/en/arithmetic.e
+cargo run -p ec-cli -- translate examples/en/hello.e --to c
 ```
+
+`ec build` flags: `-o <path>`, `--keep-c`, `--debug`, `--release`.
+`ec check` does not require an entry point; native builds require exactly one
+no-argument `principal()`/`main()`. Entry-point argument forms are explicitly
+rejected until an argument adapter exists. Unresolved includes are rejected for
+native builds and reported as partial checks by `ec check`.
 
 Quality gates (also enforced by CI):
 
@@ -155,7 +217,22 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --workspace
+./scripts/sanitizers.sh   # Linux/macOS: ASan + UBSan
 ```
+
+CI runs native compilation on Ubuntu, macOS and Windows. Generated C is built
+with strict warnings-as-errors settings. Windows sanitizer coverage is a
+documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
+
+## Current limitations
+
+Not yet implemented: control flow, comparisons/logical/bitwise operators,
+arrays, structures, dynamic strings, file I/O, include/module resolution,
+pointer arithmetic/casts/null, general pointer-lifetime analysis, overloads,
+generics, debugger and package manager. Direct return of a local/parameter
+address is rejected; indirect pointer escape is not covered by a memory-safety
+claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
+[release notes](docs/releases/v0.1.0-alpha.1.md).
 
 ## Governance
 

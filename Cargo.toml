@@ -5,6 +5,9 @@ members = [
     "compiler/lexer",
     "compiler/ast",
     "compiler/parser",
+    "compiler/types",
+    "compiler/semantic",
+    "compiler/codegen",
     "compiler/cli",
 ]
 

@@ -9,8 +9,8 @@
 //! programs compare equal.
 
 use crate::{
-    AssignStmt, AssignTarget, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, Item, Param,
-    Program, ReturnStmt, Stmt, TypeKind, TypeRef,
+    AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, Item,
+    Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -135,10 +135,52 @@ fn write_return(out: &mut String, ret: &ReturnStmt) {
 fn write_expr(out: &mut String, expression: &Expr) {
     match expression {
         Expr::IntegerLiteral { text, .. } => out.push_str(&format!("(int {text})")),
+        Expr::FloatLiteral { text, .. } => out.push_str(&format!("(float {text})")),
+        Expr::BooleanLiteral { value, .. } => {
+            out.push_str(if *value {
+                "(bool true)"
+            } else {
+                "(bool false)"
+            });
+        }
+        Expr::CharacterLiteral { value, .. } => {
+            out.push_str(&format!("(char \"{}\")", escape(&value.to_string())));
+        }
         Expr::StringLiteral { value, .. } => {
             out.push_str(&format!("(str \"{}\")", escape(value)));
         }
         Expr::Identifier { name, .. } => out.push_str(&format!("(id {name})")),
+        Expr::Binary {
+            op, left, right, ..
+        } => {
+            out.push('(');
+            out.push_str(binary_name(*op));
+            out.push(' ');
+            write_expr(out, left);
+            out.push(' ');
+            write_expr(out, right);
+            out.push(')');
+        }
+        Expr::Unary { op, operand, .. } => {
+            out.push('(');
+            out.push_str(unary_name(*op));
+            out.push(' ');
+            write_expr(out, operand);
+            out.push(')');
+        }
+        Expr::Call { callee, args, .. } => {
+            out.push_str(&format!("(call {callee}"));
+            for argument in args {
+                out.push(' ');
+                write_expr(out, argument);
+            }
+            out.push(')');
+        }
+        Expr::Convert { ty, value, .. } => {
+            out.push_str(&format!("(convert {} ", type_ref(ty)));
+            write_expr(out, value);
+            out.push(')');
+        }
         Expr::PointerAddress { operand, .. } => {
             out.push_str("(address ");
             write_expr(out, operand);
@@ -154,6 +196,23 @@ fn write_expr(out: &mut String, expression: &Expr) {
             write_expr(out, inner);
             out.push(')');
         }
+    }
+}
+
+fn binary_name(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Add => "add",
+        BinaryOp::Subtract => "sub",
+        BinaryOp::Multiply => "mul",
+        BinaryOp::Divide => "div",
+        BinaryOp::Remainder => "mod",
+    }
+}
+
+fn unary_name(op: UnaryOp) -> &'static str {
+    match op {
+        UnaryOp::Plus => "pos",
+        UnaryOp::Negate => "neg",
     }
 }
 

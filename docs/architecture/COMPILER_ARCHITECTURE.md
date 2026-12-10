@@ -1,7 +1,9 @@
 # Compiler Architecture — v0.1
 
-**Status:** Describes the implemented foundation (M00–M02 partial) and the
-approved architecture for the remaining stages.
+**Status:** Describes the implemented compiler through M05 for the approved
+pre-alpha subset: front end, typed HIR, deterministic C17 backend, checked
+runtime, native toolchain invocation and native tests. Later language features
+remain explicitly deferred.
 
 ## 1. Principles
 
@@ -30,19 +32,19 @@ E source (.e)
 [3] Parser → AST                                 ── implemented (M03)
    │
    ▼
-[4] Semantic analysis (symbols, scopes)          ── planned M04
+[4] Semantic analysis (symbols, scopes, resolution) ── implemented (M04.1)
    │
    ▼
-[5] Type checker                                 ── planned M04
+[5] Type checker + typed HIR                     ── implemented (M04.2/DO006)
    │
    ▼
-[6] C17 code generator                           ── planned M05
+[6] C17 code generator (`ec-codegen`)            ── implemented (M05)
    │
    ▼
-[7] GCC / Clang invocation                       ── planned M05
+[7] GCC / Clang / MSVC invocation                ── implemented (M05)
    │
    ▼
-[8] Linker → native executable                   ── planned M05
+[8] Linker → native executable                   ── implemented (M05)
 ```
 
 The compiler must never be a keyword-replacement engine: stages 3–5 perform
@@ -56,10 +58,11 @@ real analysis.
 | `compiler/lexer` | `ec-lexer` | Bilingual lexer, keyword registry, literal handling | Implemented |
 | `compiler/ast` | `ec-ast` | Shared AST and canonical bilingual rendering | Implemented (M03) |
 | `compiler/parser` | `ec-parser` | Recursive-descent parser, syntax diagnostics | Implemented (M03) |
-| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Lexical + syntax check |
-| `compiler/semantic` | planned | Symbol tables, scopes, resolution | M04 |
-| `compiler/types` | planned | Type checker | M04 |
-| `compiler/codegen` | planned | C17 backend | M05 |
+| `compiler/types` | `ec-types` | Semantic primitive/pointer types, type IDs, signatures | Implemented (M04.2) |
+| `compiler/semantic` | `ec-semantic` | Symbols, scopes, resolution, type checker, typed HIR, Prelude scope | Implemented (M04.2) |
+| `compiler/cli` | `ec-cli` (binary `ec`) | Driver, CLI, toolchain detection, native tests | Implemented (M05) |
+| `compiler/codegen` | `ec-codegen` | Deterministic C17 lowering and checked runtime | Implemented (M05) |
+| `elib/` | bundled Prelude source | ELib Prelude (`arithmetic.e`) | Implemented subset; native bootstrap M05 |
 
 Directories and crates are added progressively; no empty placeholder crates are
 committed.
@@ -76,6 +79,11 @@ committed.
 | `TokenKind` | `ec-lexer` | Mode-independent token universe; keyword variants shared by both modes |
 | `Token` | `ec-lexer` | `TokenKind` + `Span` |
 | `LexOutput` | `ec-lexer` | Detected mode, tokens, diagnostics |
+| `SymbolId` / `ScopeId` / `TypeId` | `ec-semantic` / `ec-types` | Stable identifiers for declarations, scopes and written types |
+| `SymbolTable` / `Scope` / `Symbol` | `ec-semantic` | Declarations, categories, scopes, lookup |
+| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Fully typed HIR: resolved symbols/types, operators, calls, conversions, pointer ops, spans |
+| `GeneratedC` | `ec-codegen` | C17 source, native dependency manifest, entry-point metadata |
+| `PreludeProgram` | `ec-codegen` | Validated/analyzed ELib Prelude source used for lowering |
 
 Design notes:
 
@@ -97,8 +105,8 @@ Design notes:
 | `E-P` | Parser | `E-P0001` (reserved) |
 | `E-S` | Semantic analysis | `E-S0001` (reserved) |
 | `E-T` | Type checker | `E-T0001` (reserved) |
-| `E-C` | Code generation | `E-C0001` (reserved) |
-| `E-R` | Runtime / linking | `E-R0001` (reserved) |
+| `E-C` | Code generation / backend | `E-C0001` |
+| `E-R` | Runtime / linking / native compiler | `E-R0001` |
 | `E-I` | Internal compiler | `E-I0001` (reserved) |
 
 Codes are stable public contract. Gaps are allowed; codes are never renumbered
@@ -138,10 +146,78 @@ casually.
 | `E-P0104` | `lire`/`read` statement not supported yet |
 | `E-P0105` | Boolean/null literal not supported yet |
 | `E-P0106` | Binary operator not supported yet (precedence pending) |
-| `E-P0107` | Floating-point literal not supported yet (typing pending) |
+| `E-P0107` | Reserved (floating-point literals are now supported) |
 | `E-P0108` | Top-level declaration not supported (OQ-12) |
 | `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
 | `E-P0110` | Nesting too deep (stack-safety guard) |
+
+### 5.2 Implemented semantic codes (M04.1)
+
+| Code | Meaning |
+|---|---|
+| `E-S0001` | Duplicate declaration in the same scope |
+| `E-S0002` | Undefined identifier |
+| `E-S0003` | Invalid entry-point parameter count |
+| `E-S0004` | Invalid entry-point parameter type |
+| `E-S0005` | Unresolved include (warning; semantic check partial) |
+| `E-S0006` | Shadowed declaration (optional warning) |
+
+### 5.2 Type-checking codes (M04.2)
+
+| Code | Meaning |
+|---|---|
+| `E-T0001` | Invalid variable type (void / pointer-to-void) |
+| `E-T0002` | Incompatible types (initializer/assignment/argument/return) |
+| `E-T0005` | Incorrect function argument count |
+| `E-T0006` | Invalid arithmetic operand(s) |
+| `E-T0007` | Constant integer overflow |
+| `E-T0008` | Division/remainder by zero |
+| `E-T0009` | Invalid conversion |
+| `E-T0010` | Invalid pointer operation |
+| `E-T0011` | Invalid display type |
+| `E-T0012` | Return value in a void function |
+| `E-T0013` | Missing return value |
+| `E-T0014` | Missing return statement |
+| `E-T0015` | Invalid/out-of-range literal |
+| `E-T0016` | Callee is not a function |
+| `E-T0017` | Function used as a value |
+| `E-T0018` | Invalid assignment target |
+| `E-T0019` | Invalid character value |
+
+Semantic messages and notes are localized through
+`compiler/semantic/src/messages.rs` using the same architecture as the
+lexer/parser catalogs. M04.2 checks constants; M05 enforces runtime behavior.
+
+### 5.2 Backend codes (M05)
+
+| Code | Meaning |
+|---|---|
+| `E-C0001` | Unresolved include cannot be lowered |
+| `E-C0002` | Native executable build has no entry point |
+| `E-C0003` | Entry-point command-line arguments not supported yet |
+| `E-C0004` | Array parameter not supported by the backend |
+| `E-C0005` | Error/unsupported type reached code generation |
+| `E-C0006` | Missing resolved symbol or callee |
+| `E-C0007` | Prelude metadata/source initialization failure |
+| `E-C0008` | Multiple entry points cannot be lowered |
+
+### 5.2 Runtime codes (M05)
+
+| Code | Meaning |
+|---|---|
+| `E-R0001` | Integer addition overflow |
+| `E-R0002` | Integer subtraction overflow |
+| `E-R0003` | Integer multiplication overflow |
+| `E-R0004` | Integer division by zero |
+| `E-R0005` | Integer remainder by zero |
+| `E-R0006` | Signed minimum divided by `-1` |
+| `E-R0007` | Signed minimum remainder by `-1` |
+| `E-R0008` | Unary integer negation overflow |
+| `E-R0009` | Out-of-range or non-finite explicit conversion |
+
+Runtime messages are localized from the source language (`@lang fr/en`), carry
+the original EC file/line, and terminate with status `1`. Native compiler
+failures use the `E-R` namespace in the report/CLI but are not program traps.
 
 ### 5.3 Rendering
 
@@ -167,7 +243,8 @@ Messages and notes are **localized** through a single message catalog
   explicitly via `ec check <file> --diag-lang fr|en` (default English).
 
 The diagnostic engine is never duplicated per language: only the message
-catalog has translations.
+catalog has translations. The parser and semantic catalogs follow the same
+pattern.
 
 ### 5.4 Source decoding
 
@@ -202,6 +279,12 @@ Per ADR-016, `afficher`/`display` is the only console-output statement.
 `DisplayStmt`/`Stmt::Display`; no file-writing AST node exists until the file I/O
 grammar is approved.
 
+The ELib Prelude is injected by the semantic analyzer into a dedicated prelude
+scope (parent of the program scope), per ADR-018/019/020. User declarations
+shadow Prelude names; both language names resolve to one canonical symbol.
+Unresolved include directives produce warning `E-S0005` and `ec check` reports
+the semantic result as partial.
+
 ### 5.8 Parser resource-safety guard
 
 The recursive-descent parser enforces a combined nesting limit of **128**
@@ -211,13 +294,15 @@ exercised separately; token and AST storage remain linear in input size.
 
 ## 6. Command-line interface (`ec`)
 
-Current commands:
+Implemented commands:
 
 ```bash
-ec --version        # print version
-ec --help           # usage
+ec --version
+ec --help
 ec check <file> [--diag-lang fr|en]
-                    # lexical and syntax check (semantic checks arrive M04)
+ec build <file> [-o <output>] [--keep-c] [--debug|--release] [--diag-lang fr|en]
+ec run <file> [--debug|--release] [--diag-lang fr|en]
+ec translate <file> --to c [-o <output>] [--diag-lang fr|en]
 ```
 
 Exit codes:
@@ -225,22 +310,35 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Source errors (diagnostics with severity `error`) |
-| `2` | Usage or I/O error |
+| `1` | Source/backend/native-compiler error, or the executed program status |
+| `2` | Usage, I/O, initialization or toolchain error |
 
-Planned commands (Master Specification §15, not yet implemented): `ec build`,
-`ec run`, `ec translate --to c|fr|en`, `ec format`, `ec test`, build flags
-(`-o`, `--keep-c`, `--release`, `--debug`).
+`ec check` does not require an entry point. `ec build`/`ec run` require exactly
+one no-argument entry point. `ec translate --to c` emits C17 and does not claim
+French↔English source translation.
 
-### External tool invocation policy
+### Native tool invocation (implemented)
 
-When the C backend lands:
-
-- Invoke `cc`/`gcc`/`clang` with `std::process::Command` and argument arrays.
-- Never build shell command strings; never interpolate user-controlled paths
-  into a shell.
-- Report the exact command line in verbose mode.
-- Treat compiler/toolchain failures as `E-R` diagnostics with captured stderr.
+- `EC_CC`, then `CC`, may select a compiler executable; otherwise `cc`, `gcc`,
+  `clang` (Unix) or `cl`, `clang`, `gcc`, `cc` (Windows) are probed.
+- GCC/Clang use `-std=c17 -Wall -Wextra -Werror -pedantic -ffp-contract=off`
+  plus `-O0 -g` or `-O2`.
+- Microsoft `cl` uses `/std:c17 /W4 /WX /fp:precise` plus `/Od /Zi` or `/O2`.
+- `std::process::Command` and argument arrays are used exclusively; no shell
+  string is constructed and paths with spaces are passed as single arguments.
+- Compiler stdout/stderr is captured and printed on failure.
+- Native builds compile into a private `0700` staging directory beside the
+  destination, verify a fresh non-empty executable (and executable bit on Unix),
+  then publish with a backup/rollback rename. Existing destinations survive
+  failed builds; success without a new artifact is rejected.
+- Source protection rejects canonical/symlink/Unix-hard-link aliases of the
+  input, directory destinations and generated-C/executable collisions.
+- Generated C comments never contain user-controlled paths. String and `#line`
+  encoding neutralizes all C17 trigraphs with fixed octal escapes and preserves
+  embedded NUL, UTF-8, quotes, backslashes and control bytes.
+- Toolchains are never downloaded or installed automatically. Auto-detected
+  compilers must compile and run a small C17 probe; explicit `EC_CC`/`CC`
+  overrides are trusted after the version probe.
 
 ## 7. Dependency policy
 
@@ -279,8 +377,12 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | Parser unit tests + canonical AST checks | `compiler/parser/src/parser.rs` | Implemented |
 | Parser bilingual fixtures (AST parity) | `compiler/parser/tests/bilingual_parity.rs` | Implemented |
 | Nesting-depth and large-program parser stress tests | `compiler/parser/src/parser.rs` | Implemented |
-| Semantic/codegen tests | planned `tests/` subdirectories | M04+ |
-| Golden C output + native execution | planned | M05+ |
+| Semantic unit tests (symbols, scopes, resolution, signatures, types, arithmetic, conversions, calls, pointers, Prelude) | `compiler/semantic/src/tests.rs` | Implemented (M04.2) |
+| Type-table tests | `compiler/types/src/lib.rs` | Implemented (M04.2) |
+| Semantic CLI tests | `compiler/cli/tests/cli.rs` + `tests/semantic/fixtures/` | Implemented |
+| Codegen unit tests (C output, types, strings, pointers, determinism, backend errors) | `compiler/codegen/src/tests.rs` | Implemented (M05) |
+| Native execution tests (FR/EN hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, runtime traps, spaces, failures) | `compiler/cli/tests/native.rs` | Implemented (M05) |
+| ASan/UBSan script (builtin + portable arithmetic fallback) | `scripts/sanitizers.sh` + `tests/native/` | Implemented (M05, Unix) |
 | Fuzzing / regression suites | planned | M26 |
 
 AST parity is asserted on the **canonical AST** (`Program::canonical`): source
@@ -298,4 +400,8 @@ plus expected diagnostics (Master Specification §17).
 - Generated C must escape string literals and identifiers; never paste raw
   source into C identifiers or comments unescaped.
 - Include paths and project paths are validated before file operations.
+- Generated C escapes string bytes (octal for non-printable/non-ASCII), quotes,
+  backslashes and source paths; user strings are never used as format strings.
+- Generated identifiers are sanitized and symbol-ID-suffixed to avoid C
+  keywords, library symbols and runtime-helper collisions.
 - No credentials in the repository; CI has no secrets for this stage.

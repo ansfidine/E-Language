@@ -1,0 +1,227 @@
+//! Backend unit tests.
+
+use ec_diagnostics::SourceFile;
+use ec_lexer::lex_str;
+use ec_parser::parse;
+use ec_semantic::analyze;
+use ec_types::Primitive;
+
+use crate::{generate, CodegenInput, GeneratedC, PreludeProgram};
+
+fn generate_source(source: &str) -> Result<GeneratedC, crate::BackendError> {
+    generate_named_source(source, "test.e")
+}
+
+fn generate_named_source(source: &str, name: &str) -> Result<GeneratedC, crate::BackendError> {
+    let lexed = lex_str(source);
+    assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+    let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let output = analyze(&parsed.program, lexed.diagnostic_locale);
+    assert!(!output.diagnostics.has_errors(), "{:?}", output.diagnostics);
+    let prelude = PreludeProgram::load().expect("prelude");
+    let file = SourceFile::new(name, source);
+    generate(CodegenInput {
+        program: &output.program,
+        symbols: &output.symbols,
+        types: &output.types,
+        prelude: &prelude,
+        source: &file,
+    })
+}
+
+fn generated(source: &str) -> GeneratedC {
+    generate_source(source).expect("generation")
+}
+
+#[test]
+fn hello_generates_c17_without_manual_headers() {
+    let output = generated("@lang en;\nfunction main() { display \"Hello, World!\"; return 0; }\n");
+    assert!(output.has_entry_point);
+    assert!(!output.entry_point_has_parameters);
+    assert!(output.c_source.contains("int main(void)"));
+    assert!(output.c_source.contains("_Static_assert(CHAR_BIT == 8"));
+    assert!(output.c_source.contains("ec_display_string"));
+    assert!(output.c_source.contains("Hello, World!"));
+    assert!(output.dependencies.contains(&"stdint.h"));
+    assert!(output.dependencies.contains(&"stdio.h"));
+    assert!(output.dependencies.contains(&"float.h"));
+    assert!(output.link_libraries.is_empty());
+    assert!(!output.c_source.contains("#include \""));
+}
+
+#[test]
+fn generated_c_is_ascii_even_for_french_and_emoji_sources() {
+    let output =
+        generated("@lang fr;\nfonction principal() { afficher \"Bonjour é😀\"; returner 0; }\n");
+    assert!(output.c_source.is_ascii(), "non-ASCII generated C");
+    assert!(output.c_source.contains("\\303\\251"));
+}
+
+#[test]
+fn c_string_escaping_neutralizes_all_nine_trigraph_sequences() {
+    let trigraphs = "??=??/??'??(??)??!??<??>??-";
+    let escaped = crate::c_string_contents(trigraphs);
+    assert_eq!(
+        escaped,
+        r"\077\077=\077\077/\077\077'\077\077(\077\077)\077\077!\077\077<\077\077>\077\077-"
+    );
+    assert!(!escaped.contains("??"));
+}
+
+#[test]
+fn native_string_literals_preserve_question_marks_and_embedded_bytes() {
+    let output = generated(
+        "@lang en;\nfunction main() { display \"??=??/??'??(??)??!??<??>??-\"; display \"q:? \\\" \\\\ a\\0b\"; return 0; }\n",
+    );
+    assert!(output.c_source.contains(
+        r"\077\077=\077\077/\077\077'\077\077(\077\077)\077\077!\077\077<\077\077>\077\077-"
+    ));
+    assert!(output.c_source.contains(r"\077"));
+    assert!(output.c_source.contains("\\\""));
+    assert!(output.c_source.contains("\\\\"));
+    assert!(output.c_source.contains("\\000"));
+    assert!(output.c_source.is_ascii());
+}
+
+#[test]
+fn user_controlled_paths_never_raw_text_in_generated_comments() {
+    let output = generate_named_source(
+        "@lang en;\nfunction main() { display \"safe\"; return 0; }\n",
+        "dir*/weird \"name\" \\ café.e",
+    )
+    .expect("generation");
+    assert!(!output.c_source.contains("EC source:"));
+    for line in output.c_source.lines() {
+        if line.trim_start().starts_with("/*") {
+            assert!(
+                !line.contains("dir*/weird"),
+                "unsafe generated comment: {line}"
+            );
+        }
+    }
+    assert!(output.c_source.contains("#line"));
+    assert!(output.c_source.contains("\\\"name\\\""));
+    assert!(output.c_source.is_ascii());
+}
+
+#[test]
+fn decimal_literals_use_binary32_suffix_and_double_uses_binary64() {
+    let output = generated(
+        "@lang en;\nfunction main() { define decimal d = 0.1; define double x = 0.1; display d; display x; return 0; }\n",
+    );
+    assert!(output.c_source.contains("1e-1f"), "{}", output.c_source);
+    assert!(output.c_source.contains("double ec_v_12 = 1e-1;"));
+    assert!(!output.c_source.contains("((float)0.1)"));
+}
+
+#[test]
+fn generation_is_deterministic() {
+    let source = "@lang fr;\nfonction principal() { afficher \"Bonjour\"; returner 0; }\n";
+    let first = generated(source);
+    let second = generated(source);
+    assert_eq!(first.c_source, second.c_source);
+    assert_eq!(first.dependencies, second.dependencies);
+}
+
+#[test]
+fn string_literals_preserve_utf8_and_embedded_nul() {
+    let output = generated("@lang en;\nfunction main() { display \"a\\0é😀\"; return 0; }\n");
+    assert!(output.c_source.contains("\\000"));
+    assert!(output.c_source.contains("\\303\\251"));
+    assert!(output.c_source.contains("\\360\\237\\230\\200"));
+    assert!(output
+        .c_source
+        .contains("\"a\\000\\303\\251\\360\\237\\230\\200\", 8"));
+}
+
+#[test]
+fn pointers_lower_to_typed_address_and_dereference() {
+    let output = generated(
+        "@lang en;\nfunction main() { define integer age = 19; define Pointer<integer> p = PointerAddress(age); PointerValue(p) = 25; display age; return 0; }\n",
+    );
+    assert!(output.c_source.contains("int32_t* ec_v_"));
+    assert!(output.c_source.contains("(&ec_v_"));
+    assert!(output.c_source.contains("(*ec_t_"));
+}
+
+#[test]
+fn evaluation_order_is_materialized_left_to_right() {
+    let output = generated(
+        "@lang en;\nfunction integer first() { display 1; return 1; }\nfunction integer second() { display 2; return 2; }\nfunction main() { display first() + second(); return 0; }\n",
+    );
+    let first = output
+        .c_source
+        .find("ec_t_0 = ec_fn_first_")
+        .expect("first temp");
+    let second = output
+        .c_source
+        .find("ec_t_1 = ec_fn_second_")
+        .expect("second temp");
+    assert!(first < second, "{}", output.c_source);
+}
+
+#[test]
+fn unresolved_includes_are_rejected() {
+    let error = generate_source("@lang en;\n#include<missing.eh>\nfunction main() { return 0; }\n")
+        .expect_err("include");
+    assert_eq!(error.code, "E-C0001");
+    assert!(error.message.contains("missing.eh"));
+}
+
+#[test]
+fn entry_point_arguments_are_rejected_not_discarded() {
+    let error = generate_source(
+        "@lang en;\nfunction main(integer argumentC, string argumentV[]) { return 0; }\n",
+    )
+    .expect_err("arguments");
+    assert_eq!(error.code, "E-C0003");
+}
+
+#[test]
+fn array_parameters_are_rejected() {
+    let error = generate_source(
+        "@lang en;\nfunction void helper(string values[]) { display values; }\nfunction main() { return 0; }\n",
+    )
+    .expect_err("array");
+    assert_eq!(error.code, "E-C0004");
+}
+
+#[test]
+fn signed_minimum_literals_avoid_unsigned_unary_minus_in_c() {
+    let output = generated(
+        "@lang en;\nfunction main() { define short s = -32768; define integer i = -2147483648; define long l = -9223372036854775808; display s; display i; display l; return 0; }\n",
+    );
+    assert!(output.c_source.contains("INT16_MIN"));
+    assert!(output.c_source.contains("INT32_MIN"));
+    assert!(output.c_source.contains("INT64_MIN"));
+}
+
+#[test]
+fn binary32_expressions_use_float_temporaries_and_float_helpers() {
+    let output = generated(
+        "@lang en;\nfunction main() { define integer result = convert<integer>((convert<decimal>(16777216) + 1.0) - convert<decimal>(16777216)); display result; return 0; }\n",
+    );
+    assert!(
+        output.c_source.contains("float ec_t_"),
+        "{}",
+        output.c_source
+    );
+    assert!(output.c_source.contains("ec_add_f32"));
+    assert!(output.c_source.contains("ec_sub_f32"));
+    assert!(!output.c_source.contains("ec_add_f64(ec_t_"));
+}
+
+#[test]
+fn primitive_mapping_matches_the_specification() {
+    assert_eq!(crate::primitive_c_type(Primitive::Byte), "uint8_t");
+    assert_eq!(crate::primitive_c_type(Primitive::Short), "int16_t");
+    assert_eq!(crate::primitive_c_type(Primitive::Integer), "int32_t");
+    assert_eq!(crate::primitive_c_type(Primitive::Long), "int64_t");
+    assert_eq!(crate::primitive_c_type(Primitive::Decimal), "float");
+    assert_eq!(crate::primitive_c_type(Primitive::Double), "double");
+    assert_eq!(crate::primitive_c_type(Primitive::Boolean), "bool");
+    assert_eq!(crate::primitive_c_type(Primitive::Character), "uint32_t");
+    assert_eq!(crate::primitive_c_type(Primitive::String), "ec_string");
+    assert_eq!(crate::primitive_c_type(Primitive::Void), "void");
+}

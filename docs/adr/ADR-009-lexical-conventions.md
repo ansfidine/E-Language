@@ -1,7 +1,7 @@
 # ADR-009: Lexical conventions (comments, literals, identifiers, encoding, recovery)
 
-- **Status:** **Proposed — recommended for approval** (revised under Development
-  Order 002)
+- **Status:** **Approved** — lexical conventions accepted (Development Order 005;
+  revised under Orders 002–004)
 - **Date:** 2026-12-10
 - **Authority:** Implementation proposal; awaiting owner/architect approval
 - **Supersedes:** —
