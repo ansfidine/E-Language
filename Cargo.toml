@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "compiler/diagnostics",
+    "compiler/lexer",
 ]
 
 [workspace.package]

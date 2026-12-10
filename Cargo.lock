@@ -5,3 +5,10 @@ version = 3
 [[package]]
 name = "ec-diagnostics"
 version = "0.0.1"
+
+[[package]]
+name = "ec-lexer"
+version = "0.0.1"
+dependencies = [
+ "ec-diagnostics",
+]
