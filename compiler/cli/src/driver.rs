@@ -127,7 +127,7 @@ pub fn build(
     diagnostic_locale: Locale,
 ) -> Result<ExitCode, Failure> {
     let checked = analyze_path(path, diagnostic_locale)?;
-    let executable = output.unwrap_or_else(|| default_output(path));
+    let executable = normalize_executable(output.unwrap_or_else(|| default_output(path)));
     let generated = generate_for(&checked)?;
     if !generated.has_entry_point {
         return Err(backend_failure(
@@ -247,6 +247,16 @@ fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
         source: &checked.source,
     })
     .map_err(|error| backend_failure(error.code, error.message))
+}
+
+fn normalize_executable(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if path.extension().is_none() {
+            return path.with_extension("exe");
+        }
+    }
+    path
 }
 
 fn default_output(path: &str) -> PathBuf {
