@@ -422,7 +422,8 @@ main native/library limitations. Remaining OQs stay open.
   `E-R` diagnostics inside conditions, loops and function calls.
 - Structured conditions, comparisons, short-circuit logical operators, loops,
   break/continue, recursion and definite-return analysis are implemented.
-  Switch, arrays, structures and dynamic strings remain deferred.
+  Switch, dynamic arrays, unions/enums, pointer fields and dynamic strings
+  remain deferred.
 - Strings support static literals, initialization, assignment, function values
   and native display with explicit byte lengths, embedded NUL and UTF-8.
   Dynamic allocation/ownership/lifetime rules remain pending (ADR-012). No

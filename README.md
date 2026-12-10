@@ -22,11 +22,13 @@ concepts to learn.
 > enforcement and native compilation for the approved subset: primitives,
 > typed pointers, arithmetic, comparisons, short-circuit logical operators,
 > conditionals, while/for/do loops, break/continue, recursion, conversions,
-> function calls and the integer ELib Prelude. Header-free programs require no
-> imports.
+> function calls, fixed-size arrays, nominal structures, nested aggregates,
+> checked array bounds and the integer ELib Prelude. Header-free programs require
+> no imports.
 >
-> Switch statements, arrays, structures, dynamic strings, file I/O, include
-> resolution and general pointer operations remain future milestones.
+> Switch statements, dynamic arrays, unions/enums, pointer fields, dynamic
+> strings, file I/O, include resolution and general pointer operations remain
+> future milestones.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
