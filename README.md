@@ -16,7 +16,7 @@ English, and then move to C with almost no new concepts to learn.
 **Keep what is simple in C. Simplify what is difficult.**
 
 - One language, two equal first-class modes: French and English.
-- Descriptive vocabulary: `integer` instead of `int`, `ecrire` instead of
+- Descriptive vocabulary: `integer` instead of `int`, `afficher` / `display` instead of
   `printf`.
 - Real compilation: E source is translated to readable C17, then compiled to a
   native executable with GCC or Clang. No virtual machine, no bytecode engine,
@@ -36,7 +36,7 @@ changes:
 
 fonction principal() {
     definir entier age = 19;
-    ecrire age;
+    afficher age;
     returner 0;
 }
 ```
@@ -47,13 +47,41 @@ fonction principal() {
 
 function main() {
     define integer age = 19;
-    write age;
+    display age;
     return 0;
 }
 ```
 
 Both compile to the same internal token stream, the same AST, and semantically
 equivalent C. A feature that exists in only one mode is not a finished feature.
+
+### Hello World
+
+French:
+
+```c
+@lang fr;
+#inclure<lib.eh>
+
+fonction principal() {
+    afficher "Bonjour le monde !";
+    returner 0;
+}
+```
+
+English:
+
+```c
+@lang en;
+#include<lib.eh>
+
+function main() {
+    display "Hello, World!";
+    return 0;
+}
+```
+
+The approved design reserves `afficher` / `display` for screen output and `ecrire` / `write` for file writing. File I/O syntax and implementation are pending.
 
 ## Documentation
 
