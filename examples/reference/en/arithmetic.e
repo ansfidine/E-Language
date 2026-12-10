@@ -1,16 +1,23 @@
 // FUTURE REFERENCE — not parser-supported.
-// Arithmetic expressions and named mathematical functions are planned for a
-// later milestone (ADR-017). Do not use this file as a current fixture.
+// Requires arithmetic operators (ADR-015), the ELib Prelude (ADR-017/018),
+// type checking (M04.2) and code generation (M05). No import is required.
 @lang en;
-#include<lib.eh>
 
 function main() {
-    define integer age = 19;
-    define integer result = addition(age, 10);
+    define integer a = 10;
+    define integer b = 5;
 
-    display result;
-    display division(10, 5);
-    display 10 / 5;
+    display addition(a, b);
+    display subtraction(a, b);
+    display multiplication(a, b);
+    display division(a, b);
+    display modulo(a, b);
+
+    display a + b;
+    display a - b;
+    display a * b;
+    display a / b;
+    display a % b;
 
     return 0;
 }
