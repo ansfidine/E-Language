@@ -1,0 +1,114 @@
+# Include and Module Resolution — Proposal
+
+**Status:** Proposed for architectural review. Nothing in this document is
+implemented beyond lexing/parsing include directives. No textual preprocessor is
+planned.
+
+## 1. Syntax under consideration
+
+```c
+#inclure<math.eh>      // French, standard/configured library path
+#inclure "finance.eh"  // French, project-local
+
+#include<math.eh>      // English, standard/configured library path
+#include "finance.eh"  // English, project-local
+```
+
+The lexer currently parses `#inclure<path>` / `#include<path>`. Quoted paths are
+part of the proposal and are not yet implemented.
+
+## 2. Proposed distinction
+
+| Form | Meaning | Search scope |
+|---|---|---|
+| `<...>` | Standard or configured library header | Standard library paths + configured package/library roots |
+| `"..."` | Project-local header | Directory of the including file first, then project include roots, then configured library paths |
+
+Rationale: preserves the educational relationship with C while keeping the
+common case unsurprising.
+
+## 3. Search order (proposed)
+
+Quoted form:
+
+1. Directory containing the including source file.
+2. Project include roots (from `application.eproj`, once approved).
+3. Configured library/package roots.
+4. Standard ELib include roots.
+5. Error if unresolved.
+
+Angle form:
+
+1. Configured library/package roots.
+2. Standard ELib include roots.
+3. Error if unresolved (project-local paths are not searched implicitly).
+
+No implicit inclusion of the current working directory for angle includes.
+
+## 4. Module semantics
+
+- Headers are **parsed declarations**, not text substitutes. No unrestricted
+  textual substitution, macros or conditional preprocessing.
+- A header exposes declarations; implementation files provide definitions.
+- The build system explicitly maps modules to implementation files/libraries.
+  Do not assume `finance.eh` implies `finance.e`.
+- Imports are idempotent: including the same canonical module twice has no
+  duplicate effect.
+- Circular header dependencies are detected and reported; the resolution model
+  must define whether cycles are fatal (proposed: fatal for value/type cycles;
+  declarations-only cycles may be permitted later after review).
+- Duplicate module names resolving to different canonical files are errors.
+- Symbol visibility: only exported declarations are visible; implementation
+  details stay private. Explicit export metadata is proposed in
+  `ELIB_ARCHITECTURE.md`.
+- Declaration/implementation matching is validated by canonical module ID and
+  signature, not by filename guesswork.
+- Bilingual headers map to one canonical module (`fr/texte.eh` ≡ `en/string.eh`).
+- Header versioning and package constraints are deferred to the package
+  milestone.
+
+## 5. Security and reproducibility
+
+- Reject path traversal outside configured roots.
+- Normalize paths and prohibit ambiguous case-insensitive collisions on
+  case-insensitive filesystems.
+- Record resolved module identities for reproducible builds.
+- Do not resolve modules from environment variables implicitly; configuration is
+  explicit and auditable.
+- Report missing headers, duplicate imports, cycles and visibility violations
+  with stable, localized diagnostics (codes pending implementation).
+
+## 6. Relationship to the Prelude
+
+The ELib Prelude is **not** imported via a header. It is part of the initial
+semantic environment. `lib.eh`, if used, is an optional umbrella header for the
+explicit standard library; basic programs and arithmetic do not require it.
+
+## 7. Non-goals
+
+- C preprocessor emulation (`#define`, `#if`, macros).
+- Implicit textual inclusion.
+- Unrestricted filesystem search.
+- Automatic implementation selection by filename convention only.
+
+## 8. Open decisions
+
+- Exact project include-root configuration syntax (`application.eproj`).
+- Circular-import policy for declaration-only cycles.
+- Versioning and package constraints.
+- Whether angle includes may ever resolve project roots.
+- Diagnostic codes and localization for resolution failures.
+- Header/export metadata file format.
+
+## 9. Status
+
+| Item | Status |
+|---|---|
+| Header-free basic programs | **Approved** (ADR-018) |
+| Angle include parsing | Implemented for the lexer/parser subset |
+| Quoted include syntax | **Proposed** |
+| Search order | **Proposed** |
+| Module metadata/export validation | **Proposed** |
+| Circular/duplicate handling | **Proposed** |
+| Path-traversal protection | **Proposed**; required before implementation |
+| Package versioning | **Deferred** |
