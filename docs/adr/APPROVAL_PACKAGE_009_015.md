@@ -73,7 +73,7 @@ Boundary tests are required before implementation.
 Recommended policy: value-preserving implicit conversions only; narrowing and
 float→integer require explicit syntax.
 
-Proposed syntax (not approved, not registered):
+Approved syntax (ADR-014, implemented in M04.2):
 
 ```c
 definir entier resultat = convertir<entier>(valeur);
@@ -83,9 +83,10 @@ definir entier resultat = convertir<entier>(valeur);
 define integer result = convert<integer>(value);
 ```
 
-Owner must choose between this form, C-style casts, a library conversion
-function or another syntax. Conversion semantics (range errors, rounding,
-pointer conversions) require approval.
+The owner approved this syntax in Development Order 005. It is implemented with
+one canonical AST form, truncation toward zero, out-of-range/NaN/infinity
+rejection, boolean/pointer rejection and localized diagnostics. C-style casts are
+not an alternative public syntax.
 
 ## 8. ADR-015 — Evaluation order
 

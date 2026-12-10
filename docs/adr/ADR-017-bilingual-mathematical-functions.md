@@ -87,8 +87,8 @@ fonction entier addition(entier a, entier b) {
 - C lowering and runtime trap strategy.
 - Diagnostics for wrong arity and invalid operand types.
 
-## Approval required
+## Implementation status
 
-The naming and dual-syntax decision is approved. The numeric semantics,
-overload policy, Prelude bootstrap and diagnostics remain subject to owner
-approval before implementation.
+The naming and dual-syntax architecture are approved. M04.2 injects the integer
+Prelude signatures/aliases into a prelude scope and type-checks calls; native
+Prelude lowering, overloads and C runtime behavior remain M05.

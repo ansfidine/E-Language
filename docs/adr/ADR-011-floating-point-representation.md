@@ -59,7 +59,8 @@ variation.
 | Extended precision (`long double`) | Platform variance; rejected |
 | Undefined rounding | Rejected: not teachable |
 
-## Approval required
+## Implementation status
 
-Approve IEEE-754 binary32/binary64 and the no-fast-math rule before code
-generation for floating-point types.
+The IEEE-754 binary32/binary64 representation and no-fast-math rule are approved
+and implemented in the M04.2 type checker. Runtime code generation and exact
+formatting remain M05.

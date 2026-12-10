@@ -84,7 +84,7 @@ selection, implicit narrowing) are subtle and surprising for beginners.
 | Always default to `entier`, floats to `double` | Simple, but rejects large literals that would fit `long` contexts |
 | Context-only typing (no default) | Explicit, but verbose and awkward in expressions |
 
-## Approval required
+## Implementation status
 
-Approve the context-typing rules and defaults before literal type checking is
-implemented.
+The context-typing rules and defaults are approved and implemented in M04.2,
+including range checks and minimum-integer folding. Suffixes remain unapproved.
