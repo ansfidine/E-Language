@@ -26,9 +26,38 @@ Milestone numbers refer to the Master Development Specification v1.0.
   comments, literals, includes, error recovery and source positions, and CLI
   integration tests.
 
+### Changed (Development Order 002)
+
+- Project identity: primary name **E Language**, secondary name **EC — Easy C**,
+  compiler command `ec`.
+- Official entry-point examples use `argumentC` / `argumentV` (documentation
+  conventions, not keywords).
+- ADR-009 revised for approval; ADR-010 … ADR-015 proposed for integer widths
+  and overflow, floating point, immutable UTF-8 strings, literal typing,
+  conversions, and evaluation order/precedence.
+- Lexical diagnostics are now bilingual: one engine, stable codes, localized
+  French/English messages and suggestions, identical spans and exit codes.
+  `ec check --diag-lang fr|en` selects the diagnostic language explicitly when
+  the `@lang` directive is missing or invalid.
+- Malformed UTF-8 is a source error (`E-L0004`, exit status 1), not an I/O
+  error.
+- Keyword audit: exactly 37 approved entries registered; proposed and deferred
+  vocabulary remains unregistered and test-enforced.
+
+### Fixed (lexer audit)
+
+- Regression coverage for hostile inputs, huge integer literals, unterminated
+  strings/comments/includes, escape-at-EOF, duplicate directives, keyword case
+  and accents, Unicode/CRLF positions, empty files and recovery.
+- Documented and tested the `>>` lexer contract for nested pointer types
+  (`Pointer<Pointer<integer>>`), to be split by the parser in type position.
+
 ### Notes
 
-- Only lexical analysis is implemented; parsing, semantics and C generation are
-  planned (M03–M05).
-- Diagnostics are English-only for now; bilingual diagnostics are a later
-  milestone requirement.
+- Lexical analysis, bilingual diagnostics and the CLI lexical check are
+  implemented; parser/AST work (M03) continues on `feature/compiler-parser`;
+  semantics and C generation are planned (M04–M05).
+- ADR-009 and the ADR-010…015 type-system proposals await owner approval; no
+  proposed semantics are implemented as frozen behaviour.
+- Parser and semantic diagnostics will reuse the same localization architecture
+  as the lexical stage.

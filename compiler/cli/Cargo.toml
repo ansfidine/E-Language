@@ -1,0 +1,20 @@
+[package]
+name = "ec-cli"
+description = "Command-line interface for the E Language compiler (ec)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "ec"
+path = "src/main.rs"
+
+[dependencies]
+ec-diagnostics = { path = "../diagnostics" }
+ec-lexer = { path = "../lexer" }
+
+[lints]
+workspace = true

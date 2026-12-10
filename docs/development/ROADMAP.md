@@ -1,0 +1,144 @@
+# E Language Roadmap
+
+**Primary name:** E Language · **Secondary name:** EC — Easy C · **Compiler:** `ec`
+
+**Status:** Milestone-based (no fixed deadlines), per Master Development
+Specification v1.0 §16. Release numbers and milestone boundaries may be
+adjusted through project governance.
+
+## Release map
+
+| Release | Scope | Milestones | Status |
+|---|---|---|---|
+| v0.0.1 | Foundation | M00–M01 | **In review** |
+| v0.1.0 | First working compiler | M02–M05 | In progress (lexer done, parser in progress) |
+| v0.2.0 | Core programming | M06–M08 | Planned |
+| v0.3.0 | Data structures | M09 | Planned |
+| v0.4.0 | Pointers and memory | M10 | Planned |
+| v0.5.0 | Modular programming + library | M11–M12 | Planned |
+| v0.6.0 | Developer tooling | M13–M16 | Planned |
+| v0.7.0 | VS Code integration | M17 | Planned |
+| v0.8.0 | Project and package management | M18–M19 | Planned |
+| v0.9.0 | Educational ecosystem | M23–M25 | Planned |
+| v1.0.0 | Stable procedural language | M26–M27 | Planned |
+| v2.0.0 | Object-oriented language | Future milestones | Future |
+
+> Note: the Master Specification's release table lists E Studio as part of the
+> ecosystem line (Phase 9). Distribution of E Studio follows Code-OSS
+> licensing and is planned after the language stabilises.
+
+## Phase 0 — Project foundation (M00–M01)
+
+- [x] Git repository and GPL-3.0 license
+- [x] Governance: README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG
+- [x] Rust workspace and CI
+- [x] Draft language specification (v0.1 draft)
+- [x] Bilingual keyword blueprint
+- [x] Architecture decision records (ADR-001 … ADR-009)
+- [x] Roadmap and project status tracking
+
+**Deliverable:** v0.0.1 — pending owner/architect review.
+
+## Phase 1 — Compiler foundation (M02–M05)
+
+| Milestone | Content | Status |
+|---|---|---|
+| M02 | Source reader, directive detection, bilingual lexer, tokens, spans, lexical diagnostics | **Implemented** (plus Order 002 corrections: bilingual diagnostics, UTF-8 source errors, audit regressions) |
+| M03 | Parser, AST, syntax error recovery | In progress (dedicated feature branch) |
+| M04 | Semantic analysis: symbols, scopes, type checking | Planned |
+| M05 | C17 code generation, GCC/Clang integration, `.eo` objects, native executables | Planned |
+
+**Deliverable:** v0.1.0 — both French and English reference programs compile and
+execute natively (acceptance criterion).
+
+## Phase 2 — Core programming (M06–M08)
+
+- M06: data types and expressions (integers, floats, booleans, characters,
+  strings, constants, arithmetic/comparison/logical/bitwise operators,
+  conversions, increment/decrement)
+- M07: control flow (`si`/`sinon`, `pour`, `tantque`, `faire`, `choisir`,
+  `arreter`, `suivant`)
+- M08: functions (parameters, return values, recursion, locals/globals,
+  prototypes)
+
+**Deliverable:** v0.2.0 — calculators, factorial, Fibonacci, sorting and
+interactive console programs.
+
+## Phase 3 — Data structures (M09)
+
+Arrays (including multidimensional), structures, nested structures,
+enumerations, unions, aliases, initialization.
+
+**Deliverable:** v0.3.0.
+
+## Phase 4 — Pointers and memory (M10)
+
+Typed pointers, address operations, dereferencing, pointer assignment,
+dynamic allocation, memory release, pointer arithmetic, educational memory
+diagnostics.
+
+**Deliverable:** v0.4.0.
+
+## Phase 5 — Modular programming (M11–M12)
+
+Headers (`.eh`), multiple source files, separate compilation, object files
+(`.eo`), linking, standard library (ELib), native C interoperability.
+
+**Deliverable:** v0.5.0.
+
+## Phase 6 — Developer tooling (M13–M16)
+
+Complete CLI, language server (ELS), formatter (EF), debugger integration
+(EDB), bilingual source translation, C source mapping.
+
+**Deliverable:** v0.6.0.
+
+## Phase 7 — VS Code integration (M17)
+
+Syntax highlighting, completion, diagnostics, build/run, debugging, French and
+English support, generated C preview.
+
+**Deliverable:** v0.7.0.
+
+## Phase 8 — Project and package management (M18–M19)
+
+`application.eproj` configuration, dependency management, library packaging,
+installation, build profiles, reproducible resolution.
+
+**Deliverable:** v0.8.0.
+
+## Phase 9 — E Studio (M20–M22)
+
+Code-OSS-based IDE with original E branding, integrated compiler/server/debugger,
+bilingual source views, generated C preview, memory/pointer visualization,
+educational examples, Linux/macOS/Windows distribution. Respect upstream
+licensing and trademarks.
+
+## Phase 10 — Educational ecosystem (M23–M25)
+
+Language reference, bilingual tutorials, C-to-E learning guides, exercises,
+official website, curriculum.
+
+**Deliverable:** v0.9.0 — release candidate.
+
+## Phase 11 — Stable procedural language (M26–M27)
+
+Security review, fuzz testing, performance, cross-platform validation,
+regression suites, stable specification, release documentation, reproducible
+builds.
+
+**Deliverable:** v1.0.0.
+
+## Phase 12 — Object-oriented programming (future)
+
+Blueprints/models, objects, constructors/destructors, encapsulation,
+inheritance, polymorphism, interfaces, abstract blueprints, generics.
+
+**Target:** v2.0.0.
+
+## Immediate next steps
+
+1. Owner/architect review of this foundation and the open questions in
+   `PROJECT_STATUS.md`.
+2. Approve or amend ADR-009 lexical defaults and the type-system decisions.
+3. Begin M03: parser and AST.

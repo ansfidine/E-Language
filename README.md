@@ -2,22 +2,33 @@
 
 **Easy to learn. Ready for C.**
 
-E Language (*E* for *Easy*), also known as **EC (Easy C)**, is an open-source, compiled, bilingual programming
-language inspired by C. It lets students learn real programming fundamentals —
-static typing, memory, pointers, compilation and linking — in French or in
-English, and then move to C with almost no new concepts to learn.
+E Language (*E* for *Easy*), also known as **EC (Easy C)**, is an open-source,
+compiled, bilingual programming language inspired by C. It lets students learn
+real programming fundamentals — static typing, memory, pointers, compilation and
+linking — in French or in English, and then move to C with almost no new
+concepts to learn.
 
-> **Status: pre-alpha.** Only the bilingual lexer front end exists today.
-> The language specification is a draft under review. Nothing here is usable
-> for real programs yet.
+| Designation | Official identity |
+|---|---|
+| Primary name | **E Language** |
+| Secondary name | **EC (Easy C)** |
+| Compiler command | `ec` |
+| Repository | `E-Language` |
+| Source extension | `.e` |
+| Slogan | Easy to learn. Ready for C. |
+
+> **Status: pre-alpha.** The compiler front end includes a bilingual lexer,
+> localized diagnostics and a parser/AST with enforced French/English parity.
+> Semantic analysis and C generation are next. Nothing here is usable for real
+> programs yet.
 
 ## Philosophy
 
 **Keep what is simple in C. Simplify what is difficult.**
 
 - One language, two equal first-class modes: French and English.
-- Descriptive vocabulary: `integer` instead of `int`, `afficher` / `display` instead of
-  `printf`.
+- Descriptive vocabulary: `integer` instead of `int`, `afficher` / `display`
+  instead of `printf`.
 - Real compilation: E source is translated to readable C17, then compiled to a
   native executable with GCC or Clang. No virtual machine, no bytecode engine,
   no mandatory garbage collector.
@@ -81,7 +92,10 @@ function main() {
 }
 ```
 
-The approved design reserves `afficher` / `display` for screen output and `ecrire` / `write` for file writing. File I/O syntax and implementation are pending.
+The approved design reserves `afficher` / `display` for screen output and
+`ecrire` / `write` for file writing. File I/O syntax and implementation are
+pending; the compiler rejects file writing explicitly until its specification is
+approved. `ecrire` / `write` must never silently print to the console.
 
 ## Documentation
 
@@ -104,14 +118,14 @@ The approved design reserves `afficher` / `display` for screen output and `ecrir
 compiler/
 ├── diagnostics/   # Spans, source files, diagnostics rendering   (implemented)
 ├── lexer/         # Bilingual lexer and keyword registry          (implemented)
-├── cli/           # `ec` command-line interface                   (implemented)
-├── parser/        # (planned, M03)
-├── ast/           # (planned, M03)
+├── ast/           # Shared AST and canonical rendering            (implemented)
+├── parser/        # Recursive-descent parser                      (implemented)
+├── cli/           # `ec` command-line interface (lexical + syntax)
 ├── semantic/      # (planned, M04)
 ├── types/         # (planned, M04)
 └── codegen/       # (planned, M05)
 docs/              # Specification, architecture, ADRs, roadmap
-examples/          # Reference programs (fr/ en/)
+examples/          # Reference programs (fr/ en/); future references marked
 tests/             # Shared fixtures (bilingual parity, invalid programs)
 ```
 
