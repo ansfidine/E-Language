@@ -276,7 +276,7 @@ fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
 fn normalize_executable(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
-        if path.extension().is_none() {
+        if path.extension().is_none() && !path.is_dir() {
             return path.with_extension("exe");
         }
     }
