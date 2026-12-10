@@ -2,8 +2,9 @@
 
 - **Reviewed baseline:** `12a8af1`
 - **Branch:** `feature/do011-memory-model`
-- **Status:** Mandatory pointer/resource/ABI corrections implemented locally;
-  memory-model architecture proposed; no dynamic-memory feature implemented
+- **Status:** Mandatory pointer/resource/ABI corrections implemented and green
+  on Ubuntu/macOS/Windows (`48648784700`); memory-model architecture proposed;
+  no dynamic-memory feature implemented
 - **Policy:** no merge, force-push, tag or publication without owner approval
 
 ## 1. Mandatory correction mapping

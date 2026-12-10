@@ -260,7 +260,7 @@ unit, 12 diagnostics unit, 77 lexer unit, 5 lexer parity, 46 parser unit,
   design, dynamic-array/pointer-arithmetic proposals and safety policy.
 - **ADRs:** 039–044 proposed; no memory feature is implemented.
 - **Tests:** 404 total; all 401 DO010 tests preserved.
-- **CI:** pending push of `feature/do011-memory-model`.
+- **CI:** run `48648784700` is green on Ubuntu, macOS and Windows.
 
 ### DO010 — Correctness recovery and aggregate completion
 
