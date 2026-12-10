@@ -32,16 +32,16 @@ checked runtime, native execution).
 | ADRs | ADR-001 … ADR-021 | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 
-Quality gates — all passing locally at the M04.2 commit:
+Quality gates — all passing locally at the final M05 head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  258 tests PASS
+cargo test --workspace                                  259 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 29 CLI integration, 20 native execution, 11 codegen unit,
+Test detail: 29 CLI integration, 20 native execution, 12 codegen unit,
 10 diagnostics unit, 71 lexer unit, 4 lexer parity, 31 parser unit, 5 parser
 bilingual parity, 72 semantic unit, 5 type-table unit.
 
@@ -198,7 +198,7 @@ bilingual parity, 72 semantic unit, 5 type-table unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests at the M04.2 baseline:** 205 total (now 258); new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 259); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
@@ -236,7 +236,7 @@ bilingual parity, 72 semantic unit, 5 type-table unit.
   `--debug`, `--release`; GCC/Clang/MSVC detection; safe argument arrays;
   compiler diagnostics captured; temporary cleanup; executable existence check;
   paths with spaces tested.
-- **Tests:** 258 total (from 205), including native execution and sanitizer
+- **Tests:** 259 total (from 205), including native execution and sanitizer
   coverage for builtin and portable arithmetic.
 - **Evidence:** local macOS fmt/clippy/test/build pass; sanitizer script passes;
   CI results are recorded in the DO006 technical report after the branch push.
@@ -247,7 +247,7 @@ bilingual parity, 72 semantic unit, 5 type-table unit.
 |---|---|
 | OS | macOS 27.0.1 (arm64) |
 | Rust | rustc/cargo 1.100.1 (stable, installed via rustup during this cycle) |
-| C compiler | Apple clang 21.0.0 (available for M05) |
+| C compiler | Apple clang 21.0.0 (native builds and ASan/UBSan verified) |
 | Git | 2.15.0 — **outdated**; upgrade recommended, no system changes made |
 | GitHub CLI | 2.98.0, authenticated as `ansfidine` |
 | Git identity | Ansfidine Youssouf `<ansfidine@hotmail.fr>` |

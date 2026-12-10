@@ -26,7 +26,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - **CLI**: `ec build`, `ec run`, `ec translate --to c`, `-o`, `--keep-c`,
   `--debug`, `--release`; GCC/Clang and Microsoft `cl` detection; safe argument
   arrays; temporary cleanup; paths with spaces; executable existence checks.
-- **Tests**: 20 native execution tests, 11 codegen unit tests and ASan/UBSan
+- **Tests**: 20 native execution tests, 12 codegen unit tests and ASan/UBSan
   scripts covering builtin and portable checked arithmetic.
 
 ### Fixed — Development Order 006 audit corrections
