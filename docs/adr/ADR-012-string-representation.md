@@ -81,5 +81,8 @@ typedef struct {
 
 The immutable UTF-8 `{data, length}` type is approved and implemented for
 literals, initialization, assignment compatibility and display validation in
-M04.2. Dynamic allocation/ownership/lifetime rules remain pending; no GC is
-introduced and no dynamic string API is claimed.
+M04.2. M05 lowers it to `ec_string { const char *data; size_t length; }`, emits
+static literal storage with explicit byte lengths, preserves embedded NUL and
+UTF-8 bytes, and displays with `fwrite` using the length (never a user-controlled
+format string). Dynamic allocation/ownership/lifetime rules remain pending; no
+GC is introduced and no dynamic string API is claimed.

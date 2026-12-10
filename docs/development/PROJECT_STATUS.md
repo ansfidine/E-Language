@@ -1,12 +1,13 @@
 # Project Status
 
-**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-10
-**Branch of record for this work:** `feature/compiler-semantic` (M04.2 type
-system, arithmetic and Prelude integration stacked on `feature/compiler-parser`)
+**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-11
+**Branch of record for this work:** `feature/compiler-semantic` (DO006 semantic
+corrections + M05 native C17 backend stacked on `feature/compiler-parser`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
-conversions, calls, Prelude, typed HIR).
+conversions, calls, Prelude, typed HIR) + DO006 corrections + M05 (C17 backend,
+checked runtime, native execution).
 
 ## 1. Snapshot
 
@@ -21,27 +22,28 @@ conversions, calls, Prelude, typed HIR).
 | Bilingual lexer | Done (M02 scope, 39 keywords) | `ec-lexer`, 71 unit tests + 4 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Lexical + syntax + semantic check | `ec --version`, `--help`, `check`; 26 integration tests |
+| CLI (`ec`) | Lexical/syntax/semantic check + native build/run/translate | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 29 integration + 20 native tests |
 | Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
-| Types / semantic (M04.1/M04.2) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (53 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR |
-| Prelude | Integer subset integrated (metadata signatures; E source reference) | Five functions automatic in both modes; canonical bilingual aliases |
-| C backend (M05) | Not started; plan ready | `docs/development/M05_CODEGEN_PLAN.md` |
-| Specification | Draft v0.1 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-020 | `docs/adr/` |
-| Arithmetic / Prelude | Operators + named Prelude functions type-check; execution deferred | ADR-010/017/018/019; runtime checks M05 |
+| Types / semantic (M04.1/M04.2/DO006) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (72 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR, audit corrections |
+| C17 backend (M05) | **Implemented (supported subset)** | `ec-codegen` (10 tests): deterministic C17, checked runtime, Prelude lowering, strings/pointers, source mapping |
+| Native execution | **Implemented and tested locally** | 20 native tests: FR/EN Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, runtime traps, spaces, failures |
+| Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
+| Specification | Draft v0.2 (implemented subset documented) | `docs/specification/` |
+| ADRs | ADR-001 … ADR-021 | `docs/adr/` |
+| Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 
 Quality gates — all passing locally at the M04.2 commit:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  205 tests PASS
+cargo test --workspace                                  257 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 26 CLI integration, 10 diagnostics unit, 71 lexer unit, 4 lexer
-parity, 31 parser unit, 5 parser bilingual parity, 53 semantic unit, 5 type-table
-unit.
+Test detail: 29 CLI integration, 20 native execution, 10 codegen unit,
+10 diagnostics unit, 71 lexer unit, 4 lexer parity, 31 parser unit, 5 parser
+bilingual parity, 72 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -178,7 +180,7 @@ unit.
   assignment targets, display/return expressions and spans.
 - **Arithmetic:** C17 precedence for `+ - * / %` with unary `+ -`; checked
   constant overflow, division/remainder by zero, `INT_MIN / -1`, unary overflow;
-  integer division truncates toward zero; runtime checks deferred to M05.
+  integer division truncates toward zero; runtime checks were deferred to M05 (now implemented in DO006).
 - **Literals:** context-sensitive typing, range validation, minimum-value unary
   folding; floats default to double, integer literals default to integer.
 - **Conversions:** value-preserving implicit widening only; explicit
@@ -196,11 +198,48 @@ unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests:** 205 total; new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 257); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
   dependencies, toolchain, bootstrap, testing, non-goals).
+
+### DO006 — Independent audit corrections and M05 native backend
+
+- **Audit correction A (float→integer):** mathematically correct exclusive upper
+  bounds; `2^63` cannot enter `long`; truncated values validated before casting;
+  boundary/NaN/infinity/negative-zero tests for every integer target.
+- **Audit correction B (non-numeric arithmetic):** numeric-category validation
+  before common-type selection; boolean/string/character/pointer/void arithmetic
+  rejected with bilingual regression tests.
+- **Audit correction C (binary32):** constant evaluation performs each decimal
+  operation at binary32 precision; codegen materializes `float` temporaries;
+  native regression produces `0` for the 16777216 + 1 − 16777216 case.
+- **Audit correction D (signed minimum remainder):** `MIN / -1` and `MIN % -1`
+  are checked errors in constants and runtime for every signed width; ADR-010
+  updated.
+- **Additional audit fixes:** operand-order-independent literal typing;
+  definition initializers cannot read the variable being defined; direct return
+  of a local/parameter address rejected; contextual retry diagnostics deduplicated;
+  float exponent literals (`1e300`, `1.5E-3`) lexed.
+- **Prelude integrity:** metadata is validated against the actual
+  `elib/prelude/arithmetic.e` implementation; missing/mismatched signatures,
+  duplicate canonical identities and keyword collisions fail initialization.
+- **Language-mode audit:** only the active mode's public Prelude alias resolves;
+  French and English aliases map to one canonical implementation.
+- **M05 backend:** `ec-codegen` consumes typed HIR; deterministic C17; prototypes
+  and recursion; checked integer helpers (builtin + portable fallback); safe
+  conversions; explicit evaluation-order temporaries; Prelude source compiled
+  from HIR; typed pointers; immutable UTF-8 strings; Unicode characters;
+  localized runtime diagnostics; `#line` source mapping.
+- **CLI/toolchain:** `build`, `run`, `translate --to c`; `-o`, `--keep-c`,
+  `--debug`, `--release`; GCC/Clang/MSVC detection; safe argument arrays;
+  compiler diagnostics captured; temporary cleanup; executable existence check;
+  paths with spaces tested.
+- **Tests:** 257 total (from 205), including native execution and sanitizer
+  coverage for builtin and portable arithmetic.
+- **Evidence:** local macOS fmt/clippy/test/build pass; sanitizer script passes;
+  CI results are recorded in the DO006 technical report after the branch push.
 
 ## 3. Environment (verified)
 
@@ -224,19 +263,18 @@ protection workflows. No system-wide change was made under this order.
 No implementation may silently resolve an open question. Each entry names the
 affected area.
 
-**Order 005 status update:** OQ-01 → ADR-012 approved (literal-only scope;
-dynamic ownership pending) · OQ-02 → ADR-010/011 approved and implemented
-(fixed widths, checked constants; runtime M05) · OQ-03/OQ-19 → ADR-009 approved ·
-OQ-09/OQ-18 → ADR-013/014/015 approved and implemented (Unicode scalar
-characters) · OQ-20 → lexical/parser/semantic localized diagnostics resolved ·
-OQ-28 → integer Prelude/type checking implemented; overloads/C lowering pending ·
-OQ-29 → minimal metadata + Prelude scope implemented; bootstrap pending.
+**Order 006 status update:** OQ-02 → runtime checked arithmetic implemented
+(including signed-minimum remainder) · OQ-11 → M05 display policy frozen and
+tested · OQ-28 → operators and Prelude execute natively; overloads remain
+pending · OQ-29 → Prelude bootstrap from actual E source implemented · OQ-10 →
+float exponent notation implemented; other literal formats remain open.
+OQ-01/13/16/17/24/27/30 remain the main native/library limitations.
 Remaining OQs stay open.
 
 | ID | Question | Blocks |
 |---|---|---|
 | OQ-01 | `string`/`texte` representation: approved immutable UTF-8 with explicit length; dynamic ownership/lifetime pending. | Dynamic strings, codegen |
-| OQ-02 | Numeric widths/overflow: approved fixed widths + checked constants; runtime checks pending M05. | Runtime codegen |
+| OQ-02 | Numeric widths/overflow: fixed widths + checked constants and runtime helpers implemented; wrapping operators remain future work. | Wrapping operators |
 | OQ-03 | Approve or amend ADR-009 lexical defaults (comments, escapes, char literals). | Lexical stability |
 | OQ-04 | Missing-directive recovery: is English fallback acceptable for diagnostics, or should compilation stop at the directive? | Error recovery policy |
 | OQ-05 | Textual logical operators `et/ou/non`, `and/or/not`: approve, or symbols only (`&&`, `\|\|`, `!`)? | Keywords, parser |
@@ -245,7 +283,7 @@ Remaining OQs stay open.
 | OQ-08 | `lire`/`read` statement syntax and semantics. | I/O statements |
 | OQ-09 | Operator precedence/literal typing/conversions: approved and implemented for arithmetic; comparison/logical operators remain unsupported. | Future operators |
 | OQ-10 | Integer literal formats (hex/binary/digit separators) and float exponent notation. | Lexer extensions |
-| OQ-11 | `afficher`/`display` output format: trailing newline, string vs numeric formatting, multiple operands? | Display semantics |
+| OQ-11 | Display format: M05 freezes one newline, localized booleans, `%.9g`/`%.17g`, explicit-length strings; multiple operands remain unsupported. | Multiple display operands |
 | OQ-12 | Are top-level `definir` declarations allowed? (The §9 pointer example shows them; §6 wraps declarations in `principal`.) | Parser, semantic scopes |
 | OQ-13 | Include path validation and search rules; angle vs quoted forms, cycles, visibility, path traversal (`docs/architecture/INCLUDE_RESOLUTION.md`). | Include resolution, security |
 | OQ-14 | Grammar for `structure`, `enumeration`, `union`, `alias`. | M09 |
@@ -262,34 +300,37 @@ Remaining OQs stay open.
 | OQ-25 | License expression: `GPL-3.0-only` (current) vs `GPL-3.0-or-later`. | Licensing metadata |
 | OQ-26 | May declarations omit the initializer (`definir entier x;`)? Default initialization rules? | Parser, semantic |
 | OQ-27 | File writing semantics for `ecrire`/`write`: creation, overwrite/append, handles, encoding, resource management, errors, closing, return values. | File I/O milestone |
-| OQ-28 | Arithmetic semantics: integer Prelude and type checking implemented; overloads, division/modulo details and C lowering pending. | M05/overloads |
-| OQ-29 | ELib Prelude bootstrap procedure and bilingual export metadata format: minimal signatures/aliases implemented; source bootstrap pending M05. | Prelude/codegen |
+| OQ-28 | Arithmetic semantics: operators and integer Prelude execute natively; overloads remain pending. | Overloads |
+| OQ-29 | ELib Prelude bootstrap: actual `arithmetic.e` is validated, analyzed and compiled; package metadata format remains proposed. | Package metadata |
 | OQ-30 | Include/module resolution, build-file selection, path security, native dependency manifest and FFI boundary. | Library/build milestone |
 
 ## 5. Known limitations
 
 - `ec check` performs lexical, syntax and semantic/type checking for the
-  supported subset. Runtime overflow checks and C code generation are **not
-  implemented** (M05).
+  supported subset. `ec build`/`run` compile native executables for that subset;
+  unsupported features are rejected by the front end or backend.
 - Type checking covers primitives, pointers, arithmetic, conversions, literals,
   function calls, returns, display and the integer Prelude. Unsupported features
   are explicit parser rejections: control flow (`E-P0101`), structures
   (`E-P0102`), constants (`E-P0103`), read (`E-P0104`), null (`E-P0105`),
   comparison/logical/bitwise operators (`E-P0106`), top-level declarations
   (`E-P0108`), file writing (`E-P0109`) and nesting beyond the guard (`E-P0110`).
-- Arithmetic is type-checked and constant-checked, but not executed. Runtime
-  overflow/division checks belong to M05. The Prelude is integrated as metadata
-  signatures and a validated E source reference; no native Prelude code exists.
-- Strings support literals, initialization, assignment compatibility and display
-  validation; dynamic allocation/ownership/lifetime rules remain pending
-  (ADR-012). No concatenation, indexing or mutation.
+- Arithmetic and the Prelude execute natively. Runtime overflow, division/remainder
+  by zero, signed-minimum `/-1` and negation errors terminate with localized
+  `E-R` diagnostics. Control flow and comparisons remain unsupported.
+- Strings support static literals, initialization, assignment, function values
+  and native display with explicit byte lengths, embedded NUL and UTF-8.
+  Dynamic allocation/ownership/lifetime rules remain pending (ADR-012). No
+  concatenation, indexing or mutation.
 - Shadowing is allowed; the optional warning is available but off by default.
-  `ec check` does not require an entry point; executable/build policy is M05.
+  `ec check` does not require an entry point; `ec build`/`run` require exactly
+  one no-argument entry point. Entry-point argument forms are rejected (`E-C0003`).
 - Unresolved includes are warnings (`E-S0005`) and `ec check` reports a partial
-  semantic result. Include/module resolution is not implemented; `lib.eh` is not
-  required for basic programs.
+  semantic result. Native builds reject them (`E-C0001`). Include/module
+  resolution is not implemented; `lib.eh` is not required for basic programs.
 - Pointer arithmetic, comparisons, casts, void pointers, null pointers and
-  dynamic allocation are not approved/implemented.
+  dynamic allocation are not implemented. Direct return of a local/parameter
+  address is rejected; indirect pointer lifetime safety is not claimed.
 - The parser has a 128-level nesting guard; semantic tests cover large tables and
   deterministic analysis. Resource-exhaustion safety is not formally proven;
   fuzzing and memory-limit harnesses remain future work.
@@ -299,14 +340,16 @@ Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review and approval of the M04.2 evidence, ADR-019/020 and the
-   finalized ADR-009…018 statuses.
-2. Review and merge the three stacked PRs (lexer foundation, parser/M03.1,
-   semantic/M04.2) in order; no merge without approval.
-3. Review `docs/development/M05_CODEGEN_PLAN.md` and issue the M05 development
-   order; no code generation before that approval.
-4. Resolve remaining gated items: dynamic strings (OQ-01), null (OQ-17), include
-   resolution (OQ-13/30), file I/O (OQ-27), Prelude bootstrap/FFI (OQ-29/30),
-   arithmetic overloads (OQ-28), and remaining grammar decisions.
-5. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
+1. Owner/architect review of the DO006 technical report, correction commit and
+   M05 evidence.
+2. Review and merge the stacked PRs in order after explicit authorization; no
+   merge has been performed. Retarget each PR to `develop` after the preceding
+   merge and re-run CI.
+3. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
+4. Issue the next development order for control flow/comparisons or library
+   features; M06 must not start implicitly.
+5. Resolve remaining gated items: dynamic strings (OQ-01), null (OQ-17), include
+   resolution (OQ-13/30), file I/O (OQ-27), pointer arithmetic/casts (OQ-16),
+   overloads (OQ-28) and package metadata.
+6. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
    unauthorized system change was made.

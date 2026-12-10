@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [0.1.0-alpha.1] — 2026-12-11 (prepared, not tagged or published)
+
+### Added
+
+- **M05 — Native C17 backend (`ec-codegen`)**: deterministic lowering from
+  typed HIR for primitives, pointers, functions/calls, arithmetic, conversions,
+  display and the Prelude; stable generated names; prototypes; evaluation-order
+  temporaries; `#line` source mapping.
+- **Checked runtime**: add/subtract/multiply overflow, division/remainder by
+  zero, signed-minimum `/-1` and `%-1`, unary negation and invalid explicit
+  conversions; localized `E-R0001`…`E-R0009`; nonzero exit status.
+- **Native ELib Prelude bootstrap**: `elib/prelude/arithmetic.e` is validated
+  against metadata, analyzed without recursive Prelude injection and compiled
+  from its typed HIR.
+- **Native display**: integer, float (`%.9g`/`%.17g`), localized boolean,
+  Unicode character and immutable UTF-8 string output; embedded NUL preserved;
+  one newline per display.
+- **CLI**: `ec build`, `ec run`, `ec translate --to c`, `-o`, `--keep-c`,
+  `--debug`, `--release`; GCC/Clang and Microsoft `cl` detection; safe argument
+  arrays; temporary cleanup; paths with spaces; executable existence checks.
+- **Tests**: 20 native execution tests, 10 codegen unit tests and ASan/UBSan
+  scripts covering builtin and portable checked arithmetic.
+
+### Fixed — Development Order 006 audit corrections
+
+- Floating-point-to-integer conversions use mathematically correct exclusive
+  upper bounds and validate the truncated value before casting; `2^63` cannot
+  enter `long`.
+- Non-numeric types (boolean, string, character, pointer, void) can no longer
+  enter arithmetic merely because their `TypeId`s match.
+- `decimal` constant evaluation performs every operation at binary32 precision;
+  native lowering uses `float` temporaries and disables FP contraction.
+- Signed-minimum division/remainder by `-1` are explicit checked errors for every
+  supported signed width (ADR-010).
+- Literal operand typing is symmetric (`byteValue + 1` and `1 + byteValue`).
+- Definition initializers cannot read the variable being defined; outer
+  shadowed variables remain resolvable.
+- Direct return of a local/parameter address is rejected (`E-T0010`).
+- Contextual literal-typing retries no longer duplicate diagnostics.
+- Float exponent literals (`1e300`, `1.5E-3`) are lexed.
+- Prelude metadata is validated against the actual E implementation; mismatches
+  fail compiler initialization.
+- Only the active language mode's Prelude aliases resolve.
+
+### Documentation
+
+- ADR-010 revised; **ADR-021** added for the M05 backend/runtime; ADR-005/012
+  lifetime and string implementation notes updated.
+- README, language specification, type system, architecture, status, M05 record
+  and release preparation updated for native execution.
+
 ## [Unreleased]
 
 ### Added

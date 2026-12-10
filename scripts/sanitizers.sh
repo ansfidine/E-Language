@@ -1,0 +1,109 @@
+#!/bin/sh
+# Build generated C with AddressSanitizer and UndefinedBehaviorSanitizer.
+# Supported on Linux and macOS with GCC or Clang. Windows sanitizer coverage is
+# documented as a platform limitation in the M05 report.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+
+if [ -n "${EC_CC:-}" ]; then
+    CC_BIN=$EC_CC
+elif [ -n "${CC:-}" ]; then
+    CC_BIN=$CC
+elif command -v cc >/dev/null 2>&1; then
+    CC_BIN=cc
+elif command -v clang >/dev/null 2>&1; then
+    CC_BIN=clang
+elif command -v gcc >/dev/null 2>&1; then
+    CC_BIN=gcc
+else
+    echo "sanitizers: no C compiler found" >&2
+    exit 1
+fi
+
+cargo build --quiet -p ec-cli
+EC="$ROOT/target/debug/ec"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/ec-sanitize.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+compile() {
+    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+        -fsanitize=address,undefined "$1" -o "$2"
+}
+
+compile_portable() {
+    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+        -DEC_FORCE_PORTABLE_ARITH \
+        -fsanitize=address,undefined "$1" -o "$2"
+}
+
+run_success() {
+    source=$1
+    expected=$2
+    name=$3
+    "$EC" translate "$source" --to c -o "$TMP/$name.c"
+    compile "$TMP/$name.c" "$TMP/$name"
+    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+    printf '%s' "$expected" >"$TMP/$name.expected"
+    diff -u "$TMP/$name.expected" "$TMP/$name.out"
+}
+
+run_runtime_error() {
+    source=$1
+    code=$2
+    name=$3
+    compiler=${4:-compile}
+    "$EC" translate "$source" --to c -o "$TMP/$name.c"
+    "$compiler" "$TMP/$name.c" "$TMP/$name"
+    set +e
+    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+    status=$?
+    set -e
+    if [ "$status" -eq 0 ]; then
+        echo "sanitizers: $name unexpectedly succeeded" >&2
+        exit 1
+    fi
+    if ! grep -q "$code" "$TMP/$name.err"; then
+        echo "sanitizers: $name did not report $code" >&2
+        cat "$TMP/$name.err" >&2
+        exit 1
+    fi
+}
+
+run_success tests/native/sanitizer.e \
+'2147483647
+-2147483648
+0
+9223372036854775807
+254
+19
+9
+héllo 😀
+é
+' sanitizer
+
+run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
+run_runtime_error tests/native/sanitizer_conversion.e E-R0009 sanitizer-conversion
+
+"$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
+compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-portable" >"$TMP/sanitizer-portable.out" 2>"$TMP/sanitizer-portable.err"
+printf '%s' '2147395600
+-2147395600
+-2147483648
+0
+9223372030926249001
+' >"$TMP/sanitizer-portable.expected"
+diff -u "$TMP/sanitizer-portable.expected" "$TMP/sanitizer-portable.out"
+
+run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow-portable compile_portable
+run_runtime_error tests/native/sanitizer_mul_overflow.e E-R0003 sanitizer-mul-overflow-portable compile_portable
+run_runtime_error tests/native/sanitizer_neg_overflow.e E-R0008 sanitizer-neg-overflow-portable compile_portable
+
+echo "sanitizers: ASan/UBSan checks passed with $CC_BIN"

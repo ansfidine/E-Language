@@ -1,60 +1,74 @@
 //! `ec` — the E Language — EC (Easy C) compiler command-line interface.
 //!
-//! Current capability: `ec check <file>` performs lexical, syntax and semantic
-//! validation for the supported subset (symbols, types, arithmetic, calls,
-//! conversions, pointers). Runtime overflow checks, include resolution and C
-//! generation are not implemented (M05). The CLI contract is documented in
-//! `docs/architecture/COMPILER_ARCHITECTURE.md`.
+//! Current capability: lexical/syntax/semantic checking, deterministic C17
+//! generation, native compilation and execution for the supported subset.
 //!
 //! Exit codes:
 //! - `0` success
-//! - `1` source errors
-//! - `2` usage or I/O error
+//! - `1` source/backend/native-compiler error, or the executed program status
+//! - `2` usage, I/O, initialization or toolchain error
+
+mod driver;
+mod toolchain;
 
 use std::env;
-use std::fs;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ec_diagnostics::{render, Locale, SourceFile};
-use ec_lexer::{decode_source, lex_with_options, LexOptions};
-use ec_parser::parse;
-use ec_semantic::analyze;
+use ec_diagnostics::Locale;
 
 const USAGE: &str = "\
 E Language — EC (Easy C) compiler — pre-alpha
 
 Usage:
-  ec check <file> [--diag-lang fr|en]   Lexical, syntax and semantic check
+  ec check <file> [--diag-lang fr|en]
+      Lexical, syntax and semantic check (no entry point required)
+
+  ec build <file> [-o <output>] [--keep-c] [--debug|--release] [--diag-lang fr|en]
+      Generate C17, compile a native executable
+
+  ec run <file> [--debug|--release] [--diag-lang fr|en]
+      Build to a temporary executable and run it
+
+  ec translate <file> --to c [-o <output>] [--diag-lang fr|en]
+      Print deterministic C17 (or write it with -o)
+
   ec --version                          Print the compiler version
   ec --help                             Show this help
 
 Options:
-  --diag-lang <fr|en>   Diagnostic language used when the `@lang` directive is
-                        missing or invalid (default: en). A valid directive
-                        always selects the source language for diagnostics.
+  -o <path>             Output executable (build) or C file (translate)
+  --keep-c              Keep generated C next to the executable
+  --debug               Debug native build (default)
+  --release             Release native build
+  --diag-lang <fr|en>   Diagnostic language when `@lang` is missing/invalid
+  --to <c>              Translation target; only C17 is supported
 
 Notes:
-  Semantic checking covers the supported primitive/pointer types, arithmetic,
-  calls, conversions and the ELib Prelude. Runtime overflow checks and
-  include/module resolution are not implemented; code generation is M05.
+  Native builds require GCC or Clang (or Microsoft `cl` on Windows). Set
+  `EC_CC` to select a compiler executable. No toolchain is downloaded.
+  Unresolved includes, entry-point arguments and unsupported features are
+  rejected by the backend; they are never silently ignored.
 
 Exit codes:
   0  success
-  1  source errors
-  2  usage or I/O error
+  1  source, backend or native-compiler error; or program exit status
+  2  usage, I/O, initialization or toolchain error
 ";
 
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
-        Err(message) => {
-            eprintln!("ec: {message}");
-            ExitCode::from(2)
+        Err(failure) => {
+            if !failure.message.is_empty() {
+                eprintln!("ec: {}", failure.message);
+            }
+            ExitCode::from(failure.exit)
         }
     }
 }
 
-fn run() -> Result<ExitCode, String> {
+fn run() -> Result<ExitCode, driver::Failure> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
         [] => {
@@ -69,7 +83,32 @@ fn run() -> Result<ExitCode, String> {
             println!("ec {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)
         }
-        [command, rest @ ..] if command == "check" => check_args(rest),
+        [command, rest @ ..] if command == "check" => {
+            driver::initialize()?;
+            let (path, locale) = parse_check(rest)?;
+            driver::check(&path, locale)
+        }
+        [command, rest @ ..] if command == "build" => {
+            driver::initialize()?;
+            let options = parse_build(rest, false)?;
+            driver::build(
+                &options.path,
+                options.output,
+                options.profile,
+                options.keep_c,
+                options.locale,
+            )
+        }
+        [command, rest @ ..] if command == "run" => {
+            driver::initialize()?;
+            let options = parse_build(rest, true)?;
+            driver::run(&options.path, options.profile, options.locale)
+        }
+        [command, rest @ ..] if command == "translate" => {
+            driver::initialize()?;
+            let options = parse_translate(rest)?;
+            driver::translate(&options.path, options.output, options.locale)
+        }
         _ => {
             eprintln!("ec: unrecognized command or wrong number of arguments\n");
             eprint!("{USAGE}");
@@ -78,91 +117,174 @@ fn run() -> Result<ExitCode, String> {
     }
 }
 
-fn check_args(args: &[String]) -> Result<ExitCode, String> {
-    let mut path: Option<&str> = None;
-    let mut diagnostic_locale = Locale::English;
+#[derive(Debug)]
+struct BuildOptions {
+    path: String,
+    output: Option<PathBuf>,
+    profile: driver::BuildProfile,
+    keep_c: bool,
+    locale: Locale,
+}
+
+fn parse_check(args: &[String]) -> Result<(String, Locale), driver::Failure> {
+    let mut path: Option<String> = None;
+    let mut locale = Locale::English;
     let mut position = 0;
     while position < args.len() {
         match args[position].as_str() {
             "--diag-lang" => {
                 position += 1;
-                let Some(value) = args.get(position) else {
-                    return Err("option `--diag-lang` requires `fr` or `en`".to_string());
-                };
-                let Some(locale) = Locale::from_tag(value) else {
-                    return Err(format!(
-                        "invalid diagnostic language `{value}`; expected `fr` or `en`"
-                    ));
-                };
-                diagnostic_locale = locale;
+                locale = parse_locale(args.get(position))?;
             }
             option if option.starts_with('-') => {
-                return Err(format!("unknown option `{option}`"));
+                return Err(driver::Failure {
+                    exit: 2,
+                    message: format!("unknown option `{option}`"),
+                })
             }
             value => {
                 if path.is_some() {
-                    return Err("`ec check` accepts exactly one source file".to_string());
+                    return Err(usage_failure("`ec check` accepts exactly one source file"));
                 }
-                path = Some(value);
+                path = Some(value.to_string());
             }
         }
         position += 1;
     }
     let Some(path) = path else {
-        return Err("`ec check` requires a source file".to_string());
+        return Err(usage_failure("`ec check` requires a source file"));
     };
-    check(path, diagnostic_locale)
+    Ok((path, locale))
 }
 
-fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, String> {
-    let bytes = fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
-    let text = match decode_source(bytes, diagnostic_locale) {
-        Ok(text) => text,
-        Err(diagnostic) => {
-            let source = SourceFile::new(path, String::new());
-            eprint!("{}", render(&source, &diagnostic));
-            return Ok(ExitCode::from(1));
+fn parse_build(args: &[String], run_only: bool) -> Result<BuildOptions, driver::Failure> {
+    let mut path: Option<String> = None;
+    let mut output: Option<PathBuf> = None;
+    let mut profile = driver::BuildProfile::Debug;
+    let mut keep_c = false;
+    let mut locale = Locale::English;
+    let mut position = 0;
+    while position < args.len() {
+        match args[position].as_str() {
+            "--diag-lang" => {
+                position += 1;
+                locale = parse_locale(args.get(position))?;
+            }
+            "-o" | "--output" if !run_only => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `-o` requires an output path"));
+                };
+                if output.is_some() {
+                    return Err(usage_failure("`-o` may be provided only once"));
+                }
+                output = Some(PathBuf::from(value));
+            }
+            "--keep-c" if !run_only => keep_c = true,
+            "--debug" => profile = driver::BuildProfile::Debug,
+            "--release" => profile = driver::BuildProfile::Release,
+            option if option.starts_with('-') => {
+                return Err(usage_failure(format!("unknown option `{option}`")));
+            }
+            value => {
+                if path.is_some() {
+                    return Err(usage_failure("the command accepts exactly one source file"));
+                }
+                path = Some(value.to_string());
+            }
         }
+        position += 1;
+    }
+    let Some(path) = path else {
+        return Err(usage_failure("a source file is required"));
     };
+    Ok(BuildOptions {
+        path,
+        output,
+        profile,
+        keep_c,
+        locale,
+    })
+}
 
-    let source = SourceFile::new(path, text);
-    let output = lex_with_options(&source, LexOptions { diagnostic_locale });
-    for diagnostic in output.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
+fn parse_translate(args: &[String]) -> Result<BuildOptions, driver::Failure> {
+    let mut path: Option<String> = None;
+    let mut output: Option<PathBuf> = None;
+    let mut locale = Locale::English;
+    let mut target: Option<String> = None;
+    let mut position = 0;
+    while position < args.len() {
+        match args[position].as_str() {
+            "--diag-lang" => {
+                position += 1;
+                locale = parse_locale(args.get(position))?;
+            }
+            "-o" | "--output" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `-o` requires an output path"));
+                };
+                output = Some(PathBuf::from(value));
+            }
+            "--to" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `--to` requires a target"));
+                };
+                target = Some(value.clone());
+            }
+            option if option.starts_with("--to=") => {
+                target = Some(option["--to=".len()..].to_string());
+            }
+            option if option.starts_with('-') => {
+                return Err(usage_failure(format!("unknown option `{option}`")));
+            }
+            value => {
+                if path.is_some() {
+                    return Err(usage_failure(
+                        "`ec translate` accepts exactly one source file",
+                    ));
+                }
+                path = Some(value.to_string());
+            }
+        }
+        position += 1;
     }
-    if output.diagnostics.has_errors() {
-        return Ok(ExitCode::from(1));
+    let Some(path) = path else {
+        return Err(usage_failure("`ec translate` requires a source file"));
+    };
+    match target.as_deref() {
+        Some("c") => {}
+        Some(other) => {
+            return Err(usage_failure(format!(
+                "unsupported translation target `{other}`; only `c` is available"
+            )))
+        }
+        None => return Err(usage_failure("`ec translate` requires `--to c`")),
     }
+    Ok(BuildOptions {
+        path,
+        output,
+        profile: driver::BuildProfile::Debug,
+        keep_c: false,
+        locale,
+    })
+}
 
-    let mode = output.mode;
-    let locale = output.diagnostic_locale;
-    let parsed = parse(source.text(), output.tokens, mode, locale);
-    for diagnostic in parsed.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
-    }
-    if parsed.diagnostics.has_errors() {
-        return Ok(ExitCode::from(1));
-    }
+fn parse_locale(value: Option<&String>) -> Result<Locale, driver::Failure> {
+    let Some(value) = value else {
+        return Err(usage_failure("option `--diag-lang` requires `fr` or `en`"));
+    };
+    Locale::from_tag(value).ok_or_else(|| {
+        usage_failure(format!(
+            "invalid diagnostic language `{value}`; expected `fr` or `en`"
+        ))
+    })
+}
 
-    let semantic = analyze(&parsed.program, locale);
-    for diagnostic in semantic.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
+fn usage_failure(message: impl Into<String>) -> driver::Failure {
+    driver::Failure {
+        exit: 2,
+        message: message.into(),
     }
-    if semantic.diagnostics.has_errors() {
-        return Ok(ExitCode::from(1));
-    }
-
-    let includes = semantic.program.includes.len();
-    if includes == 0 {
-        println!(
-            "checked `{path}` [{}]: no lexical, syntax or semantic errors",
-            mode.tag()
-        );
-    } else {
-        println!(
-            "checked `{path}` [{}]: no errors; {includes} include(s) unresolved (semantic check partial)",
-            mode.tag()
-        );
-    }
-    Ok(ExitCode::SUCCESS)
 }

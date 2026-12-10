@@ -197,7 +197,7 @@ future work.
 | OQ-01/OQ-02/OQ-09/OQ-17/OQ-18 | Types, strings, null, characters |
 | OQ-27 file writing | `ecrire`/`write` semantics (remains `E-P0109`) |
 | OQ-28 arithmetic implementation | Integer Prelude/type checking implemented; overloads/division details/C lowering pending |
-| OQ-29 Prelude bootstrap/export metadata | Signatures/aliases implemented; source bootstrap pending M05 |
+| OQ-29 Prelude bootstrap/export metadata | Implemented in M05; package metadata format remains proposed |
 | OQ-30 include resolution/native dependencies | Module resolution, FFI and compiler-managed C dependencies pending |
 
 **M04.1 and M04.2 are implemented** for the supported subset. Remaining work is

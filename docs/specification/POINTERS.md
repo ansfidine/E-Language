@@ -144,5 +144,7 @@ Educational diagnostics planned for Phase 4:
 | Parser: typed pointer declarations and intrinsic calls | Implemented (M03) |
 | Semantic analysis: pointer identifier resolution | Implemented (M04.1) |
 | Semantic analysis: address-of/deref/pointer compatibility checks | Implemented (M04.2) |
-| Code generation: `&` / `*` lowering | Planned (M05) |
+| Code generation: `&` / `*` lowering | **Implemented** (M05) |
+| Direct local/parameter address return | Rejected (`E-T0010`) |
 | Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |
+| Indirect pointer escape / general lifetime safety | Not proven; no safety claim |

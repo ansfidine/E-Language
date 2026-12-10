@@ -3,13 +3,15 @@
 Files under `examples/reference/` are **reference programs for future
 milestones**. They are intentionally **not** parser-supported or executable yet.
 
-Current status of each program is stated in its header comment. Do not add them
-to CLI acceptance tests or treat them as current fixtures.
-
 | Program | Requires |
 |---|---|
-| `fr/arithmetic.e`, `en/arithmetic.e` | Front end (lexer/parser/type checker) now validates these; **execution requires M05 code generation**. No imports required. |
-| `fr/student_management.e`, `en/student_management.e` | Structures, arrays, loops, conditions, indexing, member access, conversions, library includes, pointer operations, Prelude arithmetic, type checking and code generation — all future/unapproved |
+| `fr/student_management.e`, `en/student_management.e` | Structures, arrays, loops, conditions, indexing, member access, library includes, dynamic strings, pointer operations, type checking and code generation — all future/unapproved |
 
-Current, parser-supported examples remain in `examples/fr/` and `examples/en/`.
-Hello World requires **no include**; `lib.eh` is optional.
+The arithmetic references were promoted to executable examples once native C17
+compilation was verified:
+
+- `examples/fr/arithmetic.e`
+- `examples/en/arithmetic.e`
+
+Current executable examples live in `examples/fr/` and `examples/en/`. Hello
+World and arithmetic require **no include**; the Prelude is automatic.

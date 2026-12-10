@@ -8,6 +8,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  EC_REQUIRE_NATIVE_TESTS: "1"
 
 jobs:
   quality:
@@ -24,6 +25,11 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Set up MSVC developer environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Lint
@@ -32,3 +38,6 @@ jobs:
         run: cargo test --workspace
       - name: Build
         run: cargo build --workspace
+      - name: Sanitizers (ASan/UBSan)
+        if: runner.os != 'Windows'
+        run: ./scripts/sanitizers.sh

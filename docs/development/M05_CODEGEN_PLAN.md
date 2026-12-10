@@ -1,8 +1,40 @@
 # M05 — C17 Backend Implementation Plan
 
-**Status:** Planned — preparation document for Development Order 005 §28.
-**No C code generation is implemented.** M05 begins only after M04.2 quality
-gates and a new development order.
+**Status:** **Implemented (M05)** — Development Order 006. This document began
+as the M05 preparation plan; the implementation record below supersedes the
+"planned" wording while preserving the original design rationale.
+
+## Implementation record (2026-12-11)
+
+- Crate: `compiler/codegen` (`ec-codegen`).
+- CLI: `ec build`, `ec run`, `ec translate --to c`; flags `-o`, `--keep-c`,
+  `--debug`, `--release`.
+- Toolchains: GCC/Clang on Unix; Microsoft `cl` on Windows; `EC_CC`/`CC`
+  override. Argument arrays only; no shell.
+- Checked runtime helpers: `ec_add_{u8,i16,i32,i64}`,
+  `ec_sub_*`, `ec_mul_*`, `ec_div_*`, `ec_rem_*`, `ec_neg_*`, builtins on
+  GCC/Clang with a portable pre-checked fallback (`-DEC_FORCE_PORTABLE_ARITH`
+  for tests).
+- Runtime diagnostics: `E-R0001`…`E-R0009`, localized FR/EN, original source
+  file/line, exit status `1`.
+- Prelude: `elib/prelude/arithmetic.e` is parsed, analyzed without recursive
+  Prelude injection, validated against metadata, and lowered from typed HIR.
+- Strings: `ec_string { const char *data; size_t length; }`, static literals,
+  explicit lengths, embedded NUL and UTF-8 preserved, `fwrite` display.
+- Display formatting: one newline per statement; booleans localized; `decimal`
+  `%.9g`, `double` `%.17g`, standardized `inf`/`-inf`/`nan` and `-0`.
+- Evaluation order: explicit temporaries for binary operands and call
+  arguments; C order is never relied upon.
+- Source mapping: `#line`, source comments, runtime file/line.
+- Entry points: `principal()`/`main()` and explicit `void` parameter forms
+  lower to `int main(void)`; argument forms are rejected by the backend.
+- Includes: rejected for native builds; `ec check` keeps the documented partial
+  warning behavior.
+- Tests: codegen unit tests, native integration tests, ASan/UBSan script with
+  builtin and portable arithmetic paths.
+- Remaining: control flow, comparisons/logical/bitwise, arrays/structures,
+  dynamic strings, file I/O, include resolution, pointer arithmetic/casts/null,
+  general lifetime analysis, debugger/source-level runtime backtraces.
 
 ## 1. Goal
 
@@ -16,14 +48,14 @@ No VM, bytecode engine or mandatory garbage collector.
 
 - Fully typed `HirProgram` from `ec-semantic` (symbols, types, operators, calls,
   conversions, pointer ops, spans).
-- Approved ADR-009…020 semantics.
+- Approved ADR-009…021 semantics.
 - Runtime-check contract for checked integer arithmetic and traps.
 - String representation and ownership rules (literal-only initial scope).
 - Prelude bootstrap procedure and bilingual export metadata.
 - Include/module resolution for non-Prelude imports (can remain deferred for the
   first M05 slice; unresolved includes must stay explicit warnings/errors).
 
-## 3. Proposed crate and pipeline
+## 3. Crate and pipeline (implemented)
 
 ```text
 compiler/codegen/   # new crate: HIR → C17
@@ -95,7 +127,7 @@ Pipeline:
 - No pointer arithmetic/null semantics until approved.
 - No implicit pointer casts.
 
-## 5. Determinism and generated-code quality
+## 5. Determinism and generated-code quality (implemented)
 
 - Stable symbol/type IDs and mangling; sorted dependency emission.
 - Readable C with source comments and `#line`-style mapping where practical.
@@ -104,7 +136,7 @@ Pipeline:
   semantics are equivalent.
 - Runtime helper names are reserved/prefixed (`ec_rt_*`).
 
-## 6. Native dependency tracking
+## 6. Native dependency tracking (implemented)
 
 The backend derives dependencies from semantic features:
 
@@ -196,5 +228,6 @@ Third-party native code uses a documented FFI boundary (future).
 - Prelude bootstrap recursion/caching.
 - Source-mapping quality for C compiler diagnostics.
 
-**Do not begin full M05 implementation without the next development order and a
-green M04.2 baseline.**
+**Historical note:** this gate applied before Development Order 006. M05 is now
+implemented; the remaining work is listed in the implementation record above and
+the DO006 technical report.

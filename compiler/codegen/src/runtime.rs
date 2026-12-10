@@ -1,0 +1,375 @@
+//! Generated runtime support for checked arithmetic, conversions, display and
+//! localized runtime diagnostics.
+//!
+//! The runtime is emitted as C17 into the same translation unit. It uses
+//! compiler overflow builtins when available and portable pre-checks
+//! otherwise. The generated C never performs an overflowing signed operation
+//! before reporting an error.
+
+use ec_lexer::LanguageMode;
+
+pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
+    let (true_word, false_word) = match language {
+        LanguageMode::French => ("vrai", "faux"),
+        LanguageMode::English => ("true", "false"),
+    };
+    let messages = match language {
+        LanguageMode::French => {
+            r#"        case EC_R_ADDITION_OVERFLOW: return "débordement lors de l'addition entière";
+        case EC_R_SUBTRACTION_OVERFLOW: return "débordement lors de la soustraction entière";
+        case EC_R_MULTIPLICATION_OVERFLOW: return "débordement lors de la multiplication entière";
+        case EC_R_DIVISION_BY_ZERO: return "division entière par zéro";
+        case EC_R_REMAINDER_BY_ZERO: return "reste entier par zéro";
+        case EC_R_MIN_DIV_NEG_ONE: return "division du minimum signé par -1";
+        case EC_R_MIN_REM_NEG_ONE: return "reste du minimum signé par -1";
+        case EC_R_NEGATION_OVERFLOW: return "débordement lors de la négation entière";
+        case EC_R_INVALID_CONVERSION: return "conversion hors limites ou valeur non finie";
+        default: return "erreur d'exécution inconnue";
+"#
+        }
+        LanguageMode::English => {
+            r#"        case EC_R_ADDITION_OVERFLOW: return "integer addition overflow";
+        case EC_R_SUBTRACTION_OVERFLOW: return "integer subtraction overflow";
+        case EC_R_MULTIPLICATION_OVERFLOW: return "integer multiplication overflow";
+        case EC_R_DIVISION_BY_ZERO: return "integer division by zero";
+        case EC_R_REMAINDER_BY_ZERO: return "integer remainder by zero";
+        case EC_R_MIN_DIV_NEG_ONE: return "signed minimum divided by -1";
+        case EC_R_MIN_REM_NEG_ONE: return "signed minimum remainder by -1";
+        case EC_R_NEGATION_OVERFLOW: return "integer negation overflow";
+        case EC_R_INVALID_CONVERSION: return "conversion out of range or non-finite value";
+        default: return "unknown runtime error";
+"#
+        }
+    };
+
+    let template = r#"/* --- EC runtime: checked arithmetic, conversions and display --- */
+
+#if defined(__GNUC__) || defined(__clang__)
+#define EC_UNUSED __attribute__((unused))
+#define EC_RUNTIME_FN static inline EC_UNUSED
+#else
+#define EC_UNUSED
+/* MSVC warns about unreferenced static helpers; external linkage avoids C4505
+   while the ec_ prefix keeps runtime symbols out of the user namespace. */
+#define EC_RUNTIME_FN
+#endif
+
+typedef struct {
+    const char *data;
+    size_t length;
+} ec_string;
+
+EC_RUNTIME_FN ec_string ec_make_string(const char *data, size_t length) {
+    ec_string value;
+    value.data = data;
+    value.length = length;
+    return value;
+}
+
+enum {
+    EC_R_ADDITION_OVERFLOW = 1,
+    EC_R_SUBTRACTION_OVERFLOW,
+    EC_R_MULTIPLICATION_OVERFLOW,
+    EC_R_DIVISION_BY_ZERO,
+    EC_R_REMAINDER_BY_ZERO,
+    EC_R_MIN_DIV_NEG_ONE,
+    EC_R_MIN_REM_NEG_ONE,
+    EC_R_NEGATION_OVERFLOW,
+    EC_R_INVALID_CONVERSION
+};
+
+EC_RUNTIME_FN const char *ec_runtime_code(int code) {
+    switch (code) {
+        case EC_R_ADDITION_OVERFLOW: return "E-R0001";
+        case EC_R_SUBTRACTION_OVERFLOW: return "E-R0002";
+        case EC_R_MULTIPLICATION_OVERFLOW: return "E-R0003";
+        case EC_R_DIVISION_BY_ZERO: return "E-R0004";
+        case EC_R_REMAINDER_BY_ZERO: return "E-R0005";
+        case EC_R_MIN_DIV_NEG_ONE: return "E-R0006";
+        case EC_R_MIN_REM_NEG_ONE: return "E-R0007";
+        case EC_R_NEGATION_OVERFLOW: return "E-R0008";
+        case EC_R_INVALID_CONVERSION: return "E-R0009";
+        default: return "E-R9999";
+    }
+}
+
+EC_RUNTIME_FN const char *ec_runtime_message(int code) {
+    switch (code) {
+/*@MESSAGES@*/    }
+}
+
+EC_RUNTIME_FN void ec_runtime_fail(int code, const char *file, int line) {
+    fprintf(stderr, "%s:%d: runtime error[%s]: %s\n",
+            file, line, ec_runtime_code(code), ec_runtime_message(code));
+    exit(1);
+}
+
+#define EC_HAS_BUILTIN_OVERFLOW 0
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(EC_FORCE_PORTABLE_ARITH)
+#undef EC_HAS_BUILTIN_OVERFLOW
+#define EC_HAS_BUILTIN_OVERFLOW 1
+#endif
+
+#if EC_HAS_BUILTIN_OVERFLOW
+#define EC_DEFINE_SIGNED_ARITH(SUFFIX, TYPE, MINIMUM, MAXIMUM) \
+EC_RUNTIME_FN TYPE ec_add_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    TYPE result; \
+    if (__builtin_add_overflow(a, b, &result)) { \
+        ec_runtime_fail(EC_R_ADDITION_OVERFLOW, file, line); \
+    } \
+    return result; \
+} \
+EC_RUNTIME_FN TYPE ec_sub_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    TYPE result; \
+    if (__builtin_sub_overflow(a, b, &result)) { \
+        ec_runtime_fail(EC_R_SUBTRACTION_OVERFLOW, file, line); \
+    } \
+    return result; \
+} \
+EC_RUNTIME_FN TYPE ec_mul_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    TYPE result; \
+    if (__builtin_mul_overflow(a, b, &result)) { \
+        ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line); \
+    } \
+    return result; \
+}
+#else
+#define EC_DEFINE_SIGNED_ARITH(SUFFIX, TYPE, MINIMUM, MAXIMUM) \
+EC_RUNTIME_FN TYPE ec_add_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    if ((b > 0 && a > (TYPE)(MAXIMUM - b)) || (b < 0 && a < (TYPE)(MINIMUM - b))) { \
+        ec_runtime_fail(EC_R_ADDITION_OVERFLOW, file, line); \
+    } \
+    return (TYPE)(a + b); \
+} \
+EC_RUNTIME_FN TYPE ec_sub_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    if ((b < 0 && a > (TYPE)(MAXIMUM + b)) || (b > 0 && a < (TYPE)(MINIMUM + b))) { \
+        ec_runtime_fail(EC_R_SUBTRACTION_OVERFLOW, file, line); \
+    } \
+    return (TYPE)(a - b); \
+} \
+EC_RUNTIME_FN TYPE ec_mul_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    if (a > 0) { \
+        if (b > 0) { \
+            if (a > (TYPE)(MAXIMUM / b)) ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line); \
+        } else if (b < 0) { \
+            if (b < (TYPE)(MINIMUM / a)) ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line); \
+        } \
+    } else if (a < 0) { \
+        if (b > 0) { \
+            if (a < (TYPE)(MINIMUM / b)) ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line); \
+        } else if (b < 0) { \
+            if (a < (TYPE)(MAXIMUM / b)) ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line); \
+        } \
+    } \
+    return (TYPE)(a * b); \
+}
+#endif
+
+EC_DEFINE_SIGNED_ARITH(i16, int16_t, INT16_MIN, INT16_MAX)
+EC_DEFINE_SIGNED_ARITH(i32, int32_t, INT32_MIN, INT32_MAX)
+EC_DEFINE_SIGNED_ARITH(i64, int64_t, INT64_MIN, INT64_MAX)
+
+EC_RUNTIME_FN uint8_t ec_add_u8(uint8_t a, uint8_t b, const char *file, int line) {
+    unsigned result = (unsigned)a + (unsigned)b;
+    if (result > UINT8_MAX) {
+        ec_runtime_fail(EC_R_ADDITION_OVERFLOW, file, line);
+    }
+    return (uint8_t)result;
+}
+
+EC_RUNTIME_FN uint8_t ec_sub_u8(uint8_t a, uint8_t b, const char *file, int line) {
+    if (a < b) {
+        ec_runtime_fail(EC_R_SUBTRACTION_OVERFLOW, file, line);
+    }
+    return (uint8_t)(a - b);
+}
+
+EC_RUNTIME_FN uint8_t ec_mul_u8(uint8_t a, uint8_t b, const char *file, int line) {
+    unsigned result = (unsigned)a * (unsigned)b;
+    if (result > UINT8_MAX) {
+        ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line);
+    }
+    return (uint8_t)result;
+}
+
+#define EC_DEFINE_SIGNED_DIV(SUFFIX, TYPE, MINIMUM) \
+EC_RUNTIME_FN TYPE ec_div_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    if (b == 0) ec_runtime_fail(EC_R_DIVISION_BY_ZERO, file, line); \
+    if (a == (TYPE)(MINIMUM) && b == (TYPE)-1) ec_runtime_fail(EC_R_MIN_DIV_NEG_ONE, file, line); \
+    return (TYPE)(a / b); \
+} \
+EC_RUNTIME_FN TYPE ec_rem_##SUFFIX(TYPE a, TYPE b, const char *file, int line) { \
+    if (b == 0) ec_runtime_fail(EC_R_REMAINDER_BY_ZERO, file, line); \
+    if (a == (TYPE)(MINIMUM) && b == (TYPE)-1) ec_runtime_fail(EC_R_MIN_REM_NEG_ONE, file, line); \
+    return (TYPE)(a % b); \
+}
+
+EC_DEFINE_SIGNED_DIV(i16, int16_t, INT16_MIN)
+EC_DEFINE_SIGNED_DIV(i32, int32_t, INT32_MIN)
+EC_DEFINE_SIGNED_DIV(i64, int64_t, INT64_MIN)
+
+EC_RUNTIME_FN uint8_t ec_div_u8(uint8_t a, uint8_t b, const char *file, int line) {
+    if (b == 0) ec_runtime_fail(EC_R_DIVISION_BY_ZERO, file, line);
+    return (uint8_t)(a / b);
+}
+
+EC_RUNTIME_FN uint8_t ec_rem_u8(uint8_t a, uint8_t b, const char *file, int line) {
+    if (b == 0) ec_runtime_fail(EC_R_REMAINDER_BY_ZERO, file, line);
+    return (uint8_t)(a % b);
+}
+
+#define EC_DEFINE_SIGNED_NEG(SUFFIX, TYPE, MINIMUM) \
+EC_RUNTIME_FN TYPE ec_neg_##SUFFIX(TYPE value, const char *file, int line) { \
+    if (value == (TYPE)(MINIMUM)) ec_runtime_fail(EC_R_NEGATION_OVERFLOW, file, line); \
+    return (TYPE)(-value); \
+}
+
+EC_DEFINE_SIGNED_NEG(i16, int16_t, INT16_MIN)
+EC_DEFINE_SIGNED_NEG(i32, int32_t, INT32_MIN)
+EC_DEFINE_SIGNED_NEG(i64, int64_t, INT64_MIN)
+
+EC_RUNTIME_FN uint8_t ec_neg_u8(uint8_t value, const char *file, int line) {
+    if (value != 0) ec_runtime_fail(EC_R_NEGATION_OVERFLOW, file, line);
+    return 0;
+}
+
+EC_RUNTIME_FN float ec_add_f32(float a, float b) { return a + b; }
+EC_RUNTIME_FN float ec_sub_f32(float a, float b) { return a - b; }
+EC_RUNTIME_FN float ec_mul_f32(float a, float b) { return a * b; }
+EC_RUNTIME_FN float ec_div_f32(float a, float b) { return a / b; }
+EC_RUNTIME_FN double ec_add_f64(double a, double b) { return a + b; }
+EC_RUNTIME_FN double ec_sub_f64(double a, double b) { return a - b; }
+EC_RUNTIME_FN double ec_mul_f64(double a, double b) { return a * b; }
+EC_RUNTIME_FN double ec_div_f64(double a, double b) { return a / b; }
+
+/* Explicit narrowing conversions. Checks happen before the C cast. */
+EC_RUNTIME_FN uint8_t ec_convert_i64_to_u8(int64_t value, const char *file, int line) {
+    if (value < 0 || value > 255) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (uint8_t)value;
+}
+
+EC_RUNTIME_FN int16_t ec_convert_i64_to_i16(int64_t value, const char *file, int line) {
+    if (value < INT16_MIN || value > INT16_MAX) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (int16_t)value;
+}
+
+EC_RUNTIME_FN int32_t ec_convert_i64_to_i32(int64_t value, const char *file, int line) {
+    if (value < INT32_MIN || value > INT32_MAX) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (int32_t)value;
+}
+
+EC_RUNTIME_FN int64_t ec_convert_i64_to_i64(int64_t value, const char *file, int line) {
+    (void)file;
+    (void)line;
+    return value;
+}
+
+EC_RUNTIME_FN uint32_t ec_convert_i64_to_char(int64_t value, const char *file, int line) {
+    if (value < 0 || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+        ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    }
+    return (uint32_t)value;
+}
+
+EC_RUNTIME_FN uint8_t ec_convert_f64_to_u8(double value, const char *file, int line) {
+    /* Validate the value that will be truncated: -0.9 truncates to 0. */
+    if (!(value > -1.0 && value < 256.0)) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (uint8_t)value;
+}
+
+EC_RUNTIME_FN int16_t ec_convert_f64_to_i16(double value, const char *file, int line) {
+    if (!(value > -32769.0 && value < 32768.0)) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (int16_t)value;
+}
+
+EC_RUNTIME_FN int32_t ec_convert_f64_to_i32(double value, const char *file, int line) {
+    if (!(value > -2147483649.0 && value < 2147483648.0)) {
+        ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    }
+    return (int32_t)value;
+}
+
+EC_RUNTIME_FN int64_t ec_convert_f64_to_i64(double value, const char *file, int line) {
+    if (!(value >= -0x1p63 && value < 0x1p63)) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    return (int64_t)value;
+}
+
+/* Display. Every display call appends exactly one newline. */
+EC_RUNTIME_FN void ec_display_u8(uint8_t value) {
+    printf("%u\n", (unsigned)value);
+}
+
+EC_RUNTIME_FN void ec_display_i16(int16_t value) {
+    printf("%" PRId16 "\n", (int)value);
+}
+
+EC_RUNTIME_FN void ec_display_i32(int32_t value) {
+    printf("%" PRId32 "\n", (int32_t)value);
+}
+
+EC_RUNTIME_FN void ec_display_i64(int64_t value) {
+    printf("%" PRId64 "\n", (int64_t)value);
+}
+
+EC_RUNTIME_FN void ec_display_f32(float value) {
+    double widened = (double)value;
+    if (widened != widened) {
+        fputs("nan\n", stdout);
+    } else if (widened > DBL_MAX || widened < -DBL_MAX) {
+        fputs(widened < 0.0 ? "-inf\n" : "inf\n", stdout);
+    } else {
+        printf("%.9g\n", widened);
+    }
+}
+
+EC_RUNTIME_FN void ec_display_f64(double value) {
+    if (value != value) {
+        fputs("nan\n", stdout);
+    } else if (value > DBL_MAX || value < -DBL_MAX) {
+        fputs(value < 0.0 ? "-inf\n" : "inf\n", stdout);
+    } else {
+        printf("%.17g\n", value);
+    }
+}
+
+EC_RUNTIME_FN void ec_display_bool(bool value) {
+    fputs(value ? "@TRUE@" : "@FALSE@", stdout);
+    fputc('\n', stdout);
+}
+
+EC_RUNTIME_FN void ec_display_string(ec_string value) {
+    if (value.length != 0) {
+        fwrite(value.data, 1, value.length, stdout);
+    }
+    fputc('\n', stdout);
+}
+
+EC_RUNTIME_FN void ec_write_utf8(uint32_t scalar) {
+    if (scalar < 0x80) {
+        putchar((int)scalar);
+    } else if (scalar < 0x800) {
+        putchar((int)(0xC0 | (scalar >> 6)));
+        putchar((int)(0x80 | (scalar & 0x3F)));
+    } else if (scalar < 0x10000) {
+        putchar((int)(0xE0 | (scalar >> 12)));
+        putchar((int)(0x80 | ((scalar >> 6) & 0x3F)));
+        putchar((int)(0x80 | (scalar & 0x3F)));
+    } else {
+        putchar((int)(0xF0 | (scalar >> 18)));
+        putchar((int)(0x80 | ((scalar >> 12) & 0x3F)));
+        putchar((int)(0x80 | ((scalar >> 6) & 0x3F)));
+        putchar((int)(0x80 | (scalar & 0x3F)));
+    }
+}
+
+EC_RUNTIME_FN void ec_display_char(uint32_t scalar) {
+    ec_write_utf8(scalar);
+    fputc('\n', stdout);
+}
+"#;
+
+    template
+        .replace("/*@MESSAGES@*/", messages)
+        .replace("@TRUE@", true_word)
+        .replace("@FALSE@", false_word)
+}

@@ -1,9 +1,10 @@
-# E Language Type System — v0.2 (M04.2 implemented subset)
+# E Language Type System — v0.3 (M05 native subset)
 
-**Status:** Primitive and pointer types, literal typing, checked constant
-arithmetic and conversions are implemented for the supported subset. Dynamic
-string ownership, arrays, structures, null semantics and pointer arithmetic
-remain pending. ADR-009…020 are approved; see `docs/adr/`.
+**Status:** Primitive and pointer types, literal typing, checked constant and
+runtime arithmetic, conversions, calls and native C17 execution are implemented
+for the supported subset. Dynamic string ownership, arrays, structures, null
+semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
+`docs/adr/`.
 
 ## 1. Primitive types
 
@@ -30,10 +31,15 @@ remain pending. ADR-009…020 are approved; see `docs/adr/`.
 ## 2. Integers and checked arithmetic
 
 - Signed overflow is checked, never silent (ADR-010 approved: Option A).
-- M04.2 detects constant overflow for `+ - *`, division/remainder by zero,
-  `INT_MIN / -1`, invalid unary negation and out-of-range literals.
-- Runtime checks for non-constant expressions are required in M05; they must
-  not be claimed before native code generation exists.
+- Constant expressions detect overflow for `+ - *`, division/remainder by zero,
+  `INT_MIN / -1`, `INT_MIN % -1`, invalid unary negation and out-of-range
+  literals.
+- M05 enforces the same checks at runtime for non-constant expressions. The
+  generated C uses checked helpers and never executes an undefined signed
+  operation before reporting the error.
+- **Signed minimum contract:** for every signed width, `MIN / -1` and
+  `MIN % -1` are errors (`E-R0006`, `E-R0007`); unsigned `byte` division or
+  remainder by zero is also an error.
 - Integer division truncates toward zero; the remainder sign follows the
   dividend (`7 / 2 == 3`, `-7 / 2 == -3`, `7 % 3 == 1`).
 - Literal ranges: byte 0..255; short ±32768; integer ±2147483648; long ±2⁶³.
@@ -46,8 +52,17 @@ remain pending. ADR-009…020 are approved; see `docs/adr/`.
 - `decimal` = binary32, `double` = binary64; round-to-nearest-even; no
   fast-math; IEEE special values and division by zero follow ADR-011.
 - Floating literals are context-typed; without context they default to `double`.
+- Constant evaluation performs each `decimal` operation at binary32 precision;
+  `double` uses binary64. Intermediate results are rounded at every node, and
+  code generation materializes `float`/`double` temporaries accordingly.
 - Float→integer conversion is explicit, truncates toward zero, and rejects
-  NaN, infinity and out-of-range values.
+  NaN, infinity and out-of-range values. Bounds are validated mathematically:
+  the upper bound is **exclusive**, so `9223372036854775808.0` cannot enter
+  `long` merely because `i64::MAX` rounds to `2^63` as `f64`.
+- The truncated value is validated before the C cast; `-0.9` to `byte` yields
+  `0`, while `-1.0` is rejected. Runtime helpers and constant evaluation share
+  the same boundary contract.
+- Floating-point `%` remains unsupported; comparisons remain unsupported.
 - No floating comparisons are implemented yet (comparison operators remain
   unsupported).
 
@@ -72,7 +87,10 @@ remain pending. ADR-009…020 are approved; see `docs/adr/`.
 - `PointerValue(p)` requires `Pointer<T>` and yields a writable `T` lvalue.
 - Pointer assignment requires compatible (identical) pointer types; pointer
   conversions are rejected until specified.
-- Nested pointers are supported (`Pointer<Pointer<T>>`).
+- Nested pointers are supported (`Pointer<Pointer<T>>`) and lower to C pointers.
+- Directly returning the address of a local variable or parameter is rejected
+  (`E-T0010`) because the pointee would dangle. Indirect escape and general
+  lifetime analysis remain outside the memory-safety claim.
 - Null pointers, pointer arithmetic, comparisons, casts, void pointers and
   dynamic allocation remain pending.
 
@@ -95,6 +113,9 @@ remain pending. ADR-009…020 are approved; see `docs/adr/`.
 - Floating literal defaults: `double`; `decimal` context rounds to binary32.
 - Integer literals may be typed by a floating context (decimal/double).
 - No integer/float suffixes are approved.
+- Literal typing is operand-order independent: when exactly one operand is a
+  literal, it is typed from the non-literal operand. `byteValue + 1` and
+  `1 + byteValue` therefore have the same result type.
 - Boundary and minimum-value tests are implemented.
 
 ## 8. Conversions (ADR-014)
@@ -117,11 +138,25 @@ Explicit only (`convertir<T>` / `convert<T>`):
 - `integer`→`decimal` is not implicit (binary32 cannot represent all i32);
   use explicit conversion.
 
-## 9. Display typing
+## 9. Display typing and native formatting
 
 `display`/`afficher` accepts integer family, floating family, boolean,
 character and string expressions. `void` and pointer values are rejected with
-`E-T0011`. Formatting details remain `OQ-11`.
+`E-T0011`.
+
+M05 policy (tested):
+
+- Every display statement appends exactly one newline.
+- `byte` prints unsigned; `short`/`integer`/`long` print signed with portable
+  `inttypes.h` formats.
+- `decimal` uses `%.9g`; `double` uses `%.17g` (round-trip precision). Special
+  values are standardized by the runtime: `inf`, `-inf`, `nan`; negative zero
+  prints `-0`.
+- Booleans follow the source mode: `vrai`/`faux` in French, `true`/`false` in
+  English.
+- Strings are written with `fwrite` and their explicit byte length, preserving
+  embedded NUL and UTF-8; characters are encoded to UTF-8 by a runtime helper.
+- No user string is ever used as a C format string.
 
 ## 10. Typed HIR
 
@@ -137,7 +172,10 @@ Stable `E-T` codes cover invalid types, incompatible assignments, literal
 range, arithmetic operands, constant overflow, division by zero, conversions,
 pointer operations, display types, return validation, calls and assignment
 targets. French/English messages share codes, spans, severities and exit status.
-Runtime checks remain M05.
+
+M05 runtime failures use `E-R0001`…`E-R0009` with localized messages, the original
+EC file/line and exit status `1`. Native backend rejections use `E-C0001`…`E-C0008`.
+Compile-time and runtime diagnostics are explicitly distinguished.
 
 ## 12. Pending decisions
 
@@ -147,4 +185,5 @@ Runtime checks remain M05.
 - General function overloading/generics.
 - File I/O, include/module resolution, package format.
 - Complete conversion matrices for pending types.
-- Runtime overflow/error behavior and C lowering (M05).
+- Control flow and comparisons/logical/bitwise operators.
+- General pointer lifetime/escape analysis beyond the direct local-return check.

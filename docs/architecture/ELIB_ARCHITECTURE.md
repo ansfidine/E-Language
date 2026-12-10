@@ -219,10 +219,10 @@ are added progressively; no empty placeholder implementations.
 |---|---|
 | Four-layer architecture | **Approved** (ADR-018) |
 | Automatic Prelude availability | **Approved**; integer signatures integrated in M04.2 |
-| Prelude E source | **Reference validated** (parses/type-checks in tests); native bootstrap M05 |
+| Prelude E source | **Compiled natively from `arithmetic.e`** (M05) |
 | Bilingual export metadata | **Proposed format**; minimal canonical-signature mapping implemented |
 | Header organization | **Proposed** |
 | Include/module resolution | **Proposed**; unresolved includes are explicit warnings |
 | Custom library build selection | **Proposed** |
-| Native dependency resolution | **Approved direction**; M05 implementation |
-| Prelude bootstrap | Documented; **pending M05** |
+| Native dependency resolution | **Implemented** (M05) |
+| Prelude bootstrap | **Implemented** (M05; metadata validation + typed HIR lowering) |

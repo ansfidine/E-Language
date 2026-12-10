@@ -327,11 +327,8 @@ fn check_accepts_function_call_examples() {
 }
 
 #[test]
-fn check_accepts_arithmetic_reference_examples() {
-    for relative in [
-        "examples/reference/fr/arithmetic.e",
-        "examples/reference/en/arithmetic.e",
-    ] {
+fn check_accepts_executable_arithmetic_examples() {
+    for relative in ["examples/fr/arithmetic.e", "examples/en/arithmetic.e"] {
         let output = ec()
             .arg("check")
             .arg(fixture(relative))
@@ -382,4 +379,73 @@ fn unknown_command_exits_two() {
 fn no_arguments_exits_two() {
     let output = ec().output().expect("run ec");
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn check_accepts_library_sources_without_an_entry_point() {
+    for relative in [
+        "tests/semantic/fixtures/valid/library_en.e",
+        "tests/semantic/fixtures/valid/library_fr.e",
+    ] {
+        let output = ec()
+            .arg("check")
+            .arg(fixture(relative))
+            .output()
+            .expect("run ec");
+        assert!(
+            output.status.success(),
+            "{} stderr: {}",
+            relative,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn translate_requires_c_target_and_emits_c17_for_hello() {
+    let missing_target = ec()
+        .arg("translate")
+        .arg(fixture("examples/en/hello.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(missing_target.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing_target.stderr).contains("--to c"));
+
+    let wrong_target = ec()
+        .arg("translate")
+        .arg(fixture("examples/en/hello.e"))
+        .arg("--to")
+        .arg("rust")
+        .output()
+        .expect("run ec");
+    assert_eq!(wrong_target.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wrong_target.stderr).contains("unsupported"));
+
+    let output = ec()
+        .arg("translate")
+        .arg(fixture("examples/en/hello.e"))
+        .arg("--to")
+        .arg("c")
+        .output()
+        .expect("run ec");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("int main(void)"));
+    assert!(stdout.contains("#line"));
+}
+
+#[test]
+fn run_rejects_build_only_options() {
+    let output = ec()
+        .arg("run")
+        .arg(fixture("examples/en/hello.e"))
+        .arg("--keep-c")
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option"));
 }

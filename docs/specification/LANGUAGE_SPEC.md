@@ -2,7 +2,7 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft for owner and architect review (Milestone M01).
+**Status:** Draft v0.2 — M05 native subset implemented (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -119,9 +119,11 @@ variables are supported in M04.2.
 
 The include directive names a `.eh` header. Include search rules and path
 validation are **PENDING** (`OQ-13`); see
-`docs/architecture/INCLUDE_RESOLUTION.md`. Basic programs require **no include**
-and `lib.eh` is optional (ADR-018). The ELib Prelude is automatically available
-and is not imported.
+`docs/architecture/INCLUDE_RESOLUTION.md`. For now, `ec check` retains unresolved
+includes with warning `E-S0005` and reports a partial semantic check; native
+`ec build`/`ec run`/`ec translate` reject unresolved includes (`E-C0001`).
+Basic programs require **no include** and `lib.eh` is optional (ADR-018). The
+ELib Prelude is automatically available and is not imported.
 
 ### 4.6 Operators and punctuation
 
@@ -197,7 +199,9 @@ Rules:
    returns the process exit status. (Implicit `return 0;` when omitted is
    **PENDING**.)
 2. With two parameters: the first represents the argument count, the second
-   represents the command-line arguments (C-style `argc`, `argv`).
+   represents the command-line arguments (C-style `argc`, `argv`). The M05
+   native backend **rejects** this form with `E-C0003` until a documented
+   argument adapter exists; arguments are never silently discarded.
 3. `argumentC` and `argumentV` are **documentation conventions**, not reserved
    keywords. They are ordinary identifiers.
 4. Untyped entry-point parameters (`principal(argc, argv)`) remain a design
@@ -240,17 +244,23 @@ Approved for the initial compiler line:
 | Declaration | `definir entier x = 1;` / `define integer x = 1;` | Approved; typed in M04.2 |
 | Assignment | `x = 2;` | Approved; type-checked |
 | Return | `returner expr;` / `return expr;` | Approved; type-checked |
-| Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; formatting pending (`OQ-11`) |
+| Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
 | File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `choisir`/`switch`, `cas`/`case`, `defaut`/`default` | Vocabulary approved; grammar pending (`OQ-15`) |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | Vocabulary approved; grammar pending (`OQ-15`) |
 
-**M04.2 implementation status:** declarations, assignment, return, display and
-blocks are parsed and type-checked. File writing remains explicitly rejected
-(`E-P0109`). Pending rows (input, conditionals, loops) and `fixe`/`const`
-remain explicit `E-P` rejections.
+**M05 implementation status:** declarations, assignment, return, display and
+blocks are parsed, type-checked and lowered to native C17. File writing remains
+explicitly rejected (`E-P0109`). Pending rows (input, conditionals, loops) and
+`fixe`/`const` remain explicit `E-P` rejections.
+
+Display policy in M05: one newline per statement; booleans are `vrai`/`faux` in
+French and `true`/`false` in English; integers use portable `inttypes.h`
+formats; `decimal` uses `%.9g`, `double` uses `%.17g`; strings are written by
+explicit byte length; characters are encoded as UTF-8. No user string is used
+as a format string.
 
 ## 9. Expressions (implemented subset)
 
@@ -273,8 +283,9 @@ PointeurValeur(ptr) = 20;
 ```
 
 Integer arithmetic is checked: constant expressions producing overflow,
-division/remainder by zero, `INT_MIN / -1` and invalid unary negation are
-rejected at compile time; non-constant runtime checks are required in M05.
+division/remainder by zero, `INT_MIN / -1`, `INT_MIN % -1` and invalid unary
+negation are rejected at compile time; M05 enforces the same checks at runtime
+through C17 helpers and terminates with a localized `E-R` diagnostic.
 Integer division truncates toward zero; the remainder sign follows the dividend.
 Floating-point division by zero follows IEEE-754 (ADR-011), not the integer rule.
 
@@ -282,7 +293,9 @@ Comparisons, logical operators, bitwise operators, member access, indexing and
 assignment expressions are **not implemented**; they are rejected explicitly.
 
 **Conversion policy (ADR-014):** value-preserving implicit widening only; explicit
-conversion for narrowing, float→integer (truncates toward zero) and other
+conversion for narrowing, float→integer (truncates toward zero, validates the
+truncated value against exclusive upper bounds, rejects NaN/infinity/out-of-range)
+and other
 supported pairs. Out-of-range constants, NaN/infinity→integer, boolean→numeric
 and pointer conversions are rejected.
 
@@ -356,14 +369,16 @@ E source (.e) → Lexer → Parser → AST → Semantic analysis → Type checke
 
 - No mandatory virtual machine, bytecode engine or garbage collector.
 - Generated C must be human-readable.
-- Native compiler toolchain: GCC or Clang, targeting C17.
+- Native compiler toolchain: GCC or Clang targeting C17 on Unix; Microsoft `cl`
+  targeting C17 on Windows. Compilers are detected, never downloaded.
 - The compiler automatically manages generated C header and linker
   dependencies for ordinary functionality (ADR-018); users do not import
   ordinary C headers manually.
 - The compiler binary is `ec` (see `COMPILER_ARCHITECTURE.md`).
 - The compiler MUST NOT be implemented as keyword replacement; it performs
-  lexical, syntactic and semantic analysis (lexing is implemented; the rest is
-  scheduled M03–M05).
+  lexical, syntactic, semantic and type analysis before emitting C17.
+- Backend entry points are `ec build`, `ec run` and `ec translate --to c`.
+  French↔English source translation is not implemented in M05.
 
 ## 14. Open questions
 

@@ -588,8 +588,8 @@ fn prelude_source_is_parseable_and_semantically_valid() {
 #[test]
 fn official_arithmetic_examples_type_check() {
     for path in [
-        "../../examples/reference/fr/arithmetic.e",
-        "../../examples/reference/en/arithmetic.e",
+        "../../examples/fr/arithmetic.e",
+        "../../examples/en/arithmetic.e",
     ] {
         let output = analyze_file(path);
         assert_clean(&output);

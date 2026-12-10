@@ -1,0 +1,1114 @@
+//! Deterministic C17 backend for E Language (M05).
+//!
+//! The backend consumes typed HIR produced by `ec-semantic`. It never
+//! re-parses source text and never reconstructs types from identifiers.
+//!
+//! Supported lowering: primitive and pointer types, functions and calls,
+//! arithmetic with checked runtime helpers, explicit conversions, the ELib
+//! Prelude compiled from `elib/prelude/arithmetic.e`, display, strings,
+//! Unicode characters, and the approved entry-point forms without arguments.
+//!
+//! Deferred (reported as backend errors rather than silently miscompiled):
+//! unresolved includes, array parameters, entry points with arguments,
+//! control flow, comparisons, arrays, structures, dynamic strings and file I/O.
+
+mod runtime;
+
+use std::collections::{BTreeSet, HashMap};
+
+use ec_diagnostics::{Locale, SourceFile};
+use ec_lexer::{lex_str, LanguageMode};
+use ec_parser::parse;
+use ec_semantic::{
+    analyze_without_prelude, validate_prelude, HirBlock, HirDefine, HirExpr, HirExprKind,
+    HirFunction, HirProgram, HirStmt, SemanticOutput, SymbolId, SymbolKind, SymbolTable,
+};
+use ec_types::{Primitive, TypeId, TypeKind, TypeTable};
+
+use runtime::runtime_preamble;
+
+/// A deterministic backend failure. Codes are stable and distinct from
+/// lexical, syntax, semantic and runtime codes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackendError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl BackendError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for BackendError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "error[{}]: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for BackendError {}
+
+/// The analyzed ELib Prelude, compiled from actual E source.
+#[derive(Debug)]
+pub struct PreludeProgram {
+    /// Typed HIR, symbol table and types for `elib/prelude/arithmetic.e`.
+    pub output: SemanticOutput,
+    /// Source file for `#line` directives and runtime locations.
+    pub source: SourceFile,
+}
+
+impl PreludeProgram {
+    /// Validate metadata and analyze the bundled Prelude source without
+    /// recursively injecting the Prelude into itself.
+    pub fn load() -> Result<Self, BackendError> {
+        validate_prelude().map_err(|message| {
+            BackendError::new(
+                "E-C0007",
+                format!("ELib Prelude metadata validation failed: {message}"),
+            )
+        })?;
+        let text = include_str!("../../../elib/prelude/arithmetic.e");
+        let lexed = lex_str(text);
+        if lexed.diagnostics.has_errors() {
+            return Err(BackendError::new(
+                "E-C0007",
+                "ELib Prelude source has lexical errors",
+            ));
+        }
+        let locale = lexed.diagnostic_locale;
+        let parsed = parse(text, lexed.tokens, lexed.mode, locale);
+        if parsed.diagnostics.has_errors() {
+            return Err(BackendError::new(
+                "E-C0007",
+                "ELib Prelude source has syntax errors",
+            ));
+        }
+        let output = analyze_without_prelude(&parsed.program, locale);
+        if output.diagnostics.has_errors() {
+            return Err(BackendError::new(
+                "E-C0007",
+                "ELib Prelude source has semantic errors",
+            ));
+        }
+        Ok(Self {
+            output,
+            source: SourceFile::new("elib/prelude/arithmetic.e", text),
+        })
+    }
+}
+
+/// Inputs for C generation.
+#[derive(Debug)]
+pub struct CodegenInput<'a> {
+    /// Checked typed HIR for the user program.
+    pub program: &'a HirProgram,
+    /// Symbol table matching `program`.
+    pub symbols: &'a SymbolTable,
+    /// Type table matching `program`.
+    pub types: &'a TypeTable,
+    /// Analyzed Prelude implementation.
+    pub prelude: &'a PreludeProgram,
+    /// Source file used for `#line` directives and runtime locations.
+    pub source: &'a SourceFile,
+}
+
+/// Generated C translation unit and its native dependency manifest.
+#[derive(Debug, Clone)]
+pub struct GeneratedC {
+    pub c_source: String,
+    /// Native headers required by the generated translation unit.
+    pub dependencies: Vec<&'static str>,
+    /// Native libraries required by the generated translation unit.
+    pub link_libraries: Vec<&'static str>,
+    /// Whether the source defines the EC entry point.
+    pub has_entry_point: bool,
+    /// Whether the entry point declares command-line arguments.
+    pub entry_point_has_parameters: bool,
+}
+
+/// Generate deterministic C17 for a checked program.
+pub fn generate(input: CodegenInput<'_>) -> Result<GeneratedC, BackendError> {
+    if let Some(include) = input.program.includes.first() {
+        return Err(BackendError::new(
+            "E-C0001",
+            format!(
+                "unresolved include `{}`; native compilation requires include resolution",
+                include.path
+            ),
+        ));
+    }
+    let entry_points: Vec<&HirFunction> = input
+        .program
+        .functions
+        .iter()
+        .filter(|function| function.is_entry_point)
+        .collect();
+    if entry_points.len() > 1 {
+        return Err(BackendError::new(
+            "E-C0008",
+            "more than one entry point cannot be lowered to a native executable",
+        ));
+    }
+    let mut generator = Generator::new(input);
+    generator.build_name_maps()?;
+    generator.render(entry_points.first().copied())
+}
+
+struct Generator<'a> {
+    input: CodegenInput<'a>,
+    user_functions: HashMap<SymbolId, String>,
+    prelude_functions: HashMap<SymbolId, String>,
+    prelude_exports: HashMap<String, String>,
+    dependencies: BTreeSet<&'static str>,
+}
+
+impl<'a> Generator<'a> {
+    fn new(input: CodegenInput<'a>) -> Self {
+        let mut dependencies = BTreeSet::new();
+        for dependency in [
+            "stdint.h",
+            "stddef.h",
+            "stdio.h",
+            "stdlib.h",
+            "stdbool.h",
+            "inttypes.h",
+            "limits.h",
+            "float.h",
+        ] {
+            dependencies.insert(dependency);
+        }
+        Self {
+            input,
+            user_functions: HashMap::new(),
+            prelude_functions: HashMap::new(),
+            prelude_exports: HashMap::new(),
+            dependencies,
+        }
+    }
+
+    fn build_name_maps(&mut self) -> Result<(), BackendError> {
+        for function in &self.input.program.functions {
+            let name = if function.is_entry_point {
+                "main".to_string()
+            } else {
+                format!(
+                    "ec_fn_{}_{}",
+                    sanitize_identifier(&function.name),
+                    function.symbol.index()
+                )
+            };
+            self.user_functions.insert(function.symbol, name);
+        }
+
+        for function in &self.input.prelude.output.program.functions {
+            let canonical = ec_semantic::PRELUDE_EXPORTS
+                .iter()
+                .find(|export| export.french == function.name)
+                .map(|export| export.canonical.to_string());
+            let name = match &canonical {
+                Some(canonical) => format!("ec_prelude_{}", canonical_suffix(canonical)),
+                None => format!(
+                    "ec_prelude_internal_{}_{}",
+                    sanitize_identifier(&function.name),
+                    function.symbol.index()
+                ),
+            };
+            self.prelude_functions.insert(function.symbol, name.clone());
+            if let Some(canonical) = canonical {
+                self.prelude_exports.insert(canonical, name);
+            }
+        }
+
+        for export in ec_semantic::PRELUDE_EXPORTS {
+            if !self.prelude_exports.contains_key(export.canonical) {
+                return Err(BackendError::new(
+                    "E-C0007",
+                    format!(
+                        "ELib Prelude export `{}` has no compiled implementation",
+                        export.canonical
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn render(&mut self, entry_point: Option<&HirFunction>) -> Result<GeneratedC, BackendError> {
+        if let Some(entry) = entry_point {
+            if !entry.params.is_empty() {
+                return Err(BackendError::new(
+                    "E-C0003",
+                    "entry-point command-line arguments are not lowered yet; use `principal()`/`main()` without parameters",
+                ));
+            }
+        }
+
+        let mut out = String::new();
+        out.push_str("/* Generated by the E Language compiler (ec). Do not edit. */\n");
+        out.push_str(&format!(
+            "/* EC source: {} */\n",
+            comment_text(self.input.source.name())
+        ));
+        out.push_str(&format!(
+            "/* EC language: {} */\n",
+            self.input.program.language.tag()
+        ));
+        for dependency in &self.dependencies {
+            out.push_str(&format!("#include <{dependency}>\n"));
+        }
+        out.push('\n');
+        out.push_str(&runtime_preamble(self.input.program.language));
+        out.push('\n');
+
+        // Prototypes: prelude first, then user functions (including main).
+        for function in &self.input.prelude.output.program.functions {
+            let name = self
+                .prelude_functions
+                .get(&function.symbol)
+                .ok_or_else(|| BackendError::new("E-C0006", "missing Prelude symbol"))?;
+            out.push_str(&self.prototype(
+                function,
+                name,
+                &self.input.prelude.output.symbols,
+                &self.input.prelude.output.types,
+            )?);
+        }
+        for function in &self.input.program.functions {
+            let name = self
+                .user_functions
+                .get(&function.symbol)
+                .ok_or_else(|| BackendError::new("E-C0006", "missing function symbol"))?;
+            if function.is_entry_point {
+                out.push_str("int main(void);\n");
+            } else {
+                out.push_str(&self.prototype(
+                    function,
+                    name,
+                    self.input.symbols,
+                    self.input.types,
+                )?);
+            }
+        }
+        out.push('\n');
+
+        for function in &self.input.prelude.output.program.functions {
+            let name = self.prelude_functions[&function.symbol].clone();
+            out.push_str(&self.definition(
+                function,
+                &name,
+                &self.input.prelude.output.symbols,
+                &self.input.prelude.output.types,
+                &self.input.prelude.source,
+                true,
+            )?);
+            out.push('\n');
+        }
+        for function in &self.input.program.functions {
+            let name = self.user_functions[&function.symbol].clone();
+            out.push_str(&self.definition(
+                function,
+                &name,
+                self.input.symbols,
+                self.input.types,
+                self.input.source,
+                false,
+            )?);
+            out.push('\n');
+        }
+
+        Ok(GeneratedC {
+            c_source: out,
+            dependencies: self.dependencies.iter().copied().collect(),
+            link_libraries: Vec::new(),
+            has_entry_point: entry_point.is_some(),
+            entry_point_has_parameters: entry_point
+                .map(|function| !function.params.is_empty())
+                .unwrap_or(false),
+        })
+    }
+
+    fn prototype(
+        &self,
+        function: &HirFunction,
+        c_name: &str,
+        symbols: &SymbolTable,
+        types: &TypeTable,
+    ) -> Result<String, BackendError> {
+        let return_type = if function.is_entry_point {
+            "int".to_string()
+        } else {
+            self.c_type(types, function.return_type)?
+        };
+        let params = self.parameters(function, symbols, types)?;
+        Ok(format!(
+            "{return_type} {c_name}({});\n",
+            if params.is_empty() {
+                "void".to_string()
+            } else {
+                params.join(", ")
+            }
+        ))
+    }
+
+    fn definition(
+        &self,
+        function: &HirFunction,
+        c_name: &str,
+        symbols: &SymbolTable,
+        types: &TypeTable,
+        source: &SourceFile,
+        prelude: bool,
+    ) -> Result<String, BackendError> {
+        let return_type = if function.is_entry_point {
+            "int".to_string()
+        } else {
+            self.c_type(types, function.return_type)?
+        };
+        let params = self.parameters(function, symbols, types)?;
+        let params = if params.is_empty() {
+            "void".to_string()
+        } else {
+            params.join(", ")
+        };
+
+        let mut writer = FunctionWriter::new(
+            self,
+            symbols,
+            types,
+            source,
+            function.is_entry_point,
+            prelude,
+        );
+        writer.push_line(format!(
+            "#line {} \"{}\"",
+            source.line_col(function.span.start).0,
+            c_string_contents(source.name())
+        ));
+        writer.push_line(format!(
+            "/* EC function: {} */",
+            comment_text(&function.name)
+        ));
+        writer.push_line(format!("{return_type} {c_name}({params}) {{"));
+        for param in &function.params {
+            if !param.is_array {
+                writer.push_line(format!("(void){};", writer.variable(param.symbol)));
+            }
+        }
+        writer.lower_function_body(&function.body)?;
+        writer.push_line("}");
+        Ok(format!("{}\n", writer.finish()))
+    }
+
+    fn parameters(
+        &self,
+        function: &HirFunction,
+        symbols: &SymbolTable,
+        types: &TypeTable,
+    ) -> Result<Vec<String>, BackendError> {
+        let mut params = Vec::new();
+        for param in &function.params {
+            if param.is_array {
+                return Err(BackendError::new(
+                    "E-C0004",
+                    format!(
+                        "array parameter `{}` is not lowered by the native backend yet",
+                        param.name
+                    ),
+                ));
+            }
+            if !symbols
+                .symbol(param.symbol)
+                .map(|symbol| symbol.kind == SymbolKind::Parameter)
+                .unwrap_or(false)
+            {
+                return Err(BackendError::new(
+                    "E-C0006",
+                    "parameter symbol is missing from the symbol table",
+                ));
+            }
+            params.push(format!(
+                "{} ec_v_{}",
+                self.c_type(types, param.ty)?,
+                param.symbol.index()
+            ));
+        }
+        Ok(params)
+    }
+
+    fn c_type(&self, types: &TypeTable, ty: TypeId) -> Result<String, BackendError> {
+        let rendered = match types.kind(ty) {
+            Some(TypeKind::Byte) => "uint8_t".to_string(),
+            Some(TypeKind::Short) => "int16_t".to_string(),
+            Some(TypeKind::Integer) => "int32_t".to_string(),
+            Some(TypeKind::Long) => "int64_t".to_string(),
+            Some(TypeKind::Decimal) => "float".to_string(),
+            Some(TypeKind::Double) => "double".to_string(),
+            Some(TypeKind::Boolean) => "bool".to_string(),
+            Some(TypeKind::Character) => "uint32_t".to_string(),
+            Some(TypeKind::String) => "ec_string".to_string(),
+            Some(TypeKind::Void) => "void".to_string(),
+            Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
+            Some(TypeKind::Error) | None => {
+                return Err(BackendError::new(
+                    "E-C0005",
+                    "error-recovery type reached code generation",
+                ))
+            }
+        };
+        Ok(rendered)
+    }
+}
+
+struct FunctionWriter<'g, 'a> {
+    generator: &'g Generator<'a>,
+    symbols: &'a SymbolTable,
+    types: &'a TypeTable,
+    source: &'a SourceFile,
+    is_entry: bool,
+    prelude: bool,
+    lines: Vec<String>,
+    temp: usize,
+}
+
+impl<'g, 'a> FunctionWriter<'g, 'a> {
+    fn new(
+        generator: &'g Generator<'a>,
+        symbols: &'a SymbolTable,
+        types: &'a TypeTable,
+        source: &'a SourceFile,
+        is_entry: bool,
+        prelude: bool,
+    ) -> Self {
+        Self {
+            generator,
+            symbols,
+            types,
+            source,
+            is_entry,
+            prelude,
+            lines: Vec::new(),
+            temp: 0,
+        }
+    }
+
+    fn push_line(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+    }
+
+    fn finish(self) -> String {
+        self.lines.join("\n")
+    }
+
+    fn variable(&self, symbol: SymbolId) -> String {
+        format!("ec_v_{}", symbol.index())
+    }
+
+    fn lower_function_body(&mut self, block: &HirBlock) -> Result<(), BackendError> {
+        let (line, _) = self.source.line_col(block.span.start);
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            line,
+            c_string_contents(self.source.name())
+        ));
+        for statement in &block.statements {
+            self.lower_statement(statement)?;
+        }
+        Ok(())
+    }
+
+    fn lower_block(&mut self, block: &HirBlock) -> Result<(), BackendError> {
+        let (line, _) = self.source.line_col(block.span.start);
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            line,
+            c_string_contents(self.source.name())
+        ));
+        self.push_line("{");
+        for statement in &block.statements {
+            self.lower_statement(statement)?;
+        }
+        self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_statement(&mut self, statement: &HirStmt) -> Result<(), BackendError> {
+        let span = match statement {
+            HirStmt::Block(block) => block.span,
+            HirStmt::Define(define) => define.span,
+            HirStmt::Assign(assign) => assign.span,
+            HirStmt::Display(_) => return self.lower_display_statement(statement),
+            HirStmt::Return(ret) => ret.span,
+        };
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            self.source.line_col(span.start).0,
+            c_string_contents(self.source.name())
+        ));
+        match statement {
+            HirStmt::Block(block) => self.lower_block(block),
+            HirStmt::Define(define) => self.lower_define(define),
+            HirStmt::Assign(assign) => self.lower_assign(assign),
+            HirStmt::Display(_) => unreachable!("display handled before the span match"),
+            HirStmt::Return(ret) => self.lower_return(ret),
+        }
+    }
+
+    fn lower_display_statement(&mut self, statement: &HirStmt) -> Result<(), BackendError> {
+        let HirStmt::Display(expression) = statement else {
+            unreachable!("only display statements reach this helper");
+        };
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            self.source.line_col(expression.span.start).0,
+            c_string_contents(self.source.name())
+        ));
+        self.lower_display(expression)
+    }
+
+    fn lower_define(&mut self, define: &HirDefine) -> Result<(), BackendError> {
+        if self.generator.c_type(self.types, define.ty)? == "void" {
+            return Err(BackendError::new(
+                "E-C0005",
+                "void variables cannot be lowered",
+            ));
+        }
+        let value = self.lower_expr(&define.value)?;
+        let name = self.variable(define.symbol);
+        self.push_line(format!(
+            "{} {} = {};",
+            self.generator.c_type(self.types, define.ty)?,
+            name,
+            value
+        ));
+        self.push_line(format!("(void){name};"));
+        Ok(())
+    }
+
+    fn lower_assign(&mut self, assign: &ec_semantic::HirAssign) -> Result<(), BackendError> {
+        match &assign.target {
+            ec_semantic::HirAssignTarget::Variable { symbol, .. } => {
+                let name = match symbol {
+                    Some(symbol) => self.variable(*symbol),
+                    None => {
+                        return Err(BackendError::new(
+                            "E-C0006",
+                            "assignment target has no resolved symbol",
+                        ))
+                    }
+                };
+                let value = self.lower_expr(&assign.value)?;
+                self.push_line(format!("{name} = {value};"));
+            }
+            ec_semantic::HirAssignTarget::PointerValue { operand, .. } => {
+                let pointer = self.lower_expr(operand)?;
+                let pointer = self.spill(pointer, operand.ty)?;
+                let value = self.lower_expr(&assign.value)?;
+                self.push_line(format!("(*{pointer}) = {value};"));
+            }
+        }
+        Ok(())
+    }
+
+    fn lower_display(&mut self, expression: &HirExpr) -> Result<(), BackendError> {
+        let value = self.lower_expr(expression)?;
+        let helper = match self.types.kind(expression.ty) {
+            Some(TypeKind::Byte) => "ec_display_u8",
+            Some(TypeKind::Short) => "ec_display_i16",
+            Some(TypeKind::Integer) => "ec_display_i32",
+            Some(TypeKind::Long) => "ec_display_i64",
+            Some(TypeKind::Decimal) => "ec_display_f32",
+            Some(TypeKind::Double) => "ec_display_f64",
+            Some(TypeKind::Boolean) => "ec_display_bool",
+            Some(TypeKind::Character) => "ec_display_char",
+            Some(TypeKind::String) => "ec_display_string",
+            _ => {
+                return Err(BackendError::new(
+                    "E-C0005",
+                    "non-displayable value reached code generation",
+                ))
+            }
+        };
+        self.push_line(format!("{helper}({value});"));
+        Ok(())
+    }
+
+    fn lower_return(&mut self, ret: &ec_semantic::HirReturn) -> Result<(), BackendError> {
+        if let Some(expression) = &ret.value {
+            let value = self.lower_expr(expression)?;
+            if self.is_entry {
+                self.push_line(format!("return (int)({value});"));
+            } else {
+                self.push_line(format!("return {value};"));
+            }
+        } else {
+            self.push_line("return;");
+        }
+        Ok(())
+    }
+
+    fn lower_expr(&mut self, expression: &HirExpr) -> Result<String, BackendError> {
+        match &expression.kind {
+            HirExprKind::Error => Err(BackendError::new(
+                "E-C0005",
+                "error-recovery expression reached code generation",
+            )),
+            HirExprKind::IntegerLiteral { value, .. } => {
+                Ok(c_integer_literal(*value, expression.ty, self.types)?)
+            }
+            HirExprKind::FloatLiteral { text, value } => {
+                Ok(c_float_literal(*value, text, expression.ty, self.types)?)
+            }
+            HirExprKind::BooleanLiteral { value } => Ok(if *value {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }),
+            HirExprKind::CharacterLiteral { value } => Ok(format!("((uint32_t){})", *value as u32)),
+            HirExprKind::StringLiteral { value } => Ok(c_string_literal(value)),
+            HirExprKind::Identifier { symbol, .. } => symbol
+                .map(|symbol| self.variable(symbol))
+                .ok_or_else(|| BackendError::new("E-C0006", "unresolved identifier")),
+            HirExprKind::Parenthesized { inner } => self.lower_expr(inner),
+            HirExprKind::Unary { op, operand } => {
+                let value = self.lower_expr(operand)?;
+                let value = self.spill(value, operand.ty)?;
+                match op {
+                    HirUnaryOp::Plus => Ok(value),
+                    HirUnaryOp::Negate => {
+                        if self.types.is_float(expression.ty) {
+                            Ok(format!("(-{value})"))
+                        } else if let Some(suffix) = integer_suffix(self.types, expression.ty) {
+                            Ok(format!(
+                                "ec_neg_{suffix}({value}, {}, {})",
+                                c_source_literal(self.source.name()),
+                                self.source.line_col(expression.span.start).0
+                            ))
+                        } else {
+                            Err(BackendError::new("E-C0005", "invalid unary negation type"))
+                        }
+                    }
+                }
+            }
+            HirExprKind::Binary { op, left, right } => {
+                let left_value = self.lower_expr(left)?;
+                let left_value = self.spill(left_value, left.ty)?;
+                let right_value = self.lower_expr(right)?;
+                let right_value = self.spill(right_value, right.ty)?;
+                self.lower_binary(
+                    *op,
+                    expression.ty,
+                    &left_value,
+                    &right_value,
+                    expression.span,
+                )
+            }
+            HirExprKind::Call { symbol, args } => {
+                let mut values = Vec::with_capacity(args.len());
+                for argument in args {
+                    let value = self.lower_expr(argument)?;
+                    values.push(self.spill(value, argument.ty)?);
+                }
+                let symbol = symbol.ok_or_else(|| {
+                    BackendError::new("E-C0006", "call has no resolved canonical symbol")
+                })?;
+                let name = self.resolve_call(symbol)?;
+                Ok(format!("{name}({})", values.join(", ")))
+            }
+            HirExprKind::Convert {
+                value,
+                explicit,
+                from,
+            } => self.lower_conversion(value, *from, expression.ty, *explicit, expression.span),
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier { symbol, .. } => {
+                    let name = symbol
+                        .map(|symbol| self.variable(symbol))
+                        .ok_or_else(|| BackendError::new("E-C0006", "unresolved address target"))?;
+                    Ok(format!("(&{name})"))
+                }
+                _ => Err(BackendError::new(
+                    "E-C0005",
+                    "address-of lowering requires a resolved variable",
+                )),
+            },
+            HirExprKind::PointerValue { operand } => {
+                let pointer = self.lower_expr(operand)?;
+                let pointer = self.spill(pointer, operand.ty)?;
+                Ok(format!("(*{pointer})"))
+            }
+        }
+    }
+
+    fn lower_binary(
+        &self,
+        op: HirBinaryOp,
+        ty: TypeId,
+        left: &str,
+        right: &str,
+        span: ec_diagnostics::Span,
+    ) -> Result<String, BackendError> {
+        let suffix = if let Some(suffix) = integer_suffix(self.types, ty) {
+            Some(suffix)
+        } else if self.types.is_float(ty) {
+            Some(float_suffix(self.types, ty)?)
+        } else {
+            None
+        };
+        let Some(suffix) = suffix else {
+            return Err(BackendError::new(
+                "E-C0005",
+                "invalid arithmetic result type",
+            ));
+        };
+        let operation = match op {
+            HirBinaryOp::Add => "add",
+            HirBinaryOp::Subtract => "sub",
+            HirBinaryOp::Multiply => "mul",
+            HirBinaryOp::Divide => "div",
+            HirBinaryOp::Remainder => "rem",
+        };
+        if self.types.is_float(ty) {
+            Ok(format!("ec_{operation}_{suffix}({left}, {right})"))
+        } else {
+            Ok(format!(
+                "ec_{operation}_{suffix}({left}, {right}, {}, {})",
+                c_source_literal(self.source.name()),
+                self.source.line_col(span.start).0
+            ))
+        }
+    }
+
+    fn lower_conversion(
+        &mut self,
+        value: &HirExpr,
+        from: TypeId,
+        target: TypeId,
+        explicit: bool,
+        span: ec_diagnostics::Span,
+    ) -> Result<String, BackendError> {
+        let value = self.lower_expr(value)?;
+        if from == target {
+            return Ok(value);
+        }
+        let value = self.spill(value, from)?;
+        let target_kind = self.types.kind(target);
+        let from_kind = self.types.kind(from);
+        let location = format!(
+            "{}, {}",
+            c_source_literal(self.source.name()),
+            self.source.line_col(span.start).0
+        );
+
+        if self.types.is_float(target) {
+            return Ok(format!(
+                "(({}){})",
+                self.generator.c_type(self.types, target)?,
+                value
+            ));
+        }
+        if target_kind == Some(TypeKind::Character) {
+            let widened = format!("((int64_t){value})");
+            return Ok(format!("ec_convert_i64_to_char({widened}, {location})"));
+        }
+        if self.types.is_integer(target) {
+            if let Some(from_kind) = from_kind {
+                if matches!(from_kind, TypeKind::Decimal | TypeKind::Double) {
+                    let helper = match target_kind {
+                        Some(TypeKind::Byte) => "ec_convert_f64_to_u8",
+                        Some(TypeKind::Short) => "ec_convert_f64_to_i16",
+                        Some(TypeKind::Integer) => "ec_convert_f64_to_i32",
+                        Some(TypeKind::Long) => "ec_convert_f64_to_i64",
+                        _ => {
+                            return Err(BackendError::new(
+                                "E-C0005",
+                                "invalid floating conversion target",
+                            ))
+                        }
+                    };
+                    return Ok(format!("{helper}((double){value}, {location})"));
+                }
+                if matches!(
+                    from_kind,
+                    TypeKind::Byte | TypeKind::Short | TypeKind::Integer | TypeKind::Long
+                ) {
+                    let widening = integer_rank(target_kind) >= integer_rank(Some(from_kind));
+                    if !explicit || widening {
+                        return Ok(format!(
+                            "(({}){value})",
+                            self.generator.c_type(self.types, target)?
+                        ));
+                    }
+                    let helper = match target_kind {
+                        Some(TypeKind::Byte) => "ec_convert_i64_to_u8",
+                        Some(TypeKind::Short) => "ec_convert_i64_to_i16",
+                        Some(TypeKind::Integer) => "ec_convert_i64_to_i32",
+                        Some(TypeKind::Long) => "ec_convert_i64_to_i64",
+                        _ => {
+                            return Err(BackendError::new(
+                                "E-C0005",
+                                "invalid integer conversion target",
+                            ))
+                        }
+                    };
+                    return Ok(format!("{helper}((int64_t){value}, {location})"));
+                }
+                if from_kind == TypeKind::Character {
+                    if matches!(target_kind, Some(TypeKind::Byte | TypeKind::Short)) {
+                        let helper = if target_kind == Some(TypeKind::Byte) {
+                            "ec_convert_i64_to_u8"
+                        } else {
+                            "ec_convert_i64_to_i16"
+                        };
+                        return Ok(format!("{helper}((int64_t){value}, {location})"));
+                    }
+                    return Ok(format!(
+                        "(({}){value})",
+                        self.generator.c_type(self.types, target)?
+                    ));
+                }
+            }
+        }
+        Err(BackendError::new(
+            "E-C0005",
+            "unsupported conversion reached code generation",
+        ))
+    }
+
+    fn resolve_call(&self, symbol: SymbolId) -> Result<String, BackendError> {
+        let canonical = self.symbols.canonical_symbol(symbol);
+        if let Some(name) = self
+            .symbols
+            .symbol(canonical)
+            .map(|symbol| symbol.name.as_str())
+        {
+            if name.starts_with("elib.prelude.") {
+                return self
+                    .generator
+                    .prelude_exports
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| {
+                        BackendError::new(
+                            "E-C0007",
+                            format!("Prelude implementation `{name}` was not emitted"),
+                        )
+                    });
+            }
+        }
+        let map = if self.prelude {
+            &self.generator.prelude_functions
+        } else {
+            &self.generator.user_functions
+        };
+        map.get(&canonical)
+            .cloned()
+            .or_else(|| map.get(&symbol).cloned())
+            .ok_or_else(|| BackendError::new("E-C0006", "callee symbol was not emitted"))
+    }
+
+    fn spill(&mut self, value: String, ty: TypeId) -> Result<String, BackendError> {
+        if self.types.is_void(ty) {
+            return Err(BackendError::new(
+                "E-C0005",
+                "void expression cannot be materialized in a temporary",
+            ));
+        }
+        let name = format!("ec_t_{}", self.temp);
+        self.temp += 1;
+        self.push_line(format!(
+            "{} {} = {};",
+            self.generator.c_type(self.types, ty)?,
+            name,
+            value
+        ));
+        Ok(name)
+    }
+}
+
+fn sanitize_identifier(name: &str) -> String {
+    let mut out = String::new();
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() || character == '_' {
+            out.push(character);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        out.push('_');
+    }
+    if out.as_bytes()[0].is_ascii_digit() {
+        out.insert(0, '_');
+    }
+    out
+}
+
+fn canonical_suffix(canonical: &str) -> String {
+    canonical
+        .rsplit('.')
+        .next()
+        .unwrap_or(canonical)
+        .to_string()
+}
+
+fn comment_text(text: &str) -> String {
+    text.chars()
+        .map(|character| match character {
+            '\n' | '\r' | '\t' => ' ',
+            other => other,
+        })
+        .collect()
+}
+
+fn c_source_literal(name: &str) -> String {
+    format!("\"{}\"", c_string_contents(name))
+}
+
+fn c_string_contents(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.as_bytes() {
+        match byte {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7E => out.push(*byte as char),
+            _ => out.push_str(&format!("\\{byte:03o}")),
+        }
+    }
+    out
+}
+
+fn c_string_literal(value: &str) -> String {
+    format!(
+        "ec_make_string(\"{}\", {})",
+        c_string_contents(value),
+        value.len()
+    )
+}
+
+fn c_integer_literal(value: i128, ty: TypeId, types: &TypeTable) -> Result<String, BackendError> {
+    let text = match types.kind(ty) {
+        Some(TypeKind::Byte) => format!("((uint8_t){value})"),
+        Some(TypeKind::Short) => format!("((int16_t){value})"),
+        Some(TypeKind::Integer) => format!("((int32_t){value})"),
+        Some(TypeKind::Long) => {
+            if value == i64::MIN as i128 {
+                "INT64_MIN".to_string()
+            } else {
+                format!("((int64_t){value}LL)")
+            }
+        }
+        _ => {
+            return Err(BackendError::new(
+                "E-C0005",
+                "integer literal has a non-integer type",
+            ))
+        }
+    };
+    Ok(text)
+}
+
+fn c_float_literal(
+    value: f64,
+    text: &str,
+    ty: TypeId,
+    types: &TypeTable,
+) -> Result<String, BackendError> {
+    let literal = if value.is_nan() {
+        "(0.0/0.0)".to_string()
+    } else if value.is_infinite() {
+        if value.is_sign_negative() {
+            "(-1.0/0.0)".to_string()
+        } else {
+            "(1.0/0.0)".to_string()
+        }
+    } else {
+        // `text` is the source spelling and is the most faithful C17 spelling
+        // for ordinary finite literals. Normalize a trailing decimal point
+        // such as `19.` to `19.0`.
+        if text.ends_with('.') {
+            format!("{text}0")
+        } else {
+            text.to_string()
+        }
+    };
+    match types.kind(ty) {
+        Some(TypeKind::Decimal) => Ok(format!("((float){literal})")),
+        Some(TypeKind::Double) => Ok(format!("((double){literal})")),
+        _ => Err(BackendError::new(
+            "E-C0005",
+            "floating literal has a non-floating type",
+        )),
+    }
+}
+
+fn integer_suffix(types: &TypeTable, ty: TypeId) -> Option<&'static str> {
+    match types.kind(ty) {
+        Some(TypeKind::Byte) => Some("u8"),
+        Some(TypeKind::Short) => Some("i16"),
+        Some(TypeKind::Integer) => Some("i32"),
+        Some(TypeKind::Long) => Some("i64"),
+        _ => None,
+    }
+}
+
+fn float_suffix(types: &TypeTable, ty: TypeId) -> Result<&'static str, BackendError> {
+    match types.kind(ty) {
+        Some(TypeKind::Decimal) => Ok("f32"),
+        Some(TypeKind::Double) => Ok("f64"),
+        _ => Err(BackendError::new(
+            "E-C0005",
+            "floating expression has a non-floating type",
+        )),
+    }
+}
+
+fn integer_rank(kind: Option<TypeKind>) -> u8 {
+    match kind {
+        Some(TypeKind::Byte) => 0,
+        Some(TypeKind::Short) => 1,
+        Some(TypeKind::Integer) => 2,
+        Some(TypeKind::Long) => 3,
+        _ => 0,
+    }
+}
+
+// Re-exported HIR operator aliases keep this crate decoupled from the AST
+// crate while still matching the semantic HIR.
+pub use ec_ast::BinaryOp as HirBinaryOp;
+pub use ec_ast::UnaryOp as HirUnaryOp;
+
+/// Primitive helper used by documentation/tests.
+pub fn primitive_c_type(primitive: Primitive) -> &'static str {
+    match primitive {
+        Primitive::Byte => "uint8_t",
+        Primitive::Short => "int16_t",
+        Primitive::Integer => "int32_t",
+        Primitive::Long => "int64_t",
+        Primitive::Decimal => "float",
+        Primitive::Double => "double",
+        Primitive::Boolean => "bool",
+        Primitive::Character => "uint32_t",
+        Primitive::String => "ec_string",
+        Primitive::Void => "void",
+    }
+}
+
+/// Language used for generated runtime diagnostics and display words.
+pub fn runtime_language(program: &HirProgram) -> LanguageMode {
+    program.language
+}
+
+/// Locale tag used by the CLI when reporting backend errors.
+pub fn backend_locale(program: &HirProgram) -> Locale {
+    program.language.into()
+}
+
+#[cfg(test)]
+mod tests;
