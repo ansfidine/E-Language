@@ -83,6 +83,32 @@ typedef struct {
     size_t length;
 } ec_string;
 
+/* Supported native ABI: 64-bit Linux, macOS and Windows targets. */
+struct ec_abi_pointer_probe { char byte; void *pointer; };
+struct ec_abi_u16_probe { char byte; uint16_t value; };
+struct ec_abi_u32_probe { char byte; uint32_t value; };
+struct ec_abi_u64_probe { char byte; uint64_t value; };
+struct ec_abi_float_probe { char byte; float value; };
+struct ec_abi_double_probe { char byte; double value; };
+
+_Static_assert(sizeof(void *) == 8, "EC native ABI requires 64-bit pointers");
+_Static_assert(sizeof(size_t) == 8, "EC native ABI requires 64-bit size_t");
+_Static_assert(offsetof(struct ec_abi_pointer_probe, pointer) == 8,
+               "EC native ABI requires 8-byte pointer alignment");
+_Static_assert(offsetof(struct ec_abi_u16_probe, value) == 2,
+               "EC native ABI requires 2-byte uint16_t alignment");
+_Static_assert(offsetof(struct ec_abi_u32_probe, value) == 4,
+               "EC native ABI requires 4-byte uint32_t alignment");
+_Static_assert(offsetof(struct ec_abi_u64_probe, value) == 8,
+               "EC native ABI requires 8-byte uint64_t alignment");
+_Static_assert(offsetof(struct ec_abi_float_probe, value) == 4,
+               "EC native ABI requires 4-byte float alignment");
+_Static_assert(offsetof(struct ec_abi_double_probe, value) == 8,
+               "EC native ABI requires 8-byte double alignment");
+_Static_assert(sizeof(ec_string) == 16, "EC string ABI requires 16 bytes");
+_Static_assert(offsetof(ec_string, length) == 8,
+               "EC string ABI requires an 8-byte length offset");
+
 EC_RUNTIME_FN void ec_init_runtime(void) {
 #if defined(_WIN32)
     /* Exact byte output: prevent CRLF translation for strings and embedded NUL. */

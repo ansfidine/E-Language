@@ -40,6 +40,7 @@ pub(crate) enum LexMessage {
         expected: &'static str,
     },
     EmptyIncludePath,
+    TooManyTokens,
     UnterminatedStringEof,
     UnterminatedStringEol,
     UnknownEscape {
@@ -76,6 +77,7 @@ impl LexMessage {
             Self::MissingIncludeOpenAngle { .. } => "E-L0111",
             Self::UnterminatedIncludePath { .. } => "E-L0112",
             Self::EmptyIncludePath => "E-L0113",
+            Self::TooManyTokens => "E-L0114",
             Self::UnterminatedStringEof => "E-L0201",
             Self::UnterminatedStringEol => "E-L0202",
             Self::UnknownEscape { .. } => "E-L0203",
@@ -175,6 +177,11 @@ impl LexMessage {
             ),
             Self::EmptyIncludePath => (
                 "include path must not be empty".to_string(),
+                Vec::new(),
+            ),
+            Self::TooManyTokens => (
+                "token count exceeds the compiler limit; further tokens were discarded"
+                    .to_string(),
                 Vec::new(),
             ),
             Self::UnterminatedStringEof => (
@@ -278,6 +285,11 @@ impl LexMessage {
             ),
             Self::EmptyIncludePath => (
                 "le chemin d'inclusion ne doit pas être vide".to_string(),
+                Vec::new(),
+            ),
+            Self::TooManyTokens => (
+                "le nombre de jetons dépasse la limite du compilateur ; les jetons suivants ont été ignorés"
+                    .to_string(),
                 Vec::new(),
             ),
             Self::UnterminatedStringEof => (

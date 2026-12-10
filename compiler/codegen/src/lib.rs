@@ -276,9 +276,15 @@ impl<'a> Generator<'a> {
             out.push_str(&format!("#include <{dependency}>\n"));
         }
         out.push('\n');
-        out.push_str(&runtime_preamble(self.input.program.language));
+        Self::append_generated(&mut out, &runtime_preamble(self.input.program.language))?;
         out.push('\n');
         self.render_structures(&mut out)?;
+        if out.len() > MAX_GENERATED_C_BYTES {
+            return Err(BackendError::new(
+                "E-C0010",
+                format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
+            ));
+        }
 
         // Prototypes: prelude first, then user functions (including main).
         for function in &self.input.prelude.output.program.functions {
@@ -286,12 +292,13 @@ impl<'a> Generator<'a> {
                 .prelude_functions
                 .get(&function.symbol)
                 .ok_or_else(|| BackendError::new("E-C0006", "missing Prelude symbol"))?;
-            out.push_str(&self.prototype(
+            let prototype = self.prototype(
                 function,
                 name,
                 &self.input.prelude.output.symbols,
                 &self.input.prelude.output.types,
-            )?);
+            )?;
+            Self::append_generated(&mut out, &prototype)?;
         }
         for function in &self.input.program.functions {
             let name = self
@@ -301,38 +308,37 @@ impl<'a> Generator<'a> {
             if function.is_entry_point {
                 out.push_str("int main(void);\n");
             } else {
-                out.push_str(&self.prototype(
-                    function,
-                    name,
-                    self.input.symbols,
-                    self.input.types,
-                )?);
+                let prototype =
+                    self.prototype(function, name, self.input.symbols, self.input.types)?;
+                Self::append_generated(&mut out, &prototype)?;
             }
         }
         out.push('\n');
 
         for function in &self.input.prelude.output.program.functions {
             let name = self.prelude_functions[&function.symbol].clone();
-            out.push_str(&self.definition(
+            let definition = self.definition(
                 function,
                 &name,
                 &self.input.prelude.output.symbols,
                 &self.input.prelude.output.types,
                 &self.input.prelude.source,
                 true,
-            )?);
+            )?;
+            Self::append_generated(&mut out, &definition)?;
             out.push('\n');
         }
         for function in &self.input.program.functions {
             let name = self.user_functions[&function.symbol].clone();
-            out.push_str(&self.definition(
+            let definition = self.definition(
                 function,
                 &name,
                 self.input.symbols,
                 self.input.types,
                 self.input.source,
                 false,
-            )?);
+            )?;
+            Self::append_generated(&mut out, &definition)?;
             out.push('\n');
         }
 
@@ -345,6 +351,18 @@ impl<'a> Generator<'a> {
                 .map(|function| !function.params.is_empty())
                 .unwrap_or(false),
         })
+    }
+
+    fn append_generated(out: &mut String, text: &str) -> Result<(), BackendError> {
+        let next = out.len().checked_add(text.len());
+        if next.map_or(true, |bytes| bytes > MAX_GENERATED_C_BYTES) {
+            return Err(BackendError::new(
+                "E-C0010",
+                format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
+            ));
+        }
+        out.push_str(text);
+        Ok(())
     }
 
     fn prototype(
@@ -418,6 +436,15 @@ impl<'a> Generator<'a> {
         }
         writer.lower_function_body(&function.body)?;
         writer.push_line("}");
+        if writer.overflow {
+            return Err(BackendError::new(
+                "E-C0010",
+                format!(
+                    "generated C for function `{}` exceeds the compiler limit",
+                    function.name
+                ),
+            ));
+        }
         Ok(format!("{}\n", writer.finish()))
     }
 
@@ -501,6 +528,12 @@ impl<'a> Generator<'a> {
                     length,
                     ty.index()
                 ));
+                if out.len() > MAX_GENERATED_C_BYTES {
+                    return Err(BackendError::new(
+                        "E-C0010",
+                        format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
+                    ));
+                }
             }
             TypeKind::Struct(struct_id) => {
                 let structure = self.input.types.structure_info(struct_id).ok_or_else(|| {
@@ -563,6 +596,12 @@ impl<'a> Generator<'a> {
                     ));
                 }
                 out.push('\n');
+                if out.len() > MAX_GENERATED_C_BYTES {
+                    return Err(BackendError::new(
+                        "E-C0010",
+                        format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
+                    ));
+                }
             }
             _ => {}
         }
@@ -627,6 +666,8 @@ struct FunctionWriter<'g, 'a> {
     index_temp: usize,
     loop_label: usize,
     local_bytes: usize,
+    generated_bytes: usize,
+    overflow: bool,
     loops: Vec<ContinueTarget>,
 }
 
@@ -656,12 +697,26 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             index_temp: 0,
             loop_label: 0,
             local_bytes: 0,
+            generated_bytes: 0,
+            overflow: false,
             loops: Vec::new(),
         }
     }
 
     fn push_line(&mut self, line: impl Into<String>) {
-        self.lines.push(line.into());
+        if self.overflow {
+            return;
+        }
+        let line = line.into();
+        let next = self
+            .generated_bytes
+            .checked_add(line.len().saturating_add(1));
+        if next.map_or(true, |bytes| bytes > MAX_GENERATED_C_BYTES) {
+            self.overflow = true;
+            return;
+        }
+        self.generated_bytes = next.unwrap_or(MAX_GENERATED_C_BYTES);
+        self.lines.push(line);
     }
 
     fn finish(self) -> String {

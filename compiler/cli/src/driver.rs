@@ -5,6 +5,8 @@
 //! verified. Existing destinations are kept if compilation fails.
 
 use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -60,6 +62,24 @@ pub struct Checked {
 /// decoding/lexing so malformed input cannot force unbounded work.
 const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 
+/// Read at most `MAX_SOURCE_BYTES + 1` bytes. No metadata is trusted and the
+/// bound applies while reading, so an oversized/growing file cannot force an
+/// unrestricted allocation before rejection.
+fn read_source_bounded(path: &str) -> Result<Vec<u8>, Failure> {
+    let file = File::open(path)
+        .map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(Failure::usage(format!(
+            "source file `{path}` exceeds the compiler limit of {MAX_SOURCE_BYTES} bytes"
+        )));
+    }
+    Ok(bytes)
+}
+
 /// Validate the bundled Prelude metadata once per compiler invocation.
 pub fn initialize() -> Result<(), Failure> {
     ec_semantic::validate_prelude().map_err(|message| Failure {
@@ -70,14 +90,7 @@ pub fn initialize() -> Result<(), Failure> {
 
 /// Lex, parse and semantically check one source file, printing diagnostics.
 pub fn analyze_path(path: &str, diagnostic_locale: Locale) -> Result<Checked, Failure> {
-    let bytes =
-        fs::read(path).map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
-    if bytes.len() > MAX_SOURCE_BYTES {
-        return Err(Failure::usage(format!(
-            "source file `{path}` is {} bytes; the compiler limit is {MAX_SOURCE_BYTES} bytes",
-            bytes.len()
-        )));
-    }
+    let bytes = read_source_bounded(path)?;
     let text = match decode_source(bytes, diagnostic_locale) {
         Ok(text) => text,
         Err(diagnostic) => {
@@ -874,7 +887,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{publish_file, BuildLayout, PublishedFile};
+    use super::{publish_file, read_source_bounded, BuildLayout, PublishedFile, MAX_SOURCE_BYTES};
 
     struct EnvGuard {
         key: &'static str,
@@ -918,6 +931,17 @@ mod tests {
         fs::write(&layout.executable_path, b"NEW-EXE").expect("stage exe");
         layout.write_c("NEW-C").expect("stage c");
         layout
+    }
+
+    #[test]
+    fn bounded_source_read_rejects_oversized_input_without_reading_it_all() {
+        let root = workspace("source-limit");
+        let path = root.join("oversized.e");
+        fs::write(&path, vec![b'a'; MAX_SOURCE_BYTES + 1]).expect("oversized source");
+        let error =
+            read_source_bounded(path.to_str().expect("utf8 path")).expect_err("source limit");
+        assert!(error.message.contains("exceeds the compiler limit"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1502,6 +1502,15 @@ impl Analyzer {
         expected: Option<TypeId>,
         scope: ScopeId,
     ) -> HirExpr {
+        if fields.len() > MAX_INITIALIZER_ELEMENTS {
+            self.report(
+                SemanticMessage::InitializerTooLarge {
+                    found: fields.len(),
+                },
+                span,
+            );
+            return self.error_expr(span);
+        }
         let Some(struct_ty) = self.structures.get(type_name).copied() else {
             let suggestion =
                 keywords::type_case_variant(self.language(), type_name).map(str::to_string);
@@ -2392,7 +2401,7 @@ impl Analyzer {
     ) -> PointerOrigin {
         match &expression.kind {
             HirExprKind::PointerAddress { operand } => self
-                .lvalue_root_symbol(operand)
+                .lvalue_root_symbol_in(operand, state)
                 .map(PointerOrigin::Local)
                 .unwrap_or(PointerOrigin::Unknown),
             HirExprKind::Identifier {
@@ -2861,9 +2870,17 @@ impl Analyzer {
     /// catches local addresses passed through intermediate pointer-returning
     /// calls. Indirect escapes through assignments are handled by provenance.
     fn escapes_local_address(&self, expression: &HirExpr) -> bool {
+        self.escapes_local_address_in(expression, &self.pointer_origins)
+    }
+
+    fn escapes_local_address_in(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> bool {
         match &expression.kind {
             HirExprKind::PointerAddress { operand } => {
-                if let Some(symbol) = self.lvalue_root_symbol(operand) {
+                if let Some(symbol) = self.lvalue_root_symbol_in(operand, state) {
                     self.symbols
                         .symbol(symbol)
                         .map(|symbol| {
@@ -2871,22 +2888,23 @@ impl Analyzer {
                         })
                         .unwrap_or(false)
                 } else {
-                    self.escapes_local_address(operand)
+                    self.escapes_local_address_in(operand, state)
                 }
             }
             HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
-                self.escapes_local_address(base)
+                self.escapes_local_address_in(base, state)
             }
-            HirExprKind::Unary { operand, .. } => self.escapes_local_address(operand),
+            HirExprKind::Unary { operand, .. } => self.escapes_local_address_in(operand, state),
             HirExprKind::Binary { left, right, .. } => {
-                self.escapes_local_address(left) || self.escapes_local_address(right)
+                self.escapes_local_address_in(left, state)
+                    || self.escapes_local_address_in(right, state)
             }
-            HirExprKind::Convert { value, .. } => self.escapes_local_address(value),
-            HirExprKind::Parenthesized { inner } => self.escapes_local_address(inner),
-            HirExprKind::PointerValue { operand } => self.escapes_local_address(operand),
+            HirExprKind::Convert { value, .. } => self.escapes_local_address_in(value, state),
+            HirExprKind::Parenthesized { inner } => self.escapes_local_address_in(inner, state),
+            HirExprKind::PointerValue { operand } => self.escapes_local_address_in(operand, state),
             HirExprKind::Call { args, .. } => args
                 .iter()
-                .any(|argument| self.escapes_local_address(argument)),
+                .any(|argument| self.escapes_local_address_in(argument, state)),
             _ => false,
         }
     }

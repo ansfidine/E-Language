@@ -1159,18 +1159,24 @@ impl<'s> Parser<'s> {
     fn parse_named_initializer(&mut self, type_name: String, type_span: Span) -> Option<Expr> {
         self.bump();
         let mut fields = Vec::new();
+        let mut overflow_reported = false;
         if !self.check(&TokenKind::CloseBrace) {
             loop {
                 let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
                 self.expect(TokenKind::Colon, ExpectedWhat::Colon)?;
                 let value = self.parse_expr()?;
                 let span = Span::new(name_span.start, value.span().end);
-                fields.push(NamedField {
-                    name,
-                    name_span,
-                    value,
-                    span,
-                });
+                if fields.len() < MAX_INITIALIZER_ELEMENTS {
+                    fields.push(NamedField {
+                        name,
+                        name_span,
+                        value,
+                        span,
+                    });
+                } else if !overflow_reported {
+                    self.report(ParserMessage::ExpressionTooComplex, span);
+                    overflow_reported = true;
+                }
                 if self.check(&TokenKind::Comma) {
                     self.bump();
                     continue;

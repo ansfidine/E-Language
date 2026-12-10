@@ -2054,3 +2054,114 @@ function main() {
     );
     assert_clean(&caller_owned);
 }
+
+#[test]
+fn addressability_validation_rejects_non_storage_targets() {
+    let cases = [
+        (
+            "@lang en;\nfunction integer helper() { return 1; }\nfunction main() { define Pointer<integer> p = PointerAddress(helper); return 0; }\n",
+            "E-T0017",
+        ),
+        (
+            "@lang en;\nfunction main() { define Pointer<integer> p = PointerAddress(1); return 0; }\n",
+            "E-T0010",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer x = 1; define Pointer<integer> p = PointerAddress(x + 1); return 0; }\n",
+            "E-T0010",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define Pointer<integer> p = PointerAddress(Point { x: 1 }); return 0; }\n",
+            "E-T0010",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction Point make() { return Point { x: 1 }; }\nfunction main() { define Pointer<integer> p = PointerAddress(make().x); return 0; }\n",
+            "E-T0010",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2) { define Pointer<integer> p = PointerAddress(counter); } return 0; }\n",
+            "E-T0042",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn pointer_provenance_uses_simulated_branch_and_loop_states() {
+    let local_field = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function Pointer<integer> pick(boolean condition) {
+    define Point local = {1, 2};
+    define Pointer<integer> result = PointerAddress(local.x);
+    if (condition) { result = PointerAddress(local.y); }
+    return result;
+}
+"#,
+    );
+    assert_has_code(&local_field, "E-T0010");
+
+    let caller_field = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function Pointer<integer> pick(Pointer<Point> point, boolean condition) {
+    if (condition) { return PointerAddress(PointerValue(point).x); }
+    return PointerAddress(PointerValue(point).y);
+}
+"#,
+    );
+    assert_clean(&caller_field);
+
+    let loop_carried = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function Pointer<integer> pick(integer count, Pointer<Point> external) {
+    define Point local = {1, 2};
+    define Pointer<integer> result = PointerAddress(PointerValue(external).x);
+    for (define integer i = 0; i < count; i = i + 1) {
+        result = PointerAddress(local.x);
+        if (i == 0) { continue; }
+        result = PointerAddress(PointerValue(external).y);
+    }
+    return result;
+}
+"#,
+    );
+    assert_has_code(&loop_carried, "E-T0010");
+
+    let nested = analyze_source(
+        r#"@lang en;
+struct Point { integer scores[2]; }
+function Pointer<integer> pick(integer outer, integer inner, Pointer<Point> external) {
+    define Point local = {{1, 2}};
+    define Pointer<integer> result = PointerAddress(PointerValue(external).scores[0]);
+    loop (from 0 to outer) {
+        loop (from 0 to inner) {
+            result = PointerAddress(local.scores[0]);
+            if (counter == 0) { continue; }
+            result = PointerAddress(PointerValue(external).scores[1]);
+        }
+        if (counter == 0) { break; }
+        result = PointerAddress(PointerValue(external).scores[0]);
+    }
+    return result;
+}
+"#,
+    );
+    assert_has_code(&nested, "E-T0010");
+
+    let local_pointer_chain = analyze_source(
+        r#"@lang en;
+struct Point { integer scores[2]; }
+function Pointer<integer> pick() {
+    define Point local = {{1, 2}};
+    define Pointer<Point> pointer = PointerAddress(local);
+    return PointerAddress(PointerValue(pointer).scores[1]);
+}
+"#,
+    );
+    assert_has_code(&local_pointer_chain, "E-T0010");
+}

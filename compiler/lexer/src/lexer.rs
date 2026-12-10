@@ -87,6 +87,10 @@ pub fn lex_str_with_options(text: &str, options: LexOptions) -> LexOutput {
     Lexer::new(text, options).run()
 }
 
+/// Maximum tokens retained by one lexer run. Source/token limits bound later
+/// parser, AST, HIR and diagnostic work.
+const MAX_TOKENS: usize = 1_000_000;
+
 struct Lexer<'a> {
     text: &'a str,
     pos: usize,
@@ -94,6 +98,7 @@ struct Lexer<'a> {
     diagnostic_locale: Locale,
     tokens: Vec<Token>,
     diagnostics: Diagnostics,
+    too_many_tokens: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -105,7 +110,19 @@ impl<'a> Lexer<'a> {
             diagnostic_locale: options.diagnostic_locale,
             tokens: Vec::new(),
             diagnostics: Diagnostics::new(),
+            too_many_tokens: false,
         }
+    }
+
+    fn push_token(&mut self, token: Token) {
+        if self.tokens.len() >= MAX_TOKENS {
+            if !self.too_many_tokens {
+                self.too_many_tokens = true;
+                self.report(LexMessage::TooManyTokens, token.span);
+            }
+            return;
+        }
+        self.tokens.push(token);
     }
 
     fn run(mut self) -> LexOutput {
@@ -275,7 +292,7 @@ impl<'a> Lexer<'a> {
                 self.mode = mode;
                 self.diagnostic_locale = mode.into();
                 if semicolon {
-                    self.tokens.push(Token {
+                    self.push_token(Token {
                         kind: TokenKind::LanguageDirective(mode),
                         span: directive_span,
                     });
@@ -364,7 +381,7 @@ impl<'a> Lexer<'a> {
         let word = self.take_word();
         let span = Span::new(start, self.pos);
         let kind = lookup(self.mode, word).unwrap_or(TokenKind::Identifier);
-        self.tokens.push(Token { kind, span });
+        self.push_token(Token { kind, span });
     }
 
     fn lex_number(&mut self) {
@@ -410,7 +427,7 @@ impl<'a> Lexer<'a> {
         } else {
             TokenKind::IntegerLiteral { text }
         };
-        self.tokens.push(Token {
+        self.push_token(Token {
             kind,
             span: Span::new(start, self.pos),
         });
@@ -480,7 +497,7 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        self.tokens.push(Token {
+        self.push_token(Token {
             kind: TokenKind::StringLiteral { value },
             span: Span::new(start, self.pos),
         });
@@ -587,7 +604,7 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        self.tokens.push(Token {
+        self.push_token(Token {
             kind: TokenKind::CharacterLiteral {
                 value: value.unwrap_or('\0'),
             },
@@ -661,7 +678,7 @@ impl<'a> Lexer<'a> {
             );
         }
 
-        self.tokens.push(Token {
+        self.push_token(Token {
             kind: TokenKind::IncludeDirective { path },
             span: Span::new(start, self.pos),
         });
@@ -759,7 +776,7 @@ impl<'a> Lexer<'a> {
                 return;
             }
         };
-        self.tokens.push(Token {
+        self.push_token(Token {
             kind,
             span: Span::new(start, self.pos),
         });
