@@ -27,33 +27,9 @@ English, and then move to C with almost no new concepts to learn.
 
 ## Bilingual by design
 
-Every French and English program is the same program. Only the vocabulary
-changes:
-
-```c
-@lang fr;
-#inclure<lib.eh>
-
-fonction principal() {
-    definir entier age = 19;
-    afficher age;
-    returner 0;
-}
-```
-
-```c
-@lang en;
-#include<lib.eh>
-
-function main() {
-    define integer age = 19;
-    display age;
-    return 0;
-}
-```
-
-Both compile to the same internal token stream, the same AST, and semantically
-equivalent C. A feature that exists in only one mode is not a finished feature.
+E Language has two equal language modes. Equivalent French and English programs
+are designed to share a canonical token representation, AST and C translation.
+A feature that exists in only one mode is not a finished feature.
 
 ### Hello World
 
@@ -61,7 +37,6 @@ French:
 
 ```c
 @lang fr;
-#inclure<lib.eh>
 
 fonction principal() {
     afficher "Bonjour le monde !";
@@ -73,7 +48,6 @@ English:
 
 ```c
 @lang en;
-#include<lib.eh>
 
 function main() {
     display "Hello, World!";
@@ -81,7 +55,48 @@ function main() {
 }
 ```
 
-The approved design reserves `afficher` / `display` for screen output and `ecrire` / `write` for file writing. File I/O syntax and implementation are pending.
+Screen output uses the native keywords `afficher` / `display`.
+The keywords `ecrire` / `write` are reserved for file writing; file I/O
+syntax and implementation are pending.
+
+## Native operations and standard libraries
+
+The language design distinguishes fundamental operations from optional library
+functions. Native arithmetic operators and screen output do not require a
+library import. For example, `afficher 10 / 2;` in French and
+`display 10 / 2;` in English both express the same operation.
+
+Libraries provide additional reusable functions through explicit imports.
+For example, the planned mathematics library:
+
+French:
+
+```c
+@lang fr;
+#inclure<math.eh>
+
+fonction principal() {
+    afficher division(10, 2);
+    returner 0;
+}
+```
+
+English:
+
+```c
+@lang en;
+#include<math.eh>
+
+function main() {
+    display division(10, 2);
+    return 0;
+}
+```
+
+Both examples are intended to display `5`. The library example describes
+the intended design, not a claim of current compiler support. The examples
+above illustrate language syntax; consult the project status for implemented
+capabilities.
 
 ## Documentation
 
