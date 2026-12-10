@@ -2,8 +2,8 @@
 
 - **Reviewed DO009 head:** `537296a`
 - **Branch:** `feature/do010-correctness`
-- **Status:** Mandatory corrections and approved aggregate work implemented
-  locally; CI/owner review pending
+- **Status:** Mandatory corrections and approved aggregate work implemented;
+  tri-platform CI green (`48640195529`); owner review pending
 - **Policy:** no merge, force-push, tag or publication without owner authorization
 
 ## 1. Scope reconciliation

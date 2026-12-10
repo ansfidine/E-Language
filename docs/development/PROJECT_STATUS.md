@@ -254,7 +254,7 @@ unit, 12 diagnostics unit, 77 lexer unit, 5 lexer parity, 46 parser unit,
   returns, named initialization and addressable fields/elements under explicit
   owner approval.
 - **Tests:** 401 total; all 372 DO009 baseline tests preserved.
-- **CI:** pending push of `feature/do010-correctness`.
+- **CI:** run `48640195529` is green on Ubuntu, macOS and Windows.
 
 ### DO009 — Case sensitivity, keyword registry and simplified iteration
 
