@@ -144,15 +144,84 @@ pub struct ReturnStmt {
     pub span: Span,
 }
 
+/// Arithmetic binary operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+}
+
+/// Arithmetic unary operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Plus,
+    Negate,
+}
+
 /// An expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
-    IntegerLiteral { text: String, span: Span },
-    StringLiteral { value: String, span: Span },
-    Identifier { name: String, span: Span },
-    PointerAddress { operand: Box<Expr>, span: Span },
-    PointerValue { operand: Box<Expr>, span: Span },
-    Parenthesized { inner: Box<Expr>, span: Span },
+    IntegerLiteral {
+        text: String,
+        span: Span,
+    },
+    FloatLiteral {
+        text: String,
+        span: Span,
+    },
+    BooleanLiteral {
+        value: bool,
+        span: Span,
+    },
+    CharacterLiteral {
+        value: char,
+        span: Span,
+    },
+    StringLiteral {
+        value: String,
+        span: Span,
+    },
+    Identifier {
+        name: String,
+        span: Span,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+        span: Span,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+        span: Span,
+    },
+    Call {
+        callee: String,
+        callee_span: Span,
+        args: Vec<Expr>,
+        span: Span,
+    },
+    Convert {
+        ty: TypeRef,
+        value: Box<Expr>,
+        span: Span,
+    },
+    PointerAddress {
+        operand: Box<Expr>,
+        span: Span,
+    },
+    PointerValue {
+        operand: Box<Expr>,
+        span: Span,
+    },
+    Parenthesized {
+        inner: Box<Expr>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -160,8 +229,15 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Self::IntegerLiteral { span, .. }
+            | Self::FloatLiteral { span, .. }
+            | Self::BooleanLiteral { span, .. }
+            | Self::CharacterLiteral { span, .. }
             | Self::StringLiteral { span, .. }
             | Self::Identifier { span, .. }
+            | Self::Binary { span, .. }
+            | Self::Unary { span, .. }
+            | Self::Call { span, .. }
+            | Self::Convert { span, .. }
             | Self::PointerAddress { span, .. }
             | Self::PointerValue { span, .. }
             | Self::Parenthesized { span, .. } => *span,

@@ -71,6 +71,8 @@ pub enum TokenKind {
     Read,
     /// `fixe` / `const`
     Const,
+    /// `convertir` / `convert` — explicit type conversion (ADR-014).
+    Convert,
 
     // --- Primitive type keywords (approved names) ---
     /// `entier` / `integer`

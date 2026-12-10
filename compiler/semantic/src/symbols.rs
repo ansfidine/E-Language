@@ -33,6 +33,8 @@ impl ScopeId {
 /// Kind of lexical scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScopeKind {
+    /// Automatically imported Prelude declarations (ADR-018/019/020).
+    Prelude,
     Program,
     Function,
     Block,
@@ -56,6 +58,8 @@ pub struct Symbol {
     pub declaration_span: Span,
     pub scope: ScopeId,
     pub type_id: Option<TypeId>,
+    /// Canonical implementation symbol for a bilingual export alias (ADR-019).
+    pub canonical: Option<SymbolId>,
 }
 
 /// A lexical scope.
@@ -116,6 +120,23 @@ impl SymbolTable {
         }
     }
 
+    /// Create a table with a Prelude scope as the root and a program scope as
+    /// its child. Returns `(table, prelude_scope, program_scope)`.
+    pub fn new_with_prelude() -> (Self, ScopeId, ScopeId) {
+        let mut table = Self {
+            symbols: Vec::new(),
+            scopes: vec![Scope {
+                id: ScopeId(0),
+                parent: None,
+                kind: ScopeKind::Prelude,
+                symbols: Vec::new(),
+            }],
+        };
+        let prelude = ScopeId(0);
+        let program = table.new_scope(prelude, ScopeKind::Program);
+        (table, prelude, program)
+    }
+
     /// The root program scope.
     pub fn program_scope(&self) -> ScopeId {
         ScopeId(0)
@@ -157,6 +178,7 @@ impl SymbolTable {
             declaration_span,
             scope,
             type_id,
+            canonical: None,
         });
         if let Some(scope_data) = self.scopes.get_mut(scope.index()) {
             scope_data.symbols.push(id);
@@ -184,6 +206,27 @@ impl SymbolTable {
     /// Access a scope by ID.
     pub fn scope(&self, id: ScopeId) -> Option<&Scope> {
         self.scopes.get(id.index())
+    }
+
+    /// Mark an alias symbol as resolving to a canonical implementation symbol.
+    pub fn set_canonical(&mut self, alias: SymbolId, canonical: SymbolId) {
+        if let Some(symbol) = self.symbols.get_mut(alias.index()) {
+            symbol.canonical = Some(canonical);
+        }
+    }
+
+    /// Canonical implementation symbol for an alias (or the symbol itself).
+    pub fn canonical_symbol(&self, id: SymbolId) -> SymbolId {
+        self.symbols
+            .get(id.index())
+            .and_then(|symbol| symbol.canonical)
+            .unwrap_or(id)
+    }
+
+    /// Resolve a name in enclosing scopes, excluding the current scope.
+    pub fn lookup_outer(&self, scope: ScopeId, name: &str) -> Option<SymbolId> {
+        let parent = self.scopes.get(scope.index())?.parent?;
+        self.lookup(parent, name)
     }
 
     /// Number of declared symbols.

@@ -36,7 +36,6 @@ pub(crate) enum ParserMessage {
     UnsupportedRead,
     UnsupportedFileWrite { keyword: String },
     UnsupportedLiteral { keyword: String },
-    UnsupportedFloatLiteral,
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
     NestingTooDeep,
@@ -54,7 +53,6 @@ impl ParserMessage {
             Self::UnsupportedFileWrite { .. } => "E-P0109",
             Self::UnsupportedLiteral { .. } => "E-P0105",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
-            Self::UnsupportedFloatLiteral => "E-P0107",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::NestingTooDeep => "E-P0110",
         }
@@ -99,13 +97,10 @@ impl ParserMessage {
                 "file writing with `{keyword}` is not supported yet (file I/O specification pending)"
             ),
             Self::UnsupportedLiteral { keyword } => format!(
-                "the literal `{keyword}` is not supported yet (literal typing is pending)"
+                "the literal `{keyword}` is not supported yet (null-pointer semantics are pending)"
             ),
-            Self::UnsupportedFloatLiteral => {
-                "floating-point literals are not supported yet (type decisions are pending)".to_string()
-            }
             Self::UnsupportedBinaryOperator { operator } => format!(
-                "operator `{operator}` is not supported yet (expression precedence is pending approval)"
+                "operator `{operator}` is not supported yet (only arithmetic operators `+ - * / %` are implemented)"
             ),
             Self::UnsupportedTopLevelDeclaration => {
                 "top-level declarations are not supported; declare variables inside a function (open question OQ-12)".to_string()
@@ -137,13 +132,10 @@ impl ParserMessage {
                 "l'écriture de fichiers avec `{keyword}` n'est pas encore prise en charge (spécification d'E/S de fichiers en attente)"
             ),
             Self::UnsupportedLiteral { keyword } => format!(
-                "le littéral `{keyword}` n'est pas encore pris en charge (typage des littéraux en attente)"
+                "le littéral `{keyword}` n'est pas encore pris en charge (sémantique des pointeurs nuls en attente)"
             ),
-            Self::UnsupportedFloatLiteral => {
-                "les littéraux flottants ne sont pas encore pris en charge (décisions de typage en attente)".to_string()
-            }
             Self::UnsupportedBinaryOperator { operator } => format!(
-                "l'opérateur `{operator}` n'est pas encore pris en charge (priorité des expressions en attente d'approbation)"
+                "l'opérateur `{operator}` n'est pas encore pris en charge (seuls les opérateurs arithmétiques `+ - * / %` sont implémentés)"
             ),
             Self::UnsupportedTopLevelDeclaration => {
                 "les déclarations au niveau racine ne sont pas prises en charge ; déclarez les variables dans une fonction (question ouverte OQ-12)".to_string()

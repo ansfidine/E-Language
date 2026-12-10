@@ -1,8 +1,9 @@
 //! `ec` — the E Language — EC (Easy C) compiler command-line interface.
 //!
-//! Current capability: `ec check <file>` performs lexical, syntax and
-//! symbol-resolution validation. Type checking (M04.2) and code generation
-//! (M05) are not implemented. The CLI contract is documented in
+//! Current capability: `ec check <file>` performs lexical, syntax and semantic
+//! validation for the supported subset (symbols, types, arithmetic, calls,
+//! conversions, pointers). Runtime overflow checks, include resolution and C
+//! generation are not implemented (M05). The CLI contract is documented in
 //! `docs/architecture/COMPILER_ARCHITECTURE.md`.
 //!
 //! Exit codes:
@@ -23,7 +24,7 @@ const USAGE: &str = "\
 E Language — EC (Easy C) compiler — pre-alpha
 
 Usage:
-  ec check <file> [--diag-lang fr|en]   Lexical, syntax and symbol-resolution check
+  ec check <file> [--diag-lang fr|en]   Lexical, syntax and semantic check
   ec --version                          Print the compiler version
   ec --help                             Show this help
 
@@ -33,8 +34,9 @@ Options:
                         always selects the source language for diagnostics.
 
 Notes:
-  Semantic analysis currently covers symbol resolution and signatures.
-  Type checking (M04.2) and code generation (M05) are not implemented.
+  Semantic checking covers the supported primitive/pointer types, arithmetic,
+  calls, conversions and the ELib Prelude. Runtime overflow checks and
+  include/module resolution are not implemented; code generation is M05.
 
 Exit codes:
   0  success
@@ -150,9 +152,17 @@ fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(1));
     }
 
-    println!(
-        "checked `{path}` [{}]: no lexical, syntax or symbol-resolution errors",
-        mode.tag()
-    );
+    let includes = semantic.program.includes.len();
+    if includes == 0 {
+        println!(
+            "checked `{path}` [{}]: no lexical, syntax or semantic errors",
+            mode.tag()
+        );
+    } else {
+        println!(
+            "checked `{path}` [{}]: no errors; {includes} include(s) unresolved (semantic check partial)",
+            mode.tag()
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }

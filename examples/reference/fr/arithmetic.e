@@ -1,6 +1,6 @@
-// FUTURE REFERENCE — not parser-supported.
-// Requires arithmetic operators (ADR-015), the ELib Prelude (ADR-017/018),
-// type checking (M04.2) and code generation (M05). No import is required.
+// FUTURE REFERENCE — front-end validated, not executable until M05.
+// Arithmetic, the ELib Prelude and type checking are implemented for this
+// program; execution requires the native backend (M05). No import is required.
 @lang fr;
 
 fonction principal() {

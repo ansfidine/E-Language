@@ -54,7 +54,3 @@ dependencies = [
 [[package]]
 name = "ec-types"
 version = "0.0.1"
-dependencies = [
- "ec-ast",
- "ec-diagnostics",
-]

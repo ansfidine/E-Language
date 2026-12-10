@@ -76,6 +76,11 @@ pub const KEYWORDS: &[Keyword] = &[
         english: "const",
         kind: TokenKind::Const,
     },
+    Keyword {
+        french: "convertir",
+        english: "convert",
+        kind: TokenKind::Convert,
+    },
     // Primitive types.
     Keyword {
         french: "entier",
@@ -345,12 +350,26 @@ mod tests {
     }
 
     #[test]
-    fn registry_contains_38_approved_keywords() {
-        // M03.1 (ADR-016): console display (`afficher`/`display`) was added
-        // alongside reserved file writing (`ecrire`/`write`).
-        // 8 core + 10 types + 3 literals + 5 conditionals + 5 loops
-        // + 4 structures + 3 pointer keywords.
-        assert_eq!(KEYWORDS.len(), 38);
+    fn registry_contains_39_approved_keywords() {
+        // M04.2 (ADR-014): explicit conversion syntax adds the bilingual
+        // `convertir`/`convert` entry. 8 core + 1 conversion + 10 types
+        // + 3 literals + 5 conditionals + 5 loops + 4 structures
+        // + 3 pointer keywords.
+        assert_eq!(KEYWORDS.len(), 39);
+    }
+
+    #[test]
+    fn conversion_keywords_are_bilingual() {
+        assert_eq!(
+            lookup(LanguageMode::French, "convertir"),
+            Some(TokenKind::Convert)
+        );
+        assert_eq!(
+            lookup(LanguageMode::English, "convert"),
+            Some(TokenKind::Convert)
+        );
+        assert_eq!(lookup(LanguageMode::French, "convert"), None);
+        assert_eq!(lookup(LanguageMode::English, "convertir"), None);
     }
 
     #[test]
@@ -376,7 +395,7 @@ mod tests {
 
     #[test]
     fn prelude_functions_are_not_keywords() {
-        // ADR-017/018: named arithmetic functions come from ELib Prelude and
+        // ADR-017/018/019: named arithmetic functions come from ELib Prelude and
         // must never be registered as reserved keywords.
         for word in [
             "addition",

@@ -270,6 +270,99 @@ fn semantic_duplicate_declaration_is_reported() {
 }
 
 #[test]
+fn semantic_type_errors_are_localized() {
+    let french = ec()
+        .arg("check")
+        .arg(fixture("tests/semantic/fixtures/invalid/type_error_fr.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(french.status.code(), Some(1));
+    let french_stderr = String::from_utf8_lossy(&french.stderr);
+    assert!(french_stderr.contains("E-T0002"));
+    assert!(french_stderr.contains("impossible d'utiliser"));
+
+    let english = ec()
+        .arg("check")
+        .arg(fixture("tests/semantic/fixtures/invalid/type_error_en.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(english.status.code(), Some(1));
+    let english_stderr = String::from_utf8_lossy(&english.stderr);
+    assert!(english_stderr.contains("E-T0002"));
+    assert!(english_stderr.contains("cannot use a value"));
+}
+
+#[test]
+fn check_accepts_primitive_type_examples() {
+    for relative in ["examples/fr/types.e", "examples/en/types.e"] {
+        let output = ec()
+            .arg("check")
+            .arg(fixture(relative))
+            .output()
+            .expect("run ec");
+        assert!(
+            output.status.success(),
+            "{} stderr: {}",
+            relative,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn check_accepts_function_call_examples() {
+    for relative in ["examples/fr/functions.e", "examples/en/functions.e"] {
+        let output = ec()
+            .arg("check")
+            .arg(fixture(relative))
+            .output()
+            .expect("run ec");
+        assert!(
+            output.status.success(),
+            "{} stderr: {}",
+            relative,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn check_accepts_arithmetic_reference_examples() {
+    for relative in [
+        "examples/reference/fr/arithmetic.e",
+        "examples/reference/en/arithmetic.e",
+    ] {
+        let output = ec()
+            .arg("check")
+            .arg(fixture(relative))
+            .output()
+            .expect("run ec");
+        assert!(
+            output.status.success(),
+            "{} stderr: {}",
+            relative,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn unresolved_includes_make_the_check_explicitly_partial() {
+    let output = ec()
+        .arg("check")
+        .arg(fixture("tests/parser/fixtures/fr/hello.e"))
+        .output()
+        .expect("run ec");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("include(s) unresolved"));
+}
+
+#[test]
 fn check_missing_file_exits_two() {
     let output = ec()
         .arg("check")

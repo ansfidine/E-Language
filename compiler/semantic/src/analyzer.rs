@@ -1,147 +1,1136 @@
-//! Semantic analysis (M04.1): symbol tables, scopes, resolution and
-//! entry-point/signature validation.
+//! Semantic analysis and type checking (M04.1/M04.2).
 //!
-//! Type checking, conversions, arithmetic and string semantics are
-//! deliberately **not** implemented here; they are gated by ADR-009…018.
+//! Supported: primitives, pointers, typed HIR, symbol resolution, entry-point
+//! and function signatures, arithmetic expressions with C17 precedence,
+//! context-sensitive literals, checked constant arithmetic, conversions,
+//! function calls and the integer ELib Prelude.
+//!
+//! Deferred: runtime overflow checks (M05), string ownership/allocation,
+//! include/module resolution, general arrays, control flow, structures,
+//! file I/O, code generation.
+
+use std::collections::HashMap;
 
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
-use ec_types::{TypeId, TypeTable};
+use ec_types::{FunctionSignature, Primitive, TypeId, TypeKind, TypeTable};
 
 use crate::hir::{
-    HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirFunction, HirInclude, HirParam,
-    HirProgram, HirReturn, HirStmt, HirType,
+    HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirExprKind, HirFunction, HirInclude,
+    HirParam, HirProgram, HirReturn, HirStmt,
 };
-use crate::messages::SemanticMessage;
+use crate::messages::{PointerProblem, SemanticMessage, TypeContext};
+use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
+
+/// Semantic-analysis options.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SemanticOptions {
+    /// Emit an optional warning when a declaration shadows an outer one (ADR-020).
+    pub shadowing_warning: bool,
+}
 
 /// Outcome of semantic analysis.
 #[derive(Debug)]
 pub struct SemanticOutput {
-    /// Resolved HIR prepared for M04.2 type checking.
+    /// Fully typed HIR for the supported subset.
     pub program: HirProgram,
-    /// Symbol table used by the HIR.
+    /// Symbol table (including the Prelude scope).
     pub symbols: SymbolTable,
-    /// Pending type-syntax table.
+    /// Semantic type table.
     pub types: TypeTable,
-    /// Localized semantic diagnostics.
+    /// Function signatures by canonical symbol.
+    pub signatures: HashMap<SymbolId, FunctionSignature>,
+    /// Localized semantic/type diagnostics.
     pub diagnostics: Diagnostics,
 }
 
-/// Analyze a parsed program.
+/// Analyze a parsed program with default options.
 pub fn analyze(program: &ast::Program, diagnostic_locale: Locale) -> SemanticOutput {
-    let mut analyzer = Analyzer::new(diagnostic_locale);
-    let program_scope = analyzer.symbols.program_scope();
-    for item in &program.items {
-        analyzer.analyze_item(item, program_scope);
-    }
-    SemanticOutput {
-        program: HirProgram {
-            language: program.language,
-            includes: analyzer.includes,
-            functions: analyzer.functions,
-        },
-        symbols: analyzer.symbols,
-        types: analyzer.types,
-        diagnostics: analyzer.diagnostics,
-    }
+    analyze_with_options(program, diagnostic_locale, SemanticOptions::default())
+}
+
+/// Analyze a parsed program with explicit options.
+pub fn analyze_with_options(
+    program: &ast::Program,
+    diagnostic_locale: Locale,
+    options: SemanticOptions,
+) -> SemanticOutput {
+    Analyzer::new(diagnostic_locale, options).run(program)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ConstValue {
+    Int(i128),
+    Float(f64),
+    Char(char),
+}
+
+struct FunctionHeader<'a> {
+    function: &'a ast::FunctionDecl,
+    symbol: SymbolId,
+    param_types: Vec<TypeId>,
+    return_type: TypeId,
 }
 
 struct Analyzer {
     locale: Locale,
+    options: SemanticOptions,
     symbols: SymbolTable,
     types: TypeTable,
+    signatures: HashMap<SymbolId, FunctionSignature>,
     diagnostics: Diagnostics,
     includes: Vec<HirInclude>,
     functions: Vec<HirFunction>,
+    prelude_scope: ScopeId,
+    program_scope: ScopeId,
 }
 
 impl Analyzer {
-    fn new(locale: Locale) -> Self {
-        Self {
+    fn new(locale: Locale, options: SemanticOptions) -> Self {
+        let (symbols, prelude_scope, program_scope) = SymbolTable::new_with_prelude();
+        let mut analyzer = Self {
             locale,
-            symbols: SymbolTable::new(),
+            options,
+            symbols,
             types: TypeTable::new(),
+            signatures: HashMap::new(),
             diagnostics: Diagnostics::new(),
             includes: Vec::new(),
             functions: Vec::new(),
-        }
+            prelude_scope,
+            program_scope,
+        };
+        analyzer.inject_prelude();
+        analyzer
     }
 
-    fn analyze_item(&mut self, item: &ast::Item, program_scope: ScopeId) {
-        match item {
-            ast::Item::Include(include) => self.includes.push(HirInclude {
-                path: include.path.clone(),
-                span: include.span,
-            }),
-            ast::Item::Function(function) => {
-                let hir = self.analyze_function(function, program_scope);
-                self.functions.push(hir);
+    fn inject_prelude(&mut self) {
+        for export in PRELUDE_EXPORTS {
+            debug_assert!(export.canonical.starts_with("elib.prelude."));
+            let params: Vec<TypeId> = export
+                .params
+                .iter()
+                .map(|primitive| self.types.primitive(*primitive))
+                .collect();
+            let return_type = self.types.primitive(export.return_type);
+            let signature = FunctionSignature {
+                params,
+                return_type,
+            };
+            let implementation = match self.symbols.declare(
+                self.prelude_scope,
+                export.french,
+                SymbolKind::Function,
+                Span::empty(0),
+                None,
+            ) {
+                Ok(symbol) => symbol,
+                Err(_) => continue,
+            };
+            self.signatures.insert(implementation, signature.clone());
+            if export.english != export.french {
+                if let Ok(alias) = self.symbols.declare(
+                    self.prelude_scope,
+                    export.english,
+                    SymbolKind::Function,
+                    Span::empty(0),
+                    None,
+                ) {
+                    self.symbols.set_canonical(alias, implementation);
+                    self.signatures.insert(alias, signature);
+                }
             }
         }
     }
 
-    fn analyze_function(
-        &mut self,
-        function: &ast::FunctionDecl,
-        program_scope: ScopeId,
-    ) -> HirFunction {
+    fn run(mut self, program: &ast::Program) -> SemanticOutput {
+        for item in &program.items {
+            if let ast::Item::Include(include) = item {
+                self.includes.push(HirInclude {
+                    path: include.path.clone(),
+                    span: include.span,
+                });
+                self.report(
+                    SemanticMessage::UnresolvedInclude {
+                        path: include.path.clone(),
+                    },
+                    include.span,
+                );
+            }
+        }
+
+        let mut headers = Vec::new();
+        for item in &program.items {
+            if let ast::Item::Function(function) = item {
+                headers.push(self.declare_function(function));
+            }
+        }
+        for header in headers {
+            let function = self.analyze_function_body(header);
+            self.functions.push(function);
+        }
+
+        SemanticOutput {
+            program: HirProgram {
+                language: program.language,
+                includes: self.includes,
+                functions: self.functions,
+            },
+            symbols: self.symbols,
+            types: self.types,
+            signatures: self.signatures,
+            diagnostics: self.diagnostics,
+        }
+    }
+
+    // --- Functions and signatures -----------------------------------------
+
+    fn declare_function<'a>(&mut self, function: &'a ast::FunctionDecl) -> FunctionHeader<'a> {
         let kind = if function.is_entry_point {
             SymbolKind::EntryPoint
         } else {
             SymbolKind::Function
         };
         let symbol = self.declare_symbol(
-            program_scope,
+            self.program_scope,
             &function.name,
             kind,
             function.name_span,
             None,
         );
-
-        let function_scope = self.symbols.new_scope(program_scope, ScopeKind::Function);
-        let mut params = Vec::with_capacity(function.params.len());
+        let mut param_types = Vec::with_capacity(function.params.len());
         for param in &function.params {
-            let ty = self.lower_type(&param.ty);
-            let param_symbol = self.declare_symbol(
+            param_types.push(self.lower_type(&param.ty));
+        }
+        let return_type = if function.is_entry_point {
+            self.types.primitive(Primitive::Integer)
+        } else {
+            function
+                .return_type
+                .as_ref()
+                .map(|syntax| self.lower_type(syntax))
+                .unwrap_or_else(|| self.types.error())
+        };
+        self.signatures.insert(
+            symbol,
+            FunctionSignature {
+                params: param_types.clone(),
+                return_type,
+            },
+        );
+        if function.is_entry_point {
+            self.validate_entry_point(function, &param_types);
+        }
+        FunctionHeader {
+            function,
+            symbol,
+            param_types,
+            return_type,
+        }
+    }
+
+    fn validate_entry_point(&mut self, function: &ast::FunctionDecl, param_types: &[TypeId]) {
+        if param_types.is_empty() {
+            return;
+        }
+        if param_types.len() != 2 {
+            self.report(
+                SemanticMessage::EntryPointParameterCount {
+                    found: param_types.len(),
+                },
+                function.name_span,
+            );
+            return;
+        }
+        if self.types.kind(param_types[0]) != Some(TypeKind::Integer) {
+            self.report(
+                SemanticMessage::EntryPointFirstParameterType,
+                function.params[0].ty.span,
+            );
+        }
+        let second = &function.params[1];
+        if self.types.kind(param_types[1]) != Some(TypeKind::String) || !second.is_array {
+            self.report(
+                SemanticMessage::EntryPointSecondParameterType,
+                second.ty.span,
+            );
+        }
+    }
+
+    fn analyze_function_body(&mut self, header: FunctionHeader<'_>) -> HirFunction {
+        let function_scope = self
+            .symbols
+            .new_scope(self.program_scope, ScopeKind::Function);
+        let mut params = Vec::with_capacity(header.function.params.len());
+        for (param, ty) in header
+            .function
+            .params
+            .iter()
+            .zip(header.param_types.iter().copied())
+        {
+            let symbol = self.declare_symbol(
                 function_scope,
                 &param.name,
                 SymbolKind::Parameter,
                 param.name_span,
-                Some(ty.id),
+                Some(ty),
             );
             params.push(HirParam {
-                symbol: param_symbol,
+                symbol,
                 name: param.name.clone(),
                 ty,
+                ty_span: param.ty.span,
                 is_array: param.is_array,
                 span: param.span,
             });
         }
 
-        let return_type = function.return_type.as_ref().map(|ty| self.lower_type(ty));
-        let body = self.analyze_block_in_scope(&function.body, function_scope);
-
-        if function.is_entry_point {
-            self.validate_entry_point(function.name_span, &params);
+        let body =
+            self.analyze_block_in_scope(&header.function.body, function_scope, header.return_type);
+        if !self.types.is_void(header.return_type) && !block_guarantees_return(&body) {
+            self.report(
+                SemanticMessage::MissingReturnStatement,
+                header.function.name_span,
+            );
         }
 
         HirFunction {
-            symbol,
-            name: function.name.clone(),
-            is_entry_point: function.is_entry_point,
-            name_span: function.name_span,
+            symbol: header.symbol,
+            name: header.function.name.clone(),
+            is_entry_point: header.function.is_entry_point,
+            name_span: header.function.name_span,
             params,
-            return_type,
+            return_type: header.return_type,
+            return_type_span: header.function.return_type.as_ref().map(|ty| ty.span),
             body,
-            span: function.span,
+            span: header.function.span,
         }
     }
 
-    fn lower_type(&mut self, syntax: &ast::TypeRef) -> HirType {
-        let cloned = syntax.clone();
-        let id = self.types.allocate(cloned.clone());
-        HirType { id, syntax: cloned }
+    fn lower_type(&mut self, syntax: &ast::TypeRef) -> TypeId {
+        match &syntax.kind {
+            ast::TypeKind::Byte => self.types.primitive(Primitive::Byte),
+            ast::TypeKind::Short => self.types.primitive(Primitive::Short),
+            ast::TypeKind::Integer => self.types.primitive(Primitive::Integer),
+            ast::TypeKind::Long => self.types.primitive(Primitive::Long),
+            ast::TypeKind::Decimal => self.types.primitive(Primitive::Decimal),
+            ast::TypeKind::Double => self.types.primitive(Primitive::Double),
+            ast::TypeKind::Boolean => self.types.primitive(Primitive::Boolean),
+            ast::TypeKind::Character => self.types.primitive(Primitive::Character),
+            ast::TypeKind::String => self.types.primitive(Primitive::String),
+            ast::TypeKind::Void => self.types.primitive(Primitive::Void),
+            ast::TypeKind::Pointer(inner) => {
+                let target = self.lower_type(inner);
+                self.types.pointer(target)
+            }
+        }
+    }
+
+    // --- Statements --------------------------------------------------------
+
+    fn analyze_block_in_scope(
+        &mut self,
+        block: &ast::Block,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirBlock {
+        let mut statements = Vec::with_capacity(block.statements.len());
+        for statement in &block.statements {
+            statements.push(self.analyze_statement(statement, scope, return_type));
+        }
+        HirBlock {
+            scope,
+            statements,
+            span: block.span,
+        }
+    }
+
+    fn analyze_statement(
+        &mut self,
+        statement: &ast::Stmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirStmt {
+        match statement {
+            ast::Stmt::Block(block) => {
+                let child = self.symbols.new_scope(scope, ScopeKind::Block);
+                HirStmt::Block(self.analyze_block_in_scope(block, child, return_type))
+            }
+            ast::Stmt::Define(define) => {
+                let declared = self.lower_type(&define.ty);
+                let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+                let symbol = self.declare_symbol(
+                    scope,
+                    &define.name,
+                    SymbolKind::Variable,
+                    define.name_span,
+                    Some(ty),
+                );
+                self.maybe_warn_shadow(scope, &define.name, define.name_span);
+                let value = self.check_expr(&define.value, scope, Some(ty));
+                let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
+                HirStmt::Define(HirDefine {
+                    symbol,
+                    name: define.name.clone(),
+                    ty,
+                    ty_span: define.ty.span,
+                    value,
+                    span: define.span,
+                })
+            }
+            ast::Stmt::Assign(assign) => {
+                let (target, target_ty) = self.check_assign_target(&assign.target, scope);
+                let value = self.check_expr(&assign.value, scope, Some(target_ty));
+                let value = self.coerce(
+                    value,
+                    target_ty,
+                    TypeContext::Assignment,
+                    assign.value.span(),
+                );
+                HirStmt::Assign(HirAssign {
+                    target,
+                    value,
+                    span: assign.span,
+                })
+            }
+            ast::Stmt::Display(display) => {
+                let value = self.check_expr(&display.value, scope, None);
+                if !self.types.is_error(value.ty) && !self.displayable(value.ty) {
+                    let found = self.type_name(value.ty);
+                    self.report(SemanticMessage::InvalidDisplayType { found }, value.span);
+                }
+                HirStmt::Display(value)
+            }
+            ast::Stmt::Return(ret) => {
+                let value = match &ret.value {
+                    Some(expression) => {
+                        if self.types.is_void(return_type) {
+                            self.report(SemanticMessage::ReturnValueInVoid, expression.span());
+                            Some(self.check_expr(expression, scope, None))
+                        } else {
+                            let value = self.check_expr(expression, scope, Some(return_type));
+                            Some(self.coerce(
+                                value,
+                                return_type,
+                                TypeContext::Return,
+                                expression.span(),
+                            ))
+                        }
+                    }
+                    None => {
+                        if !self.types.is_void(return_type) {
+                            self.report(SemanticMessage::MissingReturnValue, ret.span);
+                        }
+                        None
+                    }
+                };
+                HirStmt::Return(HirReturn {
+                    value,
+                    span: ret.span,
+                })
+            }
+        }
+    }
+
+    fn validate_variable_type(&mut self, ty: TypeId, ty_span: Span, name_span: Span) -> TypeId {
+        if self.types.is_void(ty) {
+            let type_name = self.type_name(ty);
+            self.report(
+                SemanticMessage::InvalidVariableType { type_name },
+                name_span,
+            );
+            return self.types.error();
+        }
+        if let Some(target) = self.types.pointer_target(ty) {
+            if self.types.is_void(target) {
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::PointerToVoid,
+                    },
+                    ty_span,
+                );
+                return self.types.error();
+            }
+        }
+        ty
+    }
+
+    fn check_assign_target(
+        &mut self,
+        target: &ast::AssignTarget,
+        scope: ScopeId,
+    ) -> (HirAssignTarget, TypeId) {
+        match target {
+            ast::AssignTarget::Variable { name, span } => {
+                let symbol = self.resolve(scope, name, *span);
+                let (kind, type_id) = match symbol.and_then(|id| self.symbols.symbol(id)) {
+                    Some(symbol) => (Some(symbol.kind), symbol.type_id),
+                    None => (None, None),
+                };
+                let ty = if matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
+                    self.report(SemanticMessage::InvalidAssignmentTarget, *span);
+                    self.types.error()
+                } else {
+                    type_id.unwrap_or_else(|| self.types.error())
+                };
+                (
+                    HirAssignTarget::Variable {
+                        name: name.clone(),
+                        symbol,
+                        ty,
+                        span: *span,
+                    },
+                    ty,
+                )
+            }
+            ast::AssignTarget::PointerValue { operand, span } => {
+                let expression = self.check_expr(operand, scope, None);
+                match self.types.pointer_target(expression.ty) {
+                    Some(ty) => (
+                        HirAssignTarget::PointerValue {
+                            operand: Box::new(expression),
+                            ty,
+                            span: *span,
+                        },
+                        ty,
+                    ),
+                    None => {
+                        if !self.types.is_error(expression.ty) {
+                            self.report(
+                                SemanticMessage::InvalidPointerOperation {
+                                    problem: PointerProblem::DereferenceNonPointer,
+                                },
+                                *span,
+                            );
+                        }
+                        let error = self.types.error();
+                        (
+                            HirAssignTarget::PointerValue {
+                                operand: Box::new(expression),
+                                ty: error,
+                                span: *span,
+                            },
+                            error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Expressions -------------------------------------------------------
+
+    fn check_expr(
+        &mut self,
+        expression: &ast::Expr,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        match expression {
+            ast::Expr::IntegerLiteral { text, span } => {
+                self.check_integer_literal(text, *span, expected)
+            }
+            ast::Expr::FloatLiteral { text, span } => {
+                self.check_float_literal(text, *span, expected)
+            }
+            ast::Expr::BooleanLiteral { value, span } => HirExpr {
+                kind: HirExprKind::BooleanLiteral { value: *value },
+                ty: self.types.primitive(Primitive::Boolean),
+                span: *span,
+            },
+            ast::Expr::CharacterLiteral { value, span } => HirExpr {
+                kind: HirExprKind::CharacterLiteral { value: *value },
+                ty: self.types.primitive(Primitive::Character),
+                span: *span,
+            },
+            ast::Expr::StringLiteral { value, span } => HirExpr {
+                kind: HirExprKind::StringLiteral {
+                    value: value.clone(),
+                },
+                ty: self.types.primitive(Primitive::String),
+                span: *span,
+            },
+            ast::Expr::Identifier { name, span } => {
+                let symbol = self.resolve(scope, name, *span);
+                let (kind, type_id) = match symbol.and_then(|id| self.symbols.symbol(id)) {
+                    Some(symbol) => (Some(symbol.kind), symbol.type_id),
+                    None => (None, None),
+                };
+                if matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
+                    self.report(
+                        SemanticMessage::FunctionUsedAsValue { name: name.clone() },
+                        *span,
+                    );
+                    return self.error_expr(*span);
+                }
+                let ty = type_id.unwrap_or_else(|| self.types.error());
+                HirExpr {
+                    kind: HirExprKind::Identifier {
+                        name: name.clone(),
+                        symbol,
+                    },
+                    ty,
+                    span: *span,
+                }
+            }
+            ast::Expr::Parenthesized { inner, span } => {
+                let inner = self.check_expr(inner, scope, expected);
+                let ty = inner.ty;
+                HirExpr {
+                    kind: HirExprKind::Parenthesized {
+                        inner: Box::new(inner),
+                    },
+                    ty,
+                    span: *span,
+                }
+            }
+            ast::Expr::Unary { op, operand, span } => {
+                self.check_unary(*op, operand, *span, scope, expected)
+            }
+            ast::Expr::Binary {
+                op,
+                left,
+                right,
+                span,
+            } => self.check_binary(*op, left, right, *span, scope, expected),
+            ast::Expr::Call {
+                callee,
+                callee_span,
+                args,
+                span,
+            } => self.check_call(callee, *callee_span, args, *span, scope),
+            ast::Expr::Convert { ty, value, span } => {
+                self.check_conversion(ty, value, *span, scope)
+            }
+            ast::Expr::PointerAddress { operand, span } => {
+                self.check_address(operand, *span, scope)
+            }
+            ast::Expr::PointerValue { operand, span } => self.check_deref(operand, *span, scope),
+        }
+    }
+
+    fn check_integer_literal(
+        &mut self,
+        text: &str,
+        span: Span,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        if let Some(target) = expected {
+            if self.types.is_float(target) {
+                let parsed = match text.parse::<f64>() {
+                    Ok(value) => value,
+                    Err(_) => {
+                        let expected_name = self.type_name(target);
+                        self.report(
+                            SemanticMessage::InvalidLiteral {
+                                text: text.to_string(),
+                                expected: expected_name,
+                            },
+                            span,
+                        );
+                        return self.error_expr(span);
+                    }
+                };
+                let valid = parsed.is_finite()
+                    && (self.types.kind(target) != Some(TypeKind::Decimal)
+                        || (parsed as f32).is_finite());
+                if !valid {
+                    let expected_name = self.type_name(target);
+                    self.report(
+                        SemanticMessage::InvalidLiteral {
+                            text: text.to_string(),
+                            expected: expected_name,
+                        },
+                        span,
+                    );
+                    return self.error_expr(span);
+                }
+                return HirExpr {
+                    kind: HirExprKind::FloatLiteral {
+                        text: text.to_string(),
+                        value: parsed,
+                    },
+                    ty: target,
+                    span,
+                };
+            }
+        }
+
+        let target = match expected {
+            Some(ty) if self.types.is_integer(ty) => ty,
+            _ => self.types.primitive(Primitive::Integer),
+        };
+        let value = match text.parse::<i128>() {
+            Ok(value) => value,
+            Err(_) => {
+                let expected_name = self.type_name(target);
+                self.report(
+                    SemanticMessage::InvalidLiteral {
+                        text: text.to_string(),
+                        expected: expected_name,
+                    },
+                    span,
+                );
+                return self.error_expr(span);
+            }
+        };
+        if !self.integer_fits(value, target) {
+            let expected_name = self.type_name(target);
+            self.report(
+                SemanticMessage::InvalidLiteral {
+                    text: text.to_string(),
+                    expected: expected_name,
+                },
+                span,
+            );
+            return self.error_expr(span);
+        }
+        HirExpr {
+            kind: HirExprKind::IntegerLiteral {
+                text: text.to_string(),
+                value,
+            },
+            ty: target,
+            span,
+        }
+    }
+
+    fn check_float_literal(&mut self, text: &str, span: Span, expected: Option<TypeId>) -> HirExpr {
+        let target = match expected {
+            Some(ty) if self.types.is_float(ty) => ty,
+            _ => self.types.primitive(Primitive::Double),
+        };
+        let valid = if self.types.kind(target) == Some(TypeKind::Decimal) {
+            text.parse::<f32>()
+                .map(|value| value.is_finite())
+                .unwrap_or(false)
+        } else {
+            text.parse::<f64>()
+                .map(|value| value.is_finite())
+                .unwrap_or(false)
+        };
+        if !valid {
+            let expected_name = self.type_name(target);
+            self.report(
+                SemanticMessage::InvalidLiteral {
+                    text: text.to_string(),
+                    expected: expected_name,
+                },
+                span,
+            );
+            return self.error_expr(span);
+        }
+        let value = if self.types.kind(target) == Some(TypeKind::Decimal) {
+            text.parse::<f32>().expect("validated") as f64
+        } else {
+            text.parse::<f64>().expect("validated")
+        };
+        HirExpr {
+            kind: HirExprKind::FloatLiteral {
+                text: text.to_string(),
+                value,
+            },
+            ty: target,
+            span,
+        }
+    }
+
+    fn check_unary(
+        &mut self,
+        op: ast::UnaryOp,
+        operand: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        if op == ast::UnaryOp::Negate {
+            if let ast::Expr::IntegerLiteral { text, .. } = operand {
+                let target = match expected {
+                    Some(ty) if self.types.is_integer(ty) => ty,
+                    _ => self.types.primitive(Primitive::Integer),
+                };
+                if let Some((min, _)) = self.types.integer_bounds(target) {
+                    if let Ok(magnitude) = text.parse::<i128>() {
+                        if magnitude > 0 && magnitude == -min {
+                            return HirExpr {
+                                kind: HirExprKind::IntegerLiteral {
+                                    text: format!("-{text}"),
+                                    value: min,
+                                },
+                                ty: target,
+                                span,
+                            };
+                        }
+                    }
+                }
+            }
+        }
+
+        let operand = self.check_expr(operand, scope, expected);
+        if self.types.is_error(operand.ty) {
+            return self.error_expr(span);
+        }
+        if !self.types.is_numeric(operand.ty) {
+            let found = self.type_name(operand.ty);
+            self.report(SemanticMessage::InvalidArithmeticOperand { found }, span);
+            return self.error_expr(span);
+        }
+        let ty = operand.ty;
+        if let Some(ConstValue::Int(value)) = self.const_value(&operand) {
+            let result = match op {
+                ast::UnaryOp::Plus => Some(value),
+                ast::UnaryOp::Negate => value.checked_neg(),
+            };
+            let Some(result) = result else {
+                self.report(SemanticMessage::IntegerOverflow, span);
+                return self.error_expr(span);
+            };
+            if !self.integer_fits(result, ty) {
+                self.report(SemanticMessage::IntegerOverflow, span);
+                return self.error_expr(span);
+            }
+        }
+        HirExpr {
+            kind: HirExprKind::Unary {
+                op,
+                operand: Box::new(operand),
+            },
+            ty,
+            span,
+        }
+    }
+
+    fn check_binary(
+        &mut self,
+        op: ast::BinaryOp,
+        left_ast: &ast::Expr,
+        right_ast: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        let mut left = self.check_expr(left_ast, scope, expected);
+        let right_expected = if self.types.is_numeric(left.ty) {
+            Some(left.ty)
+        } else {
+            expected
+        };
+        let right = self.check_expr(right_ast, scope, right_expected);
+        if self.types.is_error(left.ty) || self.types.is_error(right.ty) {
+            return self.error_expr(span);
+        }
+        let mut common = self.common_arithmetic_type(left.ty, right.ty);
+        if common.is_none() && self.types.is_float(right.ty) {
+            // Context-sensitive literal retry: `1 + decimalValue` should type the
+            // literal from the floating operand rather than fail on int/decimal.
+            let retried = self.check_expr(left_ast, scope, Some(right.ty));
+            if !self.types.is_error(retried.ty) {
+                left = retried;
+                common = self.common_arithmetic_type(left.ty, right.ty);
+            }
+        }
+        let Some(common) = common else {
+            let left_name = self.type_name(left.ty);
+            let right_name = self.type_name(right.ty);
+            self.report(
+                SemanticMessage::InvalidArithmeticOperands {
+                    left: left_name,
+                    right: right_name,
+                },
+                span,
+            );
+            return self.error_expr(span);
+        };
+        let left = self.apply_implicit(left, common);
+        let right = self.apply_implicit(right, common);
+
+        if matches!(op, ast::BinaryOp::Divide | ast::BinaryOp::Remainder) {
+            if let Some(ConstValue::Int(0)) = self.const_value(&right) {
+                self.report(
+                    SemanticMessage::DivisionByZero {
+                        remainder: matches!(op, ast::BinaryOp::Remainder),
+                    },
+                    span,
+                );
+                return self.error_expr(span);
+            }
+        }
+
+        if let (Some(ConstValue::Int(a)), Some(ConstValue::Int(b))) =
+            (self.const_value(&left), self.const_value(&right))
+        {
+            if self.types.is_integer(common) {
+                let result = match op {
+                    ast::BinaryOp::Add => a.checked_add(b),
+                    ast::BinaryOp::Subtract => a.checked_sub(b),
+                    ast::BinaryOp::Multiply => a.checked_mul(b),
+                    ast::BinaryOp::Divide => a.checked_div(b),
+                    ast::BinaryOp::Remainder => a.checked_rem(b),
+                };
+                let Some(result) = result else {
+                    self.report(SemanticMessage::IntegerOverflow, span);
+                    return self.error_expr(span);
+                };
+                if !self.integer_fits(result, common) {
+                    self.report(SemanticMessage::IntegerOverflow, span);
+                    return self.error_expr(span);
+                }
+            }
+        }
+
+        HirExpr {
+            kind: HirExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            ty: common,
+            span,
+        }
+    }
+
+    fn check_call(
+        &mut self,
+        callee: &str,
+        callee_span: Span,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let Some(symbol) = self.resolve(scope, callee, callee_span) else {
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        };
+        let kind = self.symbols.symbol(symbol).map(|symbol| symbol.kind);
+        if !matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
+            self.report(
+                SemanticMessage::NotCallable {
+                    name: callee.to_string(),
+                },
+                callee_span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let canonical = self.symbols.canonical_symbol(symbol);
+        let Some(signature) = self.signatures.get(&canonical).cloned() else {
+            self.report(
+                SemanticMessage::NotCallable {
+                    name: callee.to_string(),
+                },
+                callee_span,
+            );
+            return self.error_expr(span);
+        };
+
+        let mut hir_args = Vec::with_capacity(args.len());
+        if signature.params.len() != args.len() {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected: signature.params.len(),
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                hir_args.push(self.check_expr(argument, scope, None));
+            }
+            return self.error_expr(span);
+        }
+        for (argument, expected) in args.iter().zip(signature.params.iter().copied()) {
+            let value = self.check_expr(argument, scope, Some(expected));
+            let value = self.coerce(value, expected, TypeContext::Argument, argument.span());
+            hir_args.push(value);
+        }
+        HirExpr {
+            kind: HirExprKind::Call {
+                symbol: Some(canonical),
+                args: hir_args,
+            },
+            ty: signature.return_type,
+            span,
+        }
+    }
+
+    fn check_conversion(
+        &mut self,
+        ty: &ast::TypeRef,
+        value: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let target = self.lower_type(ty);
+        if self.types.is_void(target) {
+            let value = self.check_expr(value, scope, None);
+            let found = self.type_name(value.ty);
+            let expected = self.type_name(target);
+            self.report(SemanticMessage::InvalidConversion { found, expected }, span);
+            return self.error_expr(span);
+        }
+        if let Some(inner) = self.types.pointer_target(target) {
+            if self.types.is_void(inner) {
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::PointerToVoid,
+                    },
+                    ty.span,
+                );
+                return self.error_expr(span);
+            }
+        }
+        let value = self.check_expr(value, scope, None);
+        if self.types.is_error(value.ty) {
+            return self.error_expr(span);
+        }
+        let from = value.ty;
+        if !self.explicit_conversion_allowed(from, target) {
+            if self.types.is_pointer(from) || self.types.is_pointer(target) {
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::PointerConversion,
+                    },
+                    span,
+                );
+            } else {
+                let found = self.type_name(from);
+                let expected = self.type_name(target);
+                self.report(SemanticMessage::InvalidConversion { found, expected }, span);
+            }
+            return self.error_expr(span);
+        }
+        if let Some(constant) = self.const_value(&value) {
+            if self.convert_const(constant, target).is_none() {
+                if self.types.kind(target) == Some(TypeKind::Character) {
+                    self.report(SemanticMessage::InvalidCharacter, span);
+                } else {
+                    let found = self.type_name(from);
+                    let expected = self.type_name(target);
+                    self.report(SemanticMessage::InvalidConversion { found, expected }, span);
+                }
+                return self.error_expr(span);
+            }
+        }
+        HirExpr {
+            kind: HirExprKind::Convert {
+                value: Box::new(value),
+                explicit: true,
+                from,
+            },
+            ty: target,
+            span,
+        }
+    }
+
+    fn check_address(&mut self, operand: &ast::Expr, span: Span, scope: ScopeId) -> HirExpr {
+        match operand {
+            ast::Expr::Identifier {
+                name,
+                span: operand_span,
+            } => {
+                let Some(symbol) = self.resolve(scope, name, *operand_span) else {
+                    return self.error_expr(span);
+                };
+                let (kind, type_id) = match self.symbols.symbol(symbol) {
+                    Some(symbol) => (symbol.kind, symbol.type_id),
+                    None => (SymbolKind::Variable, None),
+                };
+                if !matches!(kind, SymbolKind::Variable | SymbolKind::Parameter) {
+                    self.report(
+                        SemanticMessage::InvalidPointerOperation {
+                            problem: PointerProblem::AddressOfTemporary,
+                        },
+                        *operand_span,
+                    );
+                    return self.error_expr(span);
+                }
+                let ty = type_id.unwrap_or_else(|| self.types.error());
+                if self.types.is_error(ty) {
+                    return self.error_expr(span);
+                }
+                let operand = HirExpr {
+                    kind: HirExprKind::Identifier {
+                        name: name.clone(),
+                        symbol: Some(symbol),
+                    },
+                    ty,
+                    span: *operand_span,
+                };
+                let pointer = self.types.pointer(ty);
+                HirExpr {
+                    kind: HirExprKind::PointerAddress {
+                        operand: Box::new(operand),
+                    },
+                    ty: pointer,
+                    span,
+                }
+            }
+            _ => {
+                let _ = self.check_expr(operand, scope, None);
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::AddressOfTemporary,
+                    },
+                    operand.span(),
+                );
+                self.error_expr(span)
+            }
+        }
+    }
+
+    fn check_deref(&mut self, operand: &ast::Expr, span: Span, scope: ScopeId) -> HirExpr {
+        let operand = self.check_expr(operand, scope, None);
+        if self.types.is_error(operand.ty) {
+            return self.error_expr(span);
+        }
+        match self.types.pointer_target(operand.ty) {
+            Some(ty) => HirExpr {
+                kind: HirExprKind::PointerValue {
+                    operand: Box::new(operand),
+                },
+                ty,
+                span,
+            },
+            None => {
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::DereferenceNonPointer,
+                    },
+                    span,
+                );
+                self.error_expr(span)
+            }
+        }
+    }
+
+    // --- Type helpers ------------------------------------------------------
+
+    fn error_expr(&self, span: Span) -> HirExpr {
+        HirExpr {
+            kind: HirExprKind::Error,
+            ty: self.types.error(),
+            span,
+        }
+    }
+
+    fn resolve(&mut self, scope: ScopeId, name: &str, span: Span) -> Option<SymbolId> {
+        match self.symbols.lookup(scope, name) {
+            Some(id) => Some(id),
+            None => {
+                self.report(
+                    SemanticMessage::UndefinedIdentifier {
+                        name: name.to_string(),
+                    },
+                    span,
+                );
+                None
+            }
+        }
     }
 
     fn declare_symbol(
@@ -167,160 +1156,368 @@ impl Analyzer {
         }
     }
 
-    fn analyze_block(&mut self, block: &ast::Block, parent: ScopeId) -> HirBlock {
-        let scope = self.symbols.new_scope(parent, ScopeKind::Block);
-        self.analyze_block_in_scope(block, scope)
+    fn maybe_warn_shadow(&mut self, scope: ScopeId, name: &str, span: Span) {
+        if !self.options.shadowing_warning {
+            return;
+        }
+        let Some(outer) = self.symbols.lookup_outer(scope, name) else {
+            return;
+        };
+        let outer_kind = self
+            .symbols
+            .symbol(outer)
+            .map(|symbol| symbol.scope)
+            .and_then(|scope| self.symbols.scope(scope))
+            .map(|scope| scope.kind());
+        if matches!(outer_kind, Some(ScopeKind::Prelude)) {
+            return;
+        }
+        self.report(
+            SemanticMessage::ShadowedDeclaration {
+                name: name.to_string(),
+            },
+            span,
+        );
     }
 
-    fn analyze_block_in_scope(&mut self, block: &ast::Block, scope: ScopeId) -> HirBlock {
-        let mut statements = Vec::with_capacity(block.statements.len());
-        for statement in &block.statements {
-            statements.push(self.analyze_statement(statement, scope));
-        }
-        HirBlock {
-            scope,
-            statements,
-            span: block.span,
-        }
-    }
-
-    fn analyze_statement(&mut self, statement: &ast::Stmt, scope: ScopeId) -> HirStmt {
-        match statement {
-            ast::Stmt::Block(block) => HirStmt::Block(self.analyze_block(block, scope)),
-            ast::Stmt::Define(define) => {
-                let ty = self.lower_type(&define.ty);
-                let symbol = self.declare_symbol(
-                    scope,
-                    &define.name,
-                    SymbolKind::Variable,
-                    define.name_span,
-                    Some(ty.id),
-                );
-                let value = self.analyze_expr(&define.value, scope);
-                HirStmt::Define(HirDefine {
-                    symbol,
-                    name: define.name.clone(),
-                    ty,
-                    value,
-                    span: define.span,
-                })
-            }
-            ast::Stmt::Assign(assign) => {
-                let target = self.analyze_assign_target(&assign.target, scope);
-                let value = self.analyze_expr(&assign.value, scope);
-                HirStmt::Assign(HirAssign {
-                    target,
-                    value,
-                    span: assign.span,
-                })
-            }
-            ast::Stmt::Display(display) => {
-                HirStmt::Display(self.analyze_expr(&display.value, scope))
-            }
-            ast::Stmt::Return(ret) => {
-                let value = ret
-                    .value
-                    .as_ref()
-                    .map(|expression| self.analyze_expr(expression, scope));
-                HirStmt::Return(HirReturn {
-                    value,
-                    span: ret.span,
-                })
-            }
-        }
-    }
-
-    fn analyze_assign_target(
+    fn coerce(
         &mut self,
-        target: &ast::AssignTarget,
-        scope: ScopeId,
-    ) -> HirAssignTarget {
-        match target {
-            ast::AssignTarget::Variable { name, span } => {
-                let symbol = self.resolve(scope, name, *span);
-                HirAssignTarget::Variable {
-                    name: name.clone(),
-                    symbol,
-                    span: *span,
-                }
-            }
-            ast::AssignTarget::PointerValue { operand, span } => HirAssignTarget::PointerValue {
-                operand: Box::new(self.analyze_expr(operand, scope)),
-                span: *span,
-            },
+        expression: HirExpr,
+        expected: TypeId,
+        context: TypeContext,
+        span: Span,
+    ) -> HirExpr {
+        if expression.ty == expected
+            || self.types.is_error(expression.ty)
+            || self.types.is_error(expected)
+        {
+            return expression;
         }
-    }
-
-    fn analyze_expr(&mut self, expression: &ast::Expr, scope: ScopeId) -> HirExpr {
-        match expression {
-            ast::Expr::IntegerLiteral { text, span } => HirExpr::IntegerLiteral {
-                text: text.clone(),
-                span: *span,
-            },
-            ast::Expr::StringLiteral { value, span } => HirExpr::StringLiteral {
-                value: value.clone(),
-                span: *span,
-            },
-            ast::Expr::Identifier { name, span } => {
-                let symbol = self.resolve(scope, name, *span);
-                HirExpr::Identifier {
-                    name: name.clone(),
-                    symbol,
-                    span: *span,
-                }
-            }
-            ast::Expr::PointerAddress { operand, span } => HirExpr::PointerAddress {
-                operand: Box::new(self.analyze_expr(operand, scope)),
-                span: *span,
-            },
-            ast::Expr::PointerValue { operand, span } => HirExpr::PointerValue {
-                operand: Box::new(self.analyze_expr(operand, scope)),
-                span: *span,
-            },
-            ast::Expr::Parenthesized { inner, span } => HirExpr::Parenthesized {
-                inner: Box::new(self.analyze_expr(inner, scope)),
-                span: *span,
-            },
-        }
-    }
-
-    fn resolve(&mut self, scope: ScopeId, name: &str, span: Span) -> Option<SymbolId> {
-        match self.symbols.lookup(scope, name) {
-            Some(id) => Some(id),
-            None => {
-                self.report(
-                    SemanticMessage::UndefinedIdentifier {
-                        name: name.to_string(),
-                    },
-                    span,
-                );
-                None
-            }
-        }
-    }
-
-    fn validate_entry_point(&mut self, name_span: Span, params: &[HirParam]) {
-        if params.is_empty() {
-            return;
-        }
-        if params.len() != 2 {
-            self.report(
-                SemanticMessage::EntryPointParameterCount {
-                    found: params.len(),
+        if self.implicitly_convertible(expression.ty, expected) {
+            let from = expression.ty;
+            let expression_span = expression.span;
+            return HirExpr {
+                kind: HirExprKind::Convert {
+                    value: Box::new(expression),
+                    explicit: false,
+                    from,
                 },
-                name_span,
-            );
-            return;
+                ty: expected,
+                span: expression_span,
+            };
         }
-        if params[0].ty.syntax.kind != ast::TypeKind::Integer {
-            self.report(
-                SemanticMessage::EntryPointFirstParameterType,
-                params[0].span,
-            );
+        let found = self.type_name(expression.ty);
+        let expected_name = self.type_name(expected);
+        self.report(
+            SemanticMessage::IncompatibleTypes {
+                found,
+                expected: expected_name,
+                context,
+            },
+            span,
+        );
+        expression
+    }
+
+    fn apply_implicit(&self, expression: HirExpr, target: TypeId) -> HirExpr {
+        if expression.ty == target
+            || self.types.is_error(expression.ty)
+            || self.types.is_error(target)
+        {
+            return expression;
         }
-        let second = &params[1];
-        if second.ty.syntax.kind != ast::TypeKind::String || !second.is_array {
-            self.report(SemanticMessage::EntryPointSecondParameterType, second.span);
+        if self.implicitly_convertible(expression.ty, target) {
+            let from = expression.ty;
+            let span = expression.span;
+            HirExpr {
+                kind: HirExprKind::Convert {
+                    value: Box::new(expression),
+                    explicit: false,
+                    from,
+                },
+                ty: target,
+                span,
+            }
+        } else {
+            expression
+        }
+    }
+
+    fn implicitly_convertible(&self, from: TypeId, target: TypeId) -> bool {
+        if from == target {
+            return true;
+        }
+        let Some(from_kind) = self.types.kind(from) else {
+            return false;
+        };
+        let Some(target_kind) = self.types.kind(target) else {
+            return false;
+        };
+        if let (Some(from_rank), Some(target_rank)) =
+            (integer_rank(from_kind), integer_rank(target_kind))
+        {
+            return target_rank >= from_rank;
+        }
+        matches!(
+            (from_kind, target_kind),
+            (
+                TypeKind::Byte | TypeKind::Short | TypeKind::Integer,
+                TypeKind::Double
+            ) | (TypeKind::Decimal, TypeKind::Double)
+        )
+    }
+
+    fn explicit_conversion_allowed(&self, from: TypeId, target: TypeId) -> bool {
+        if from == target {
+            return true;
+        }
+        let Some(from_kind) = self.types.kind(from) else {
+            return false;
+        };
+        let Some(target_kind) = self.types.kind(target) else {
+            return false;
+        };
+        if self.types.is_numeric(from) && self.types.is_numeric(target) {
+            return true;
+        }
+        matches!(
+            (from_kind, target_kind),
+            (TypeKind::Character, TypeKind::Byte)
+                | (TypeKind::Character, TypeKind::Short)
+                | (TypeKind::Character, TypeKind::Integer)
+                | (TypeKind::Character, TypeKind::Long)
+                | (TypeKind::Byte, TypeKind::Character)
+                | (TypeKind::Short, TypeKind::Character)
+                | (TypeKind::Integer, TypeKind::Character)
+                | (TypeKind::Long, TypeKind::Character)
+        )
+    }
+
+    fn convert_const(&self, value: ConstValue, target: TypeId) -> Option<ConstValue> {
+        let target_kind = self.types.kind(target)?;
+        match (value, target_kind) {
+            (ConstValue::Int(value), TypeKind::Byte)
+            | (ConstValue::Int(value), TypeKind::Short)
+            | (ConstValue::Int(value), TypeKind::Integer)
+            | (ConstValue::Int(value), TypeKind::Long) => {
+                if self.integer_fits(value, target) {
+                    Some(ConstValue::Int(value))
+                } else {
+                    None
+                }
+            }
+            (ConstValue::Int(value), TypeKind::Decimal) => {
+                let converted = value as f32;
+                if converted.is_finite() {
+                    Some(ConstValue::Float(converted as f64))
+                } else {
+                    None
+                }
+            }
+            (ConstValue::Int(value), TypeKind::Double) => {
+                let converted = value as f64;
+                if converted.is_finite() {
+                    Some(ConstValue::Float(converted))
+                } else {
+                    None
+                }
+            }
+            (ConstValue::Float(value), TypeKind::Byte)
+            | (ConstValue::Float(value), TypeKind::Short)
+            | (ConstValue::Float(value), TypeKind::Integer)
+            | (ConstValue::Float(value), TypeKind::Long) => {
+                if !value.is_finite() {
+                    return None;
+                }
+                let (min, max) = self.types.integer_bounds(target)?;
+                let truncated = value.trunc();
+                if truncated < min as f64 || truncated > max as f64 {
+                    return None;
+                }
+                Some(ConstValue::Int(truncated as i128))
+            }
+            (ConstValue::Float(value), TypeKind::Decimal) => {
+                let converted = value as f32;
+                if converted.is_finite() {
+                    Some(ConstValue::Float(converted as f64))
+                } else {
+                    None
+                }
+            }
+            (ConstValue::Float(value), TypeKind::Double) => Some(ConstValue::Float(value)),
+            (ConstValue::Char(value), TypeKind::Byte)
+            | (ConstValue::Char(value), TypeKind::Short)
+            | (ConstValue::Char(value), TypeKind::Integer)
+            | (ConstValue::Char(value), TypeKind::Long) => {
+                let code = value as i128;
+                if self.integer_fits(code, target) {
+                    Some(ConstValue::Int(code))
+                } else {
+                    None
+                }
+            }
+            (ConstValue::Int(value), TypeKind::Character) => {
+                if !(0..=0x10FFFF).contains(&value) {
+                    return None;
+                }
+                char::from_u32(value as u32).map(ConstValue::Char)
+            }
+            (ConstValue::Char(value), TypeKind::Character) => Some(ConstValue::Char(value)),
+            _ => None,
+        }
+    }
+
+    fn const_value(&self, expression: &HirExpr) -> Option<ConstValue> {
+        match &expression.kind {
+            HirExprKind::IntegerLiteral { value, .. } => Some(ConstValue::Int(*value)),
+            HirExprKind::FloatLiteral { value, .. } => Some(ConstValue::Float(*value)),
+            HirExprKind::CharacterLiteral { value, .. } => Some(ConstValue::Char(*value)),
+            HirExprKind::Parenthesized { inner } => self.const_value(inner),
+            HirExprKind::Unary { op, operand } => {
+                let value = self.const_value(operand)?;
+                match (op, value) {
+                    (ast::UnaryOp::Plus, ConstValue::Int(value)) => Some(ConstValue::Int(value)),
+                    (ast::UnaryOp::Negate, ConstValue::Int(value)) => {
+                        value.checked_neg().map(ConstValue::Int)
+                    }
+                    (ast::UnaryOp::Plus, ConstValue::Float(value)) => {
+                        Some(ConstValue::Float(value))
+                    }
+                    (ast::UnaryOp::Negate, ConstValue::Float(value)) => {
+                        Some(ConstValue::Float(-value))
+                    }
+                    _ => None,
+                }
+            }
+            HirExprKind::Binary { op, left, right } => {
+                let left = self.const_value(left)?;
+                let right = self.const_value(right)?;
+                match (left, right) {
+                    (ConstValue::Int(a), ConstValue::Int(b)) => match op {
+                        ast::BinaryOp::Add => a.checked_add(b).map(ConstValue::Int),
+                        ast::BinaryOp::Subtract => a.checked_sub(b).map(ConstValue::Int),
+                        ast::BinaryOp::Multiply => a.checked_mul(b).map(ConstValue::Int),
+                        ast::BinaryOp::Divide => a.checked_div(b).map(ConstValue::Int),
+                        ast::BinaryOp::Remainder => a.checked_rem(b).map(ConstValue::Int),
+                    },
+                    (ConstValue::Float(a), ConstValue::Float(b)) => match op {
+                        ast::BinaryOp::Add => Some(ConstValue::Float(a + b)),
+                        ast::BinaryOp::Subtract => Some(ConstValue::Float(a - b)),
+                        ast::BinaryOp::Multiply => Some(ConstValue::Float(a * b)),
+                        ast::BinaryOp::Divide => Some(ConstValue::Float(a / b)),
+                        ast::BinaryOp::Remainder => Some(ConstValue::Float(a % b)),
+                    },
+                    _ => None,
+                }
+            }
+            HirExprKind::Convert { value, .. } => {
+                let value = self.const_value(value)?;
+                self.convert_const(value, expression.ty)
+            }
+            _ => None,
+        }
+    }
+
+    fn common_arithmetic_type(&self, left: TypeId, right: TypeId) -> Option<TypeId> {
+        if left == right {
+            return Some(left);
+        }
+        let left_kind = self.types.kind(left)?;
+        let right_kind = self.types.kind(right)?;
+        if let (Some(left_rank), Some(right_rank)) =
+            (integer_rank(left_kind), integer_rank(right_kind))
+        {
+            let primitive = match left_rank.max(right_rank) {
+                0 => Primitive::Byte,
+                1 => Primitive::Short,
+                2 => Primitive::Integer,
+                _ => Primitive::Long,
+            };
+            return Some(self.types.primitive(primitive));
+        }
+        match (self.types.is_float(left), self.types.is_float(right)) {
+            (true, true) => {
+                if matches!(left_kind, TypeKind::Double) || matches!(right_kind, TypeKind::Double) {
+                    Some(self.types.primitive(Primitive::Double))
+                } else {
+                    Some(self.types.primitive(Primitive::Decimal))
+                }
+            }
+            (true, false) if matches!(left_kind, TypeKind::Double) => {
+                if matches!(
+                    right_kind,
+                    TypeKind::Byte | TypeKind::Short | TypeKind::Integer
+                ) {
+                    Some(self.types.primitive(Primitive::Double))
+                } else {
+                    None
+                }
+            }
+            (false, true) if matches!(right_kind, TypeKind::Double) => {
+                if matches!(
+                    left_kind,
+                    TypeKind::Byte | TypeKind::Short | TypeKind::Integer
+                ) {
+                    Some(self.types.primitive(Primitive::Double))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn integer_fits(&self, value: i128, ty: TypeId) -> bool {
+        match self.types.integer_bounds(ty) {
+            Some((min, max)) => value >= min && value <= max,
+            None => false,
+        }
+    }
+
+    fn displayable(&self, ty: TypeId) -> bool {
+        matches!(
+            self.types.kind(ty),
+            Some(
+                TypeKind::Byte
+                    | TypeKind::Short
+                    | TypeKind::Integer
+                    | TypeKind::Long
+                    | TypeKind::Decimal
+                    | TypeKind::Double
+                    | TypeKind::Boolean
+                    | TypeKind::Character
+                    | TypeKind::String
+            )
+        )
+    }
+
+    fn type_name(&self, ty: TypeId) -> String {
+        match self.types.kind(ty) {
+            Some(TypeKind::Byte) => self.choose("octet", "byte").to_string(),
+            Some(TypeKind::Short) => self.choose("court", "short").to_string(),
+            Some(TypeKind::Integer) => self.choose("entier", "integer").to_string(),
+            Some(TypeKind::Long) => "long".to_string(),
+            Some(TypeKind::Decimal) => "decimal".to_string(),
+            Some(TypeKind::Double) => "double".to_string(),
+            Some(TypeKind::Boolean) => self.choose("booleen", "boolean").to_string(),
+            Some(TypeKind::Character) => self.choose("caractere", "character").to_string(),
+            Some(TypeKind::String) => self.choose("texte", "string").to_string(),
+            Some(TypeKind::Void) => self.choose("vide", "void").to_string(),
+            Some(TypeKind::Pointer(target)) => {
+                format!(
+                    "{}<{}>",
+                    self.choose("Pointeur", "Pointer"),
+                    self.type_name(target)
+                )
+            }
+            Some(TypeKind::Error) | None => self.choose("type inconnu", "unknown type").to_string(),
+        }
+    }
+
+    fn choose(&self, french: &'static str, english: &'static str) -> &'static str {
+        match self.locale {
+            Locale::French => french,
+            Locale::English => english,
         }
     }
 
@@ -330,312 +1527,20 @@ impl Analyzer {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use ec_ast::TypeKind;
-    use ec_diagnostics::Locale;
-    use ec_types::TypeSlot;
-
-    use super::{analyze, SemanticOutput};
-    use crate::hir::{HirAssign, HirAssignTarget, HirStmt};
-    use crate::symbols::SymbolKind;
-
-    fn analyze_source(source: &str) -> SemanticOutput {
-        let lexed = ec_lexer::lex_str(source);
-        assert!(
-            lexed.diagnostics.is_empty(),
-            "lexical diagnostics: {:?}",
-            lexed.diagnostics
-        );
-        let parsed = ec_parser::parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
-        assert!(
-            parsed.diagnostics.is_empty(),
-            "parser diagnostics: {:?}",
-            parsed.diagnostics
-        );
-        analyze(&parsed.program, lexed.diagnostic_locale)
+fn integer_rank(kind: TypeKind) -> Option<u8> {
+    match kind {
+        TypeKind::Byte => Some(0),
+        TypeKind::Short => Some(1),
+        TypeKind::Integer => Some(2),
+        TypeKind::Long => Some(3),
+        _ => None,
     }
+}
 
-    fn codes(output: &SemanticOutput) -> Vec<&'static str> {
-        output.diagnostics.iter().map(|d| d.code).collect()
-    }
-
-    #[test]
-    fn valid_entry_point_forms_have_no_diagnostics() {
-        let sources = [
-            "@lang en;\nfunction main() { display 1; return 0; }\n",
-            "@lang fr;\nfonction principal(vide) { afficher 1; returner 0; }\n",
-            "@lang fr;\nfonction principal(entier argumentC, texte argumentV[]) { returner 0; }\n",
-            "@lang en;\nfunction main(integer argumentC, string argumentV[]) { return 0; }\n",
-        ];
-        for source in sources {
-            let output = analyze_source(source);
-            assert!(
-                output.diagnostics.is_empty(),
-                "unexpected diagnostics for {source:?}: {:?}",
-                output.diagnostics
-            );
-        }
-    }
-
-    #[test]
-    fn header_free_hello_analyzes_and_includes_are_preserved() {
-        let hello =
-            analyze_source("@lang en;\nfunction main() { display \"Hello, World!\"; return 0; }\n");
-        assert!(hello.diagnostics.is_empty());
-        assert_eq!(hello.program.functions.len(), 1);
-        assert!(hello.program.includes.is_empty());
-
-        let with_include = analyze_source(
-            "@lang en;\n#include<lib.eh>\nfunction main() { display 1; return 0; }\n",
-        );
-        assert!(with_include.diagnostics.is_empty());
-        assert_eq!(with_include.program.includes.len(), 1);
-        assert_eq!(with_include.program.includes[0].path, "lib.eh");
-        assert!(!with_include.program.includes[0].span.is_empty());
-    }
-
-    #[test]
-    fn undefined_identifiers_are_localized() {
-        let french =
-            analyze_source("@lang fr;\nfonction principal() { afficher inconnu; returner 0; }\n");
-        assert_eq!(codes(&french), vec!["E-S0002"]);
-        assert!(french.diagnostics.as_slice()[0]
-            .message
-            .contains("non défini"));
-
-        let english = analyze_source("@lang en;\nfunction main() { display unknown; return 0; }\n");
-        assert_eq!(codes(&english), vec!["E-S0002"]);
-        assert!(english.diagnostics.as_slice()[0]
-            .message
-            .contains("undefined identifier"));
-    }
-
-    #[test]
-    fn duplicate_variables_parameters_and_functions_are_reported() {
-        let variable = analyze_source(
-            "@lang en;\nfunction main() { define integer x = 1; define integer x = 2; return 0; }\n",
-        );
-        assert_eq!(codes(&variable), vec!["E-S0001"]);
-        assert!(variable.diagnostics.as_slice()[0]
-            .message
-            .contains("duplicate variable `x`"));
-
-        let parameter =
-            analyze_source("@lang en;\nfunction integer f(integer a, integer a) { return 0; }\n");
-        assert_eq!(codes(&parameter), vec!["E-S0001"]);
-        assert!(parameter.diagnostics.as_slice()[0]
-            .message
-            .contains("duplicate parameter `a`"));
-
-        let parameter_local = analyze_source(
-            "@lang en;\nfunction integer f(integer x) { define integer x = 1; return 0; }\n",
-        );
-        assert_eq!(codes(&parameter_local), vec!["E-S0001"]);
-
-        let function = analyze_source(
-            "@lang en;\nfunction integer f() { return 0; }\nfunction integer f() { return 1; }\n",
-        );
-        assert_eq!(codes(&function), vec!["E-S0001"]);
-        assert!(function.diagnostics.as_slice()[0]
-            .message
-            .contains("duplicate function `f`"));
-    }
-
-    #[test]
-    fn nested_scopes_resolve_outer_names_and_shadowing_is_pending_but_allowed() {
-        let output = analyze_source(
-            "@lang en;\nfunction main() { define integer x = 1; { define integer x = 2; display x; } return 0; }\n",
-        );
-        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
-        let x_symbols = output
-            .symbols
-            .symbols()
-            .iter()
-            .filter(|symbol| symbol.name == "x")
-            .count();
-        assert_eq!(x_symbols, 2);
-    }
-
-    #[test]
-    fn entry_point_parameter_count_is_validated() {
-        let output = analyze_source("@lang en;\nfunction main(integer only) { return 0; }\n");
-        assert_eq!(codes(&output), vec!["E-S0003"]);
-        assert!(output.diagnostics.as_slice()[0].message.contains("found 1"));
-    }
-
-    #[test]
-    fn entry_point_parameter_types_are_validated() {
-        let first = analyze_source(
-            "@lang fr;\nfonction principal(texte argumentC, texte argumentV[]) { returner 0; }\n",
-        );
-        assert_eq!(codes(&first), vec!["E-S0004"]);
-        assert!(first.diagnostics.as_slice()[0]
-            .message
-            .contains("premier paramètre"));
-
-        let second = analyze_source(
-            "@lang en;\nfunction main(integer argumentC, string argumentV) { return 0; }\n",
-        );
-        assert_eq!(codes(&second), vec!["E-S0004"]);
-        assert!(second.diagnostics.as_slice()[0]
-            .message
-            .contains("array of `string`"));
-
-        let wrong_kind = analyze_source(
-            "@lang en;\nfunction main(integer argumentC, integer argumentV[]) { return 0; }\n",
-        );
-        assert_eq!(codes(&wrong_kind), vec!["E-S0004"]);
-    }
-
-    #[test]
-    fn pointer_program_resolves_and_keeps_pointer_assignment() {
-        let output = analyze_source(
-            "@lang en;\nfunction main() {\n    define integer age = 19;\n    define Pointer<integer> ptr = PointerAddress(age);\n    PointerValue(ptr) = 20;\n    display age;\n    return 0;\n}\n",
-        );
-        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
-        let function = &output.program.functions[0];
-        let has_pointer_assignment = function.body.statements.iter().any(|statement| {
-            matches!(
-                statement,
-                HirStmt::Assign(HirAssign {
-                    target: HirAssignTarget::PointerValue { .. },
-                    ..
-                })
-            )
-        });
-        assert!(has_pointer_assignment);
-    }
-
-    #[test]
-    fn type_ids_are_allocated_for_written_types() {
-        let output =
-            analyze_source("@lang en;\nfunction main() { define integer x = 1; return 0; }\n");
-        assert!(output.diagnostics.is_empty());
-        assert_eq!(output.types.len(), 1);
-        let x = output
-            .symbols
-            .symbols()
-            .iter()
-            .find(|symbol| symbol.name == "x")
-            .expect("x symbol");
-        let type_id = x.type_id.expect("variable type id");
-        match output.types.get(type_id).expect("type slot") {
-            TypeSlot::PendingSyntax(syntax) => assert_eq!(syntax.kind, TypeKind::Integer),
-        }
-    }
-
-    #[test]
-    fn symbol_categories_are_recorded() {
-        let output = analyze_source(
-            "@lang en;\nfunction main(integer argumentC, string argumentV[]) { define integer x = 1; return 0; }\n",
-        );
-        assert!(output.diagnostics.is_empty());
-        let entry = output
-            .symbols
-            .symbols()
-            .iter()
-            .find(|symbol| symbol.kind == SymbolKind::EntryPoint)
-            .expect("entry point");
-        assert_eq!(entry.name, "main");
-        assert_eq!(
-            output
-                .symbols
-                .symbols()
-                .iter()
-                .filter(|symbol| symbol.kind == SymbolKind::Parameter)
-                .count(),
-            2
-        );
-        assert!(output
-            .symbols
-            .symbols()
-            .iter()
-            .any(|symbol| symbol.kind == SymbolKind::Variable && symbol.name == "x"));
-    }
-
-    #[test]
-    fn missing_entry_point_is_not_yet_an_error() {
-        // Project/library files without an entry point must not be rejected until
-        // the project/library distinction is approved.
-        let output = analyze_source("@lang en;\nfunction integer helper() { return 1; }\n");
-        assert!(output.diagnostics.is_empty());
-        assert_eq!(output.program.functions.len(), 1);
-    }
-
-    #[test]
-    fn include_resolution_is_not_performed_yet() {
-        let output = analyze_source(
-            "@lang en;\n#include<does-not-exist.eh>\nfunction main() { display 1; return 0; }\n",
-        );
-        assert!(output.diagnostics.is_empty());
-        assert_eq!(output.program.includes[0].path, "does-not-exist.eh");
-    }
-
-    #[test]
-    fn semantic_codes_match_across_languages() {
-        let french =
-            analyze_source("@lang fr;\nfonction principal() { afficher inconnu; returner 0; }\n");
-        let english = analyze_source("@lang en;\nfunction main() { display unknown; return 0; }\n");
-        assert_eq!(codes(&french), codes(&english));
-        assert_eq!(codes(&french), vec!["E-S0002"]);
-        assert_ne!(
-            french.diagnostics.as_slice()[0].message,
-            english.diagnostics.as_slice()[0].message
-        );
-        assert_eq!(
-            french.diagnostics.as_slice()[0].severity,
-            english.diagnostics.as_slice()[0].severity
-        );
-        assert_eq!(
-            french.diagnostics.as_slice()[0].code,
-            english.diagnostics.as_slice()[0].code
-        );
-    }
-
-    #[test]
-    fn large_symbol_tables_are_supported_deterministically() {
-        let mut body = String::new();
-        for index in 0..500 {
-            body.push_str(&format!("    define integer v{index} = 1;\n"));
-        }
-        let source = format!("@lang en;\nfunction main() {{\n{body}    return 0;\n}}\n");
-        let first = analyze_source(&source);
-        let second = analyze_source(&source);
-        assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
-        assert!(
-            first
-                .symbols
-                .symbols()
-                .iter()
-                .filter(|symbol| symbol.kind == SymbolKind::Variable)
-                .count()
-                >= 500
-        );
-        assert_eq!(first.symbols.len(), second.symbols.len());
-        assert_eq!(first.types.len(), second.types.len());
-        let first_names: Vec<_> = first.symbols.symbols().iter().map(|s| &s.name).collect();
-        let second_names: Vec<_> = second.symbols.symbols().iter().map(|s| &s.name).collect();
-        assert_eq!(first_names, second_names);
-    }
-
-    #[test]
-    fn locale_is_respected_for_semantic_messages() {
-        let french = analyze(
-            &ec_parser::parse(
-                "@lang fr;\nfonction principal() { afficher inconnu; returner 0; }\n",
-                ec_lexer::lex_str(
-                    "@lang fr;\nfonction principal() { afficher inconnu; returner 0; }\n",
-                )
-                .tokens,
-                ec_lexer::LanguageMode::French,
-                Locale::French,
-            )
-            .program,
-            Locale::French,
-        );
-        assert!(french.diagnostics.as_slice()[0]
-            .message
-            .contains("non défini"));
-    }
+fn block_guarantees_return(block: &HirBlock) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        HirStmt::Return(_) => true,
+        HirStmt::Block(block) => block_guarantees_return(block),
+        _ => false,
+    })
 }
