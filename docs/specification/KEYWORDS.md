@@ -131,10 +131,12 @@ Per ADR-017, the following function names are approved:
 | Division | `division(a, b)` | `division(a, b)` |
 | Remainder | `modulo(a, b)` | `modulo(a, b)` |
 
-These are **standard-library functions or compiler-recognized intrinsics, not
-reserved keywords**, and they are not registered in the machine-readable
-registry yet. Traditional operators (`+ - * / %`) remain part of the language;
-both syntaxes must eventually share one arithmetic semantics.
+These are **standard-library functions provided by ELib Prelude**, automatically
+available without imports, and they are **not reserved keywords**; they are not
+registered in the machine-readable registry. Traditional operators
+(`+ - * / %`) remain part of the language; both syntaxes must eventually share
+one arithmetic semantics. The compiler may inline known Prelude functions only
+with observable equivalence.
 
 The previously proposed verb names (`additionner`, `soustraire`, `multiplier`,
 `diviser`, `add`, `subtract`, `multiply`, `divide`) are **superseded** and must

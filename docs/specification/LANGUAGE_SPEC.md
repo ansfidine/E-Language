@@ -117,7 +117,10 @@ Strings are UTF-8. Their runtime representation is **PENDING** (`OQ-01`).
 | Library inclusion | `#inclure<lib.eh>` | `#include<lib.eh>` |
 
 The include directive names a `.eh` header. Include search rules and path
-validation are **PENDING** (`OQ-13`).
+validation are **PENDING** (`OQ-13`); see
+`docs/architecture/INCLUDE_RESOLUTION.md`. Basic programs require **no include**
+and `lib.eh` is optional (ADR-018). The ELib Prelude is automatically available
+and is not imported.
 
 ### 4.6 Operators and punctuation
 
@@ -262,11 +265,13 @@ parenthesized expressions. Binary operators, floating literals and boolean/null
 literals are rejected explicitly until ADR-013/015 are approved; this is
 intentional and tested.
 
-**Mathematical functions (ADR-017):** the approved named functions (`addition`,
-`soustraction`/`subtraction`, `multiplication`, `division`, `modulo`) are not
-reserved keywords and are not implemented yet. They will be resolved by the
-semantic stage as standard-library functions or compiler intrinsics sharing one
-arithmetic semantics with the traditional operators.
+**Mathematical functions (ADR-017/018):** the approved named functions
+(`addition`, `soustraction`/`subtraction`, `multiplication`, `division`,
+`modulo`) are ordinary functions provided by the **ELib Prelude**, automatically
+available without imports, and are not reserved keywords. The compiler may
+inline/fold known Prelude functions only with observable equivalence. Traditional
+operators remain part of the language and must share one arithmetic semantics.
+Arithmetic is not implemented yet.
 
 ## 10. Pointers
 
@@ -323,6 +328,9 @@ E source (.e) → Lexer → Parser → AST → Semantic analysis → Type checke
 - No mandatory virtual machine, bytecode engine or garbage collector.
 - Generated C must be human-readable.
 - Native compiler toolchain: GCC or Clang, targeting C17.
+- The compiler automatically manages generated C header and linker
+  dependencies for ordinary functionality (ADR-018); users do not import
+  ordinary C headers manually.
 - The compiler binary is `ec` (see `COMPILER_ARCHITECTURE.md`).
 - The compiler MUST NOT be implemented as keyword replacement; it performs
   lexical, syntactic and semantic analysis (lexing is implemented; the rest is

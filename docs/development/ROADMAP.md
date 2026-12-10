@@ -46,11 +46,13 @@ adjusted through project governance.
 | M02 | Source reader, directive detection, bilingual lexer, tokens, spans, lexical diagnostics | **Implemented** (plus Order 002 corrections: bilingual diagnostics, UTF-8 source errors, audit regressions) |
 | M03 | Parser, AST, syntax error recovery | **Implemented** (shared AST, bilingual canonical parity, explicit rejections) |
 | M03.1 | Language syntax refinement: display/file-write separation, EC identity, math naming, ADR revisions, M04 plan | **Implemented** (Development Order 003) |
-| M04 | Semantic analysis: symbols, scopes, type checking | Planned (implementation plan ready) |
+| M04.1 | Semantic infrastructure: symbols, scopes, resolution, signatures, HIR, localized diagnostics | **Implemented** (Development Order 004) |
+| M04.2 | Type checking: literals, assignment, returns, display, pointers, Prelude resolution | Planned (gated by ADR approvals) |
 | M05 | C17 code generation, GCC/Clang integration, `.eo` objects, native executables | Planned |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
-execute natively (acceptance criterion).
+execute natively (acceptance criterion). The ELib Prelude and arithmetic remain
+gated by the ADR approval package.
 
 ## Phase 2 — Core programming (M06–M08)
 
@@ -139,9 +141,11 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of M03.1 and the ADR/overflow decisions in
-   `PROJECT_STATUS.md`.
-2. Approve or amend ADR-009 through ADR-017, especially the ADR-010 overflow
-   model and the ADR-017 arithmetic architecture.
-3. Review the M04 semantic-analysis plan (`docs/development/M04_SEMANTIC_PLAN.md`)
-   and begin M04 once the gating decisions are approved.
+1. Owner/architect review of M04.1 and the ADR-009…018 approval package.
+2. Approve or amend ADR-009 through ADR-018, especially the ADR-010 overflow
+   model, ADR-014 conversion syntax and the ADR-018 Prelude/include details.
+3. Review the ELib architecture, include-resolution and approval-package
+   documents; resolve OQ-27…OQ-30.
+4. Begin M04.2 type checking once the approved subset is frozen.
+5. Plan ELib Prelude bootstrap and arithmetic implementation after type/codegen
+   prerequisites.

@@ -1,8 +1,8 @@
 # M04 — Semantic Analysis Implementation Plan
 
-**Status:** Planned — preparation document for Development Order 003 §17.
-**No semantic-analysis code is implemented yet.** M04 remains gated by the
-unresolved decisions listed in §8.
+**Status:** **M04.1 implemented** (semantic infrastructure: symbols, scopes,
+resolution, signatures, HIR, localized diagnostics). **M04.2 planned** and
+gated by the unresolved type/arithmetic/library decisions.
 
 ## 1. Goal
 
@@ -47,8 +47,8 @@ diagnostics. The existing parser/AST API remains the single source of structure.
 
 ```text
 compiler/
-├── semantic/   # scopes, symbols, resolution, validation   (new, M04)
-└── types/      # type representation, type checker         (new, M04)
+├── semantic/   # scopes, symbols, resolution, validation   (implemented M04.1)
+└── types/      # type representation, type checker         (type IDs M04.1; checking M04.2)
 ```
 
 Design constraints:
@@ -59,9 +59,31 @@ Design constraints:
   message-catalog architecture.
 - No `unsafe`, std-only dependencies unless a new ADR approves otherwise.
 
+### 4.1 Implemented in M04.1
+
+- **`ec-types`**: stable `TypeId`, `TypeTable`, `TypeSlot::PendingSyntax`; every
+  written type occurrence gets an ID while semantic type kinds remain gated.
+- **`ec-semantic`**:
+  - stable `SymbolId` / `ScopeId`,
+  - program, function and block scopes,
+  - symbol categories (variable, parameter, function, entry point),
+  - declaration spans and optional type IDs,
+  - duplicate declaration detection per scope,
+  - identifier resolution through parent scopes,
+  - undefined identifier diagnostics,
+  - entry-point and function signature validation (parameter duplicates,
+    entry-point parameter count/types),
+  - resolved HIR with symbol/scope/type IDs and expression categories,
+  - localized semantic diagnostics (`E-S0001`–`E-S0004`),
+  - CLI integration: `ec check` now runs lexer → parser → semantic analysis.
+- Known policy gaps (deliberately pending): shadowing policy, missing-entry-point
+  requirement for library-style files, include/module resolution, type checking.
+  Current behavior: shadowing of outer scopes is allowed; a file without an entry
+  point is accepted; includes are retained but not resolved.
+
 ## 5. Typed representation
 
-Two options must be compared before implementation:
+Two options were compared:
 
 ### Option A — Side tables over the existing AST
 
@@ -75,16 +97,15 @@ Two options must be compared before implementation:
 - Lower the parser AST into a typed intermediate representation (fresh IDs,
   resolved symbols, explicit types).
 - Cleaner for M05 and future optimisations; more code.
-- Recommendation: **lowering into a typed HIR** in M04, while keeping the parser
-  AST immutable. The canonical AST parity tests remain valid for the parser
-  stage; the semantic stage adds its own parity tests.
 
-Either option must preserve source spans and expose stable identifiers for
-diagnostics and M05.
+**Selected and implemented in M04.1:** Option B. `ec-semantic` lowers the AST
+into `HirProgram` with symbol IDs, scope IDs, pending type IDs, expression
+categories and assignment targets while keeping the parser AST immutable. The
+semantic type kinds remain pending for M04.2.
 
 ## 6. Work packages
 
-### M04.1 — Symbols and scopes
+### M04.1 — Symbols and scopes (implemented)
 
 - Symbol table with lexical scopes (program, function, block).
 - Declarations: variables, parameters, functions, entry point.
@@ -96,7 +117,7 @@ diagnostics and M05.
 - Function signatures: names, parameter types, array parameters, return types.
 - Top-level declaration policy per OQ-12 (parser currently rejects).
 
-### M04.2 — Type checking
+### M04.2 — Type checking (planned)
 
 - Type representation mirroring `ec_ast::TypeKind`, including nested pointers.
 - Variable declaration: initializer type assignability.
@@ -121,11 +142,11 @@ diagnostics and M05.
 - No semantic diagnostic may be emitted for a feature that is explicitly
   unsupported by the parser; the parser diagnostic remains authoritative.
 
-### M04.4 — Integration
+### M04.4 — Integration (implemented for M04.1)
 
-- `ec check` runs lexer → parser → semantics; exit 1 on any error.
-- Distinct CLI wording once semantics exists ("no lexical, syntax or semantic
-  errors").
+- `ec check` runs lexer → parser → semantic analysis; exit 1 on any error.
+- Success wording: "no lexical, syntax or symbol-resolution errors" — it does
+  not claim type checking.
 - `ec build` remains out of scope until M05.
 
 ## 7. Testing strategy
@@ -152,6 +173,11 @@ Additional suites:
 - semantic parity fixtures (FR/EN AST → semantic result),
 - regression suite reuse from lexer/parser.
 
+**Implemented in M04.1:** symbol/scope/duplicate/undefined/signature tests, FR/EN
+localized diagnostics, pointer resolution, HIR symbol/type IDs, deterministic
+large symbol tables, and CLI integration tests. Type-checking tests remain
+future work.
+
 ## 8. Dependencies on unresolved decisions
 
 | Decision | Blocks |
@@ -164,13 +190,15 @@ Additional suites:
 | ADR-014 conversion policy/syntax | Assignment compatibility and explicit conversions |
 | ADR-015 precedence/evaluation order | Expression typing and evaluation semantics |
 | ADR-017 arithmetic architecture | Named math resolution and operator equivalence |
+| ADR-018 library architecture | Prelude resolution, exports, includes, native dependencies |
 | OQ-01/OQ-02/OQ-09/OQ-17/OQ-18 | Types, strings, null, characters |
 | OQ-27 file writing | `ecrire`/`write` semantics (remains `E-P0109`) |
-| OQ-28 arithmetic implementation | Builtins vs ELib, overloads, errors |
+| OQ-28 arithmetic implementation | Prelude vs intrinsic details, overloads, errors |
+| OQ-29 Prelude bootstrap/export metadata | Automatic Prelude availability and bilingual library symbols |
+| OQ-30 include resolution/native dependencies | Module resolution, FFI and compiler-managed C dependencies |
 
-M04.1 (scopes/symbols/resolution) can begin once M03.1 is approved, because it
-does not depend on numeric/string semantics. M04.2 type checking must wait for
-the type/arithmetic decisions it exercises.
+**M04.1 is implemented** and does not depend on numeric/string semantics. M04.2
+type checking must wait for the type/arithmetic decisions it exercises.
 
 ## 9. Risks
 
@@ -182,13 +210,23 @@ the type/arithmetic decisions it exercises.
 - Deeply nested typed structures: reuse parser depth limits and test large
   programs.
 
-## 10. Exit criteria for M04
+## 10. Exit criteria
 
-- Symbol resolution and duplicate detection implemented and tested in both modes.
+### M04.1 — achieved
+
+- Symbol resolution and duplicate detection implemented and tested in both
+  modes.
+- Entry-point/function signature validation implemented for the approved subset.
+- `ec check` performs semantic resolution on the supported subset.
+- All implemented semantic diagnostics localized with stable `E-S` codes.
+- FR/EN semantic code/behavior parity verified.
+- Deterministic symbol/type IDs and large-table tests pass.
+- No disputed type semantics implemented.
+
+### M04.2 — pending
+
 - Approved type rules implemented; disputed rules remain rejected with explicit
   diagnostics.
-- `ec check` performs semantic validation on the supported subset.
-- All semantic diagnostics localized with stable codes.
-- FR/EN semantic parity fixtures pass.
+- Assignment/return/display/pointer type checking and Prelude resolution tested.
 - Full quality gates and three-platform CI pass.
 - No C code generation claimed or started prematurely.

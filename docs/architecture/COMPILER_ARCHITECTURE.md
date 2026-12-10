@@ -30,10 +30,10 @@ E source (.e)
 [3] Parser → AST                                 ── implemented (M03)
    │
    ▼
-[4] Semantic analysis (symbols, scopes)          ── planned M04
+[4] Semantic analysis (symbols, scopes, resolution) ── implemented (M04.1)
    │
    ▼
-[5] Type checker                                 ── planned M04
+[5] Type checker                                 ── planned M04.2
    │
    ▼
 [6] C17 code generator                           ── planned M05
@@ -56,10 +56,11 @@ real analysis.
 | `compiler/lexer` | `ec-lexer` | Bilingual lexer, keyword registry, literal handling | Implemented |
 | `compiler/ast` | `ec-ast` | Shared AST and canonical bilingual rendering | Implemented (M03) |
 | `compiler/parser` | `ec-parser` | Recursive-descent parser, syntax diagnostics | Implemented (M03) |
-| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Lexical + syntax check |
-| `compiler/semantic` | planned | Symbol tables, scopes, resolution | M04 |
-| `compiler/types` | planned | Type checker | M04 |
+| `compiler/types` | `ec-types` | Stable type IDs and pending type slots | Implemented (M04.1) |
+| `compiler/semantic` | `ec-semantic` | Symbol tables, scopes, resolution, signature validation, HIR | Implemented (M04.1) |
+| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Lexical + syntax + symbol resolution |
 | `compiler/codegen` | planned | C17 backend | M05 |
+| `elib/` | planned | ELib Prelude and standard library | After M05/arithmetic approval |
 
 Directories and crates are added progressively; no empty placeholder crates are
 committed.
@@ -76,6 +77,9 @@ committed.
 | `TokenKind` | `ec-lexer` | Mode-independent token universe; keyword variants shared by both modes |
 | `Token` | `ec-lexer` | `TokenKind` + `Span` |
 | `LexOutput` | `ec-lexer` | Detected mode, tokens, diagnostics |
+| `SymbolId` / `ScopeId` / `TypeId` | `ec-semantic` / `ec-types` | Stable identifiers for declarations, scopes and written types |
+| `SymbolTable` / `Scope` / `Symbol` | `ec-semantic` | Declarations, categories, scopes, lookup |
+| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Resolved HIR with symbol, scope and pending type IDs |
 
 Design notes:
 
@@ -143,6 +147,19 @@ casually.
 | `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
 | `E-P0110` | Nesting too deep (stack-safety guard) |
 
+### 5.2 Implemented semantic codes (M04.1)
+
+| Code | Meaning |
+|---|---|
+| `E-S0001` | Duplicate declaration in the same scope |
+| `E-S0002` | Undefined identifier |
+| `E-S0003` | Invalid entry-point parameter count |
+| `E-S0004` | Invalid entry-point parameter type |
+
+`E-T` codes are reserved for M04.2 type checking. Semantic messages and notes
+are localized through `compiler/semantic/src/messages.rs` using the same
+architecture as the lexer/parser catalogs.
+
 ### 5.3 Rendering
 
 Plain text, no colors, CI friendly:
@@ -167,7 +184,8 @@ Messages and notes are **localized** through a single message catalog
   explicitly via `ec check <file> --diag-lang fr|en` (default English).
 
 The diagnostic engine is never duplicated per language: only the message
-catalog has translations.
+catalog has translations. The parser and semantic catalogs follow the same
+pattern.
 
 ### 5.4 Source decoding
 
@@ -217,7 +235,7 @@ Current commands:
 ec --version        # print version
 ec --help           # usage
 ec check <file> [--diag-lang fr|en]
-                    # lexical and syntax check (semantic checks arrive M04)
+                    # lexical, syntax and symbol-resolution check (type checking M04.2)
 ```
 
 Exit codes:
@@ -279,7 +297,10 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | Parser unit tests + canonical AST checks | `compiler/parser/src/parser.rs` | Implemented |
 | Parser bilingual fixtures (AST parity) | `compiler/parser/tests/bilingual_parity.rs` | Implemented |
 | Nesting-depth and large-program parser stress tests | `compiler/parser/src/parser.rs` | Implemented |
-| Semantic/codegen tests | planned `tests/` subdirectories | M04+ |
+| Semantic unit tests (symbols, scopes, resolution, signatures) | `compiler/semantic/src/analyzer.rs` | Implemented (M04.1) |
+| Type-table tests | `compiler/types/src/lib.rs` | Implemented (M04.1) |
+| Semantic CLI tests | `compiler/cli/tests/cli.rs` + `tests/semantic/fixtures/` | Implemented |
+| Semantic/codegen tests | planned `tests/` subdirectories | M04.2+ |
 | Golden C output + native execution | planned | M05+ |
 | Fuzzing / regression suites | planned | M26 |
 

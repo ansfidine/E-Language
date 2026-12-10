@@ -18,9 +18,10 @@ concepts to learn.
 | Slogan | Easy to learn. Ready for C. |
 
 > **Status: pre-alpha.** The compiler front end includes a bilingual lexer,
-> localized diagnostics and a parser/AST with enforced French/English parity.
-> Semantic analysis and C generation are next. Nothing here is usable for real
-> programs yet.
+> localized diagnostics, a parser/AST and the M04.1 semantic infrastructure
+> (symbol tables, scopes, resolution, signature checks). Type checking, the
+> ELib Prelude, arithmetic and C generation are next. Nothing here is usable for
+> real programs yet.
 
 ## Philosophy
 
@@ -43,7 +44,6 @@ changes:
 
 ```c
 @lang fr;
-#inclure<lib.eh>
 
 fonction principal() {
     definir entier age = 19;
@@ -54,7 +54,6 @@ fonction principal() {
 
 ```c
 @lang en;
-#include<lib.eh>
 
 function main() {
     define integer age = 19;
@@ -72,7 +71,6 @@ French:
 
 ```c
 @lang fr;
-#inclure<lib.eh>
 
 fonction principal() {
     afficher "Bonjour le monde !";
@@ -84,13 +82,17 @@ English:
 
 ```c
 @lang en;
-#include<lib.eh>
 
 function main() {
     display "Hello, World!";
     return 0;
 }
 ```
+
+Basic programs require **no include**. `lib.eh` is optional. The ELib Prelude
+(`addition`, `soustraction`/`subtraction`, `multiplication`, `division`,
+`modulo`) is planned as automatically available E functions — not keywords —
+once arithmetic is implemented (ADR-017/018).
 
 The approved design reserves `afficher` / `display` for screen output and
 `ecrire` / `write` for file writing. File I/O syntax and implementation are
@@ -108,9 +110,12 @@ approved. `ecrire` / `write` must never silently print to the console.
 | [Pointers](docs/specification/POINTERS.md) | Pointer types and intrinsics |
 | [Bilingual rules](docs/specification/BILINGUAL_RULES.md) | Parity rules and invariants |
 | [Compiler architecture](docs/architecture/COMPILER_ARCHITECTURE.md) | Pipeline, crates, diagnostics, CLI |
+| [ELib architecture](docs/architecture/ELIB_ARCHITECTURE.md) | Prelude, libraries, bilingual exports, bootstrap |
+| [Include resolution](docs/architecture/INCLUDE_RESOLUTION.md) | Proposed include/module search and security rules |
 | [Roadmap](docs/development/ROADMAP.md) | Phases, milestones and releases |
 | [Project status](docs/development/PROJECT_STATUS.md) | Current state and open questions |
-| [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Planned symbol tables, scopes and type checking |
+| [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Symbol tables, scopes and planned type checking |
+| [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Decisions requested for ADR-009 through ADR-015 |
 | [ADRs](docs/adr/) | Architecture decision records |
 
 ## Repository layout
@@ -121,10 +126,11 @@ compiler/
 ├── lexer/         # Bilingual lexer and keyword registry          (implemented)
 ├── ast/           # Shared AST and canonical rendering            (implemented)
 ├── parser/        # Recursive-descent parser                      (implemented)
-├── cli/           # `ec` command-line interface (lexical + syntax)
-├── semantic/      # (planned, M04)
-├── types/         # (planned, M04)
+├── types/         # Type IDs and pending type slots               (M04.1)
+├── semantic/      # Symbols, scopes, resolution, signature checks (M04.1)
+├── cli/           # `ec` CLI: lexical + syntax + symbol resolution
 └── codegen/       # (planned, M05)
+elib/              # (planned) Prelude, headers, libraries, native bindings
 docs/              # Specification, architecture, ADRs, roadmap
 examples/          # Reference programs (fr/ en/); future references marked
 tests/             # Shared fixtures (bilingual parity, invalid programs)

@@ -35,6 +35,33 @@ Milestone numbers refer to the Master Development Specification v1.0.
   ADR-016); EC (Easy C) identity synchronized; approved mathematical function
   naming documented (ADR-017); ADR-009…015 revised; parser nesting guard
   (`E-P0110`); future arithmetic reference programs added; M04 semantic plan.
+- **M04.1 — Semantic infrastructure (Order 004)**: `ec-types` (stable type IDs
+  and pending type slots) and `ec-semantic` (symbol tables, program/function/
+  block scopes, duplicate detection, identifier resolution, entry-point and
+  signature validation, resolved HIR, localized `E-S` diagnostics). `ec check`
+  now runs lexer → parser → semantic resolution.
+- **Library architecture (Order 004)**: ADR-018 (Prelude/four-layer library
+  architecture), revised ADR-017 (ELib Prelude primary, no intrinsic-first
+  arithmetic), ELib architecture, include-resolution proposal and ADR-009…015
+  approval package. Header-free Hello World and arithmetic references; future
+  student-management reference programs.
+- **Tests (M04.1)**: semantic symbol/scope/resolution/signature diagnostics,
+  pointer resolution, type IDs, large symbol tables, determinism, CLI semantic
+  errors, include retention, header-free parity.
+
+### Changed (Development Order 004)
+
+- **ADR-017 revised:** named arithmetic functions are provided by ELib Prelude,
+  not primarily by compiler intrinsics. Core operators remain compiler semantics;
+  one arithmetic engine; inlining allowed only with observable equivalence.
+- Basic Hello World and arithmetic reference examples require **no include**;
+  `lib.eh` is optional and the Prelude is automatically available once
+  arithmetic is implemented.
+- `ec check` now performs lexical, syntax and **symbol-resolution** validation;
+  success wording explicitly avoids claiming type checking.
+- `argumentC`/`argumentV` remain documentation conventions; entry-point
+  signatures are validated when present.
+- CLI semantic diagnostics reuse the localized catalog architecture.
 
 ### Changed (M03.1)
 
@@ -87,12 +114,14 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Notes
 
-- Lexical analysis, bilingual diagnostics, parser/AST and the CLI lexical +
-  syntax check are implemented; semantic analysis and C generation are planned
-  (M04–M05).
-- Unsupported syntax is rejected explicitly with `E-P` diagnostics; recognition
-  of a keyword does not imply support.
-- ADR-009 and the ADR-010…015 type-system proposals await owner approval; no
-  proposed semantics are implemented as frozen behaviour.
-- Parser and semantic diagnostics reuse the same localization architecture as
-  the lexical stage (semantic messages arrive with M04).
+- Lexical analysis, bilingual diagnostics, parser/AST and M04.1 semantic
+  infrastructure are implemented. Type checking (M04.2), ELib Prelude,
+  arithmetic and C generation remain future work.
+- Unsupported syntax is rejected explicitly with `E-P`/`E-S` diagnostics;
+  recognition of a keyword does not imply support.
+- ADR-009…018 await owner decisions where noted; no proposed semantics are
+  implemented as frozen behaviour.
+- Include/module resolution, file I/O and library auto-import are documented
+  proposals only; `#inclure<lib.eh>` is parsed but not resolved.
+- Library functions are not lexer keywords; Prelude/bilingual exports will be
+  data-driven.

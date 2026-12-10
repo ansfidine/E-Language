@@ -1,8 +1,9 @@
 # Bilingual Rules — v0.1 (draft)
 
 **Status:** Approved architecture (ADR-003, Master Specification §5).
-**Implementation status:** lexer parity and parser/AST parity are implemented
-and test-enforced; semantic parity (types) follows with M04.
+**Implementation status:** lexer token parity, parser/AST parity and M04.1
+symbol-resolution parity are implemented and test-enforced; semantic type parity
+follows with M04.2.
 
 ## 1. The parity contract
 

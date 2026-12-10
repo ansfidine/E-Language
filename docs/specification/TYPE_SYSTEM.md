@@ -113,9 +113,12 @@ Recursion is allowed.
 
 ## 6. Implementation status
 
-- No type checker exists yet (planned M04).
+- M04.1 allocates stable pending `TypeId`s for written types; no semantic type
+  kinds are assigned yet (M04.2).
+- Semantic symbol resolution, scopes and signature checks are implemented.
+- No type checker exists yet (planned M04.2).
 - The lexer recognises type **names** only; it assigns no semantics.
-- The parser (M03) preserves types syntactically; it performs no typing.
+- The parser preserves types syntactically; it performs no typing.
 - All C mappings and numeric semantics in this document are **proposals**.
 
 ## 7. Educational diagnostics (later)

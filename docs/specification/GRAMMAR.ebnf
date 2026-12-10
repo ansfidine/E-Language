@@ -13,6 +13,10 @@
    and precedence decisions are approved. Top-level declarations are rejected
    (OQ-12). Nesting depth is bounded (E-P0110).
 
+   Basic programs require no include and `lib.eh` is optional (ADR-018). The
+   ELib Prelude is automatically available. Quoted include paths and module
+   resolution are proposed only (docs/architecture/INCLUDE_RESOLUTION.md).
+
    Terminals are written as "fr" | "en" pairs: the active language mode
    supplies exactly one spelling. The directive selects the mode.
 
