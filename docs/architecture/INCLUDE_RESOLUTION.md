@@ -104,8 +104,9 @@ explicit standard library; basic programs and arithmetic do not require it.
 
 | Item | Status |
 |---|---|
-| Header-free basic programs | **Approved** (ADR-018) |
+| Header-free basic programs | **Approved/implemented** (ADR-018) |
 | Angle include parsing | Implemented for the lexer/parser subset |
+| Unresolved include handling | **Implemented as warning `E-S0005`**; `ec check` reports partial semantics |
 | Quoted include syntax | **Proposed** |
 | Search order | **Proposed** |
 | Module metadata/export validation | **Proposed** |

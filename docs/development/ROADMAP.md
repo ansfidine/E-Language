@@ -11,7 +11,7 @@ adjusted through project governance.
 | Release | Scope | Milestones | Status |
 |---|---|---|---|
 | v0.0.1 | Foundation | M00–M01 | **In review** |
-| v0.1.0 | First working compiler | M02–M05 | In progress (front end done; semantics and codegen next) |
+| v0.1.0 | First working compiler | M02–M05 | In progress (frontend + typed semantics done; native backend next) |
 | v0.2.0 | Core programming | M06–M08 | Planned |
 | v0.3.0 | Data structures | M09 | Planned |
 | v0.4.0 | Pointers and memory | M10 | Planned |
@@ -47,12 +47,13 @@ adjusted through project governance.
 | M03 | Parser, AST, syntax error recovery | **Implemented** (shared AST, bilingual canonical parity, explicit rejections) |
 | M03.1 | Language syntax refinement: display/file-write separation, EC identity, math naming, ADR revisions, M04 plan | **Implemented** (Development Order 003) |
 | M04.1 | Semantic infrastructure: symbols, scopes, resolution, signatures, HIR, localized diagnostics | **Implemented** (Development Order 004) |
-| M04.2 | Type checking: literals, assignment, returns, display, pointers, Prelude resolution | Planned (gated by ADR approvals) |
-| M05 | C17 code generation, GCC/Clang integration, `.eo` objects, native executables | Planned |
+| M04.2 | Type system: primitives, pointers, literals, arithmetic, conversions, calls, Prelude, typed HIR | **Implemented** (Development Order 005; runtime checks/codegen M05) |
+| M05 | C17 code generation, checked runtime, GCC/Clang integration, `.eo` objects, native executables | Planned (architecture ready) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
-execute natively (acceptance criterion). The ELib Prelude and arithmetic remain
-gated by the ADR approval package.
+execute natively (acceptance criterion). The ELib Prelude source/bootstrap and
+checked runtime lowering are part of M05; the front end and type checker are
+ready.
 
 ## Phase 2 — Core programming (M06–M08)
 
@@ -141,11 +142,14 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of M04.1 and the ADR-009…018 approval package.
-2. Approve or amend ADR-009 through ADR-018, especially the ADR-010 overflow
-   model, ADR-014 conversion syntax and the ADR-018 Prelude/include details.
-3. Review the ELib architecture, include-resolution and approval-package
-   documents; resolve OQ-27…OQ-30.
-4. Begin M04.2 type checking once the approved subset is frozen.
-5. Plan ELib Prelude bootstrap and arithmetic implementation after type/codegen
-   prerequisites.
+1. Owner/architect review of M04.2, the typed HIR, Prelude integration and the
+   ADR-009…020 decision record.
+2. Review and merge the stacked PRs (lexer, parser, semantic) in order; no merge
+   without approval.
+3. Review `docs/development/M05_CODEGEN_PLAN.md` and issue the M05 development
+   order; do not start C code generation before approval.
+4. Resolve remaining gated items: dynamic strings, null semantics, include
+   resolution, file I/O, Prelude bootstrap/FFI, arithmetic overloads, remaining
+   grammar decisions.
+5. Plan M05 milestones: emitter skeleton, checked arithmetic/runtime, calls and
+   Prelude lowering, pointers/toolchain, strings/source mapping, full test suite.

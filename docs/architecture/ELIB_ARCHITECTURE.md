@@ -218,10 +218,11 @@ are added progressively; no empty placeholder implementations.
 | Item | Status |
 |---|---|
 | Four-layer architecture | **Approved** (ADR-018) |
-| Automatic Prelude availability | **Approved direction**; implementation deferred |
-| Bilingual export metadata | **Proposed**; format/resolution pending |
+| Automatic Prelude availability | **Approved**; integer signatures integrated in M04.2 |
+| Prelude E source | **Reference validated** (parses/type-checks in tests); native bootstrap M05 |
+| Bilingual export metadata | **Proposed format**; minimal canonical-signature mapping implemented |
 | Header organization | **Proposed** |
-| Include/module resolution | **Proposed** (`INCLUDE_RESOLUTION.md`) |
+| Include/module resolution | **Proposed**; unresolved includes are explicit warnings |
 | Custom library build selection | **Proposed** |
 | Native dependency resolution | **Approved direction**; M05 implementation |
-| Prelude source/bootstrap | **Reference only** until arithmetic/codegen approved |
+| Prelude bootstrap | Documented; **pending M05** |

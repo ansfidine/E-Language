@@ -97,17 +97,18 @@ ident_continue = letter | digit | "_" ;
 | Kind | Syntax | Notes |
 |---|---|---|
 | Integer | `19`, `0`, `1234` | Decimal digits only. PENDING: hex/binary/separators (`OQ-10`) |
-| Floating point | `3.14`, `0.5` | A dot must be followed by a digit. PENDING: exponent notation |
-| String | `"Ansfidine"` | Escapes per ADR-009 |
-| Character | `'A'`, `'\n'` | Exactly one character `OQ-18` |
+| Floating point | `3.14`, `0.5` | A dot must be followed by a digit; exponent notation PENDING |
+| String | `"Ansfidine"` | UTF-8; escapes per ADR-009 |
+| Character | `'A'`, `'\n'`, `'😀'` | Exactly one Unicode scalar value (ADR-011/018) |
 | Boolean | `vrai` / `true`, `faux` / `false` | Keyword literals |
 | Null | `nul` / `null` | Null pointer literal; typing PENDING (`OQ-17`) |
 
-Escapes implemented as the proposed default (ADR-009): `\n`, `\t`, `\r`, `\\`,
-`\"`, `\'`, `\0`. An unknown escape is an error (`E-L0203`) and the literal is
-kept best-effort for error recovery.
+Escapes per ADR-009: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`. An unknown escape
+is an error (`E-L0203`) and the literal is kept best-effort for error recovery.
 
-Strings are UTF-8. Their runtime representation is **PENDING** (`OQ-01`).
+Strings are immutable UTF-8 with explicit byte length (ADR-012). Dynamic
+allocation/ownership remains PENDING; only literals and literal-initialized
+variables are supported in M04.2.
 
 ### 4.5 Directives
 
@@ -124,7 +125,7 @@ and is not imported.
 
 ### 4.6 Operators and punctuation
 
-Approved symbols (grammar and precedence for expressions are PENDING, `OQ-09`):
+Approved/tokenized symbols:
 
 ```text
 { } ( ) [ ] ; , : .
@@ -132,6 +133,10 @@ Approved symbols (grammar and precedence for expressions are PENDING, `OQ-09`):
 ```
 
 `=` is assignment; `==` is equality. There is no `===`.
+
+Arithmetic `+ - * / %` and unary `+ -` are implemented with C17 precedence
+(ADR-015). Comparison, logical, bitwise, shift and member/index operators are
+reserved but **not implemented**; the parser rejects them explicitly (`E-P0106`).
 
 ## 5. Variable declarations
 
@@ -215,13 +220,16 @@ function integer addition(integer a, integer b) {
 }
 ```
 
-Rules (initial implementation):
+Rules (implemented in M04.2 for the supported subset):
 
 1. Explicit return type and explicit parameter types.
-2. A non-`vide`/`void` function must return a value on every reachable path
-   (semantic milestone, M04).
-3. Recursion is allowed.
-4. Prototypes and header declarations are **PENDING** (`OQ-24`).
+2. A non-`vide`/`void` function must return a value; returns are type-checked.
+   Missing-return analysis currently covers the supported straight-line/nested
+   block subset (no control flow yet).
+3. Recursion and forward references are allowed and type-checked.
+4. Function calls are supported: argument count and types are validated against
+   the signature; no overloading or generics.
+5. Prototypes and header declarations are **PENDING** (`OQ-24`).
 
 ## 8. Statements
 
@@ -229,49 +237,61 @@ Approved for the initial compiler line:
 
 | Statement | Form | Status |
 |---|---|---|
-| Declaration | `definir entier x = 1;` / `define integer x = 1;` | Approved |
-| Assignment | `x = 2;` | Approved; expression grammar pending |
-| Return | `returner expr;` / `return expr;` | Approved |
-| Output | `afficher expr;` / `display expr;` | Approved (ADR-016); formatting pending (`OQ-11`) |
+| Declaration | `definir entier x = 1;` / `define integer x = 1;` | Approved; typed in M04.2 |
+| Assignment | `x = 2;` | Approved; type-checked |
+| Return | `returner expr;` / `return expr;` | Approved; type-checked |
+| Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; formatting pending (`OQ-11`) |
 | File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `choisir`/`switch`, `cas`/`case`, `defaut`/`default` | Vocabulary approved; grammar pending (`OQ-15`) |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | Vocabulary approved; grammar pending (`OQ-15`) |
 
-**M03 implementation status:** declarations, assignment, return, display
-(`afficher`/`display`) and blocks parse in both modes. File writing
-(`ecrire`/`write`) is reserved and **rejected explicitly** (`E-P0109`); it is
-never treated as console output. The pending rows above (input, conditionals,
-loops) and the `fixe`/`const` declaration are **rejected explicitly** with
-`E-P` diagnostics; they are never silently parsed as something else.
+**M04.2 implementation status:** declarations, assignment, return, display and
+blocks are parsed and type-checked. File writing remains explicitly rejected
+(`E-P0109`). Pending rows (input, conditionals, loops) and `fixe`/`const`
+remain explicit `E-P` rejections.
 
-## 9. Expressions — PENDING precedence
+## 9. Expressions (implemented subset)
 
-Operator precedence is **not yet approved** (`OQ-09`). The compiler front end
-currently tokenizes the C-family operator symbols listed in §4.6. A C-compatible
-precedence table is proposed for approval in `docs/adr/` review discussions;
-implementation must wait for approval.
+The following expression forms are implemented and type-checked in both modes:
 
-Assignment target grammar must support pointer intrinsics as lvalues:
+- integer, floating-point, boolean, character and string literals;
+- identifiers and parenthesized expressions;
+- unary `+` and `-`;
+- binary `+ - * / %` with C17 precedence (unary, then `* / %`, then `+ -`) and
+  left associativity;
+- ordinary function calls with argument count/type validation;
+- explicit conversions `convertir<T>(expr)` / `convert<T>(expr)`;
+- pointer intrinsics (`PointeurAdresse`/`PointerAddress`,
+  `PointeurValeur`/`PointerValue`) including writable dereference targets.
+
+Assignment target grammar supports variables and pointer dereferences:
 
 ```c
 PointeurValeur(ptr) = 20;
 ```
 
-**M03 implementation status:** the parser implements integer and string
-literals, identifiers, pointer intrinsics (`PointerAddress`, `PointerValue`) and
-parenthesized expressions. Binary operators, floating literals and boolean/null
-literals are rejected explicitly until ADR-013/015 are approved; this is
-intentional and tested.
+Integer arithmetic is checked: constant expressions producing overflow,
+division/remainder by zero, `INT_MIN / -1` and invalid unary negation are
+rejected at compile time; non-constant runtime checks are required in M05.
+Integer division truncates toward zero; the remainder sign follows the dividend.
+Floating-point division by zero follows IEEE-754 (ADR-011), not the integer rule.
 
-**Mathematical functions (ADR-017/018):** the approved named functions
-(`addition`, `soustraction`/`subtraction`, `multiplication`, `division`,
-`modulo`) are ordinary functions provided by the **ELib Prelude**, automatically
-available without imports, and are not reserved keywords. The compiler may
-inline/fold known Prelude functions only with observable equivalence. Traditional
-operators remain part of the language and must share one arithmetic semantics.
-Arithmetic is not implemented yet.
+Comparisons, logical operators, bitwise operators, member access, indexing and
+assignment expressions are **not implemented**; they are rejected explicitly.
+
+**Conversion policy (ADR-014):** value-preserving implicit widening only; explicit
+conversion for narrowing, float→integer (truncates toward zero) and other
+supported pairs. Out-of-range constants, NaN/infinity→integer, boolean→numeric
+and pointer conversions are rejected.
+
+**Mathematical functions (ADR-017/018/019):** `addition`,
+`soustraction`/`subtraction`, `multiplication`, `division`, `modulo` are
+ordinary integer functions from ELib Prelude, automatically available in both
+modes, resolved through the prelude symbol scope and type-checked against their
+signatures. They are not keywords. Operator and named-function arithmetic share
+one semantic model.
 
 ## 10. Pointers
 
@@ -284,21 +304,30 @@ Pointers are approved and specified in `POINTERS.md`:
 
 Traditional C `*` / `&` notation is outside the approved initial syntax.
 
-## 11. Types
+## 11. Types (implemented subset)
 
-Type names and intended C mappings are listed in `TYPE_SYSTEM.md` and
-`KEYWORDS.md`. The following are **PENDING** and required before the
-corresponding features are generated to C:
+Primitive type names and representations are implemented per ADR-010/011/012/018
+and detailed in `TYPE_SYSTEM.md`:
 
-- `string`/`texte` representation (`OQ-01`) — proposed resolution in ADR-012
-- numeric widths, signedness and overflow (`OQ-02`) — proposed resolutions in
-  ADR-010 and ADR-011
-- literal typing and implicit conversions (`OQ-09`) — proposed resolutions in
-  ADR-013 and ADR-014
-- evaluation order and operator precedence — proposed resolution in ADR-015
+| French | English | Representation |
+|---|---|---|
+| `octet` | `byte` | unsigned 8-bit |
+| `court` | `short` | signed 16-bit |
+| `entier` | `integer` | signed 32-bit |
+| `long` | `long` | signed 64-bit |
+| `decimal` | `decimal` | IEEE-754 binary32 |
+| `double` | `double` | IEEE-754 binary64 |
+| `booleen` | `boolean` | logical |
+| `caractere` | `character` | Unicode scalar value |
+| `texte` | `string` | immutable UTF-8 + explicit byte length |
+| `vide` | `void` | absence of a value |
+| `Pointeur<T>` | `Pointer<T>` | typed pointer |
 
-Proposed defaults are recorded as ADRs 010–015 and require owner approval
-before implementation.
+M04.2 implements type checking, conversions, literal ranges, pointer
+compatibility, function signatures and the Prelude integer subset. Still
+pending: dynamic string ownership/allocation, arrays, structures, unions,
+enums, aliases, null-pointer semantics, pointer arithmetic, general conversion
+matrices for strings/pointers, and C code generation.
 
 ## 12. Bilingual semantics
 

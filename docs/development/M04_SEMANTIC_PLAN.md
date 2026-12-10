@@ -1,8 +1,9 @@
 # M04 — Semantic Analysis Implementation Plan
 
-**Status:** **M04.1 implemented** (semantic infrastructure: symbols, scopes,
-resolution, signatures, HIR, localized diagnostics). **M04.2 planned** and
-gated by the unresolved type/arithmetic/library decisions.
+**Status:** **M04.1 and M04.2 implemented for the supported subset** (symbols,
+scopes, resolution, signatures, primitive/pointer types, arithmetic, literals,
+conversions, calls, Prelude integration, typed HIR). Runtime checks, include
+resolution, dynamic strings and C code generation remain deferred.
 
 ## 1. Goal
 
@@ -47,8 +48,8 @@ diagnostics. The existing parser/AST API remains the single source of structure.
 
 ```text
 compiler/
-├── semantic/   # scopes, symbols, resolution, validation   (implemented M04.1)
-└── types/      # type representation, type checker         (type IDs M04.1; checking M04.2)
+├── semantic/   # scopes, symbols, resolution, type checker   (implemented M04.1/M04.2)
+└── types/      # semantic types, IDs, signatures             (implemented M04.2)
 ```
 
 Design constraints:
@@ -98,10 +99,10 @@ Two options were compared:
   resolved symbols, explicit types).
 - Cleaner for M05 and future optimisations; more code.
 
-**Selected and implemented in M04.1:** Option B. `ec-semantic` lowers the AST
-into `HirProgram` with symbol IDs, scope IDs, pending type IDs, expression
-categories and assignment targets while keeping the parser AST immutable. The
-semantic type kinds remain pending for M04.2.
+**Selected and implemented:** Option B. `ec-semantic` lowers the AST into a
+fully typed `HirProgram` with symbol IDs, scope IDs, semantic type IDs, literals,
+operators, calls, conversions, pointer operations, assignment targets and spans.
+The parser AST remains immutable.
 
 ## 6. Work packages
 
@@ -117,22 +118,24 @@ semantic type kinds remain pending for M04.2.
 - Function signatures: names, parameter types, array parameters, return types.
 - Top-level declaration policy per OQ-12 (parser currently rejects).
 
-### M04.2 — Type checking (planned)
+### M04.2 — Type checking (implemented)
 
-- Type representation mirroring `ec_ast::TypeKind`, including nested pointers.
-- Variable declaration: initializer type assignability.
-- Assignment: target assignability and type compatibility.
-- Return statements: match the declared return type; void functions return no
-  value; non-void functions must return a value on reachable paths.
-- Display statements: expression must be displayable (initial policy: integer,
-  string; more types when approved).
-- Pointer rules (ADR-005): `PointerAddress` requires a modifiable lvalue;
-  `PointerValue` yields a typed lvalue; null typing per OQ-17.
-- Literal range checking and literal typing (ADR-013).
-- Conversions per ADR-014; conversion syntax is **not approved**, so no cast
-  implementation.
-- Arithmetic type resolution only after ADR-017/ADR-010/011/013/014/015 are
-  approved; operators remain rejected by the parser until then.
+- Primitive type representation, interning of pointer types and function
+  signatures.
+- Variable initialization, assignment compatibility and return-type checks.
+- Display expression validation, pointer compatibility and writable
+  dereferencing.
+- Function argument/count validation, forward references and recursion.
+- Context-sensitive literal typing, range checking and minimum-integer folding.
+- Checked constant arithmetic (overflow, division/remainder by zero,
+  `INT_MIN / -1`, unary negation).
+- Explicit conversions `convertir<T>` / `convert<T>` with constant validation.
+- Integer Prelude declarations injected into a prelude scope and type-checked
+  through ordinary resolution; bilingual aliases share one canonical symbol.
+- Localized `E-T` diagnostics and fully typed HIR.
+
+Runtime overflow checks, dynamic string ownership, include resolution and C
+generation remain deferred.
 
 ### M04.3 — Diagnostics
 
@@ -193,12 +196,13 @@ future work.
 | ADR-018 library architecture | Prelude resolution, exports, includes, native dependencies |
 | OQ-01/OQ-02/OQ-09/OQ-17/OQ-18 | Types, strings, null, characters |
 | OQ-27 file writing | `ecrire`/`write` semantics (remains `E-P0109`) |
-| OQ-28 arithmetic implementation | Prelude vs intrinsic details, overloads, errors |
-| OQ-29 Prelude bootstrap/export metadata | Automatic Prelude availability and bilingual library symbols |
-| OQ-30 include resolution/native dependencies | Module resolution, FFI and compiler-managed C dependencies |
+| OQ-28 arithmetic implementation | Integer Prelude/type checking implemented; overloads/division details/C lowering pending |
+| OQ-29 Prelude bootstrap/export metadata | Signatures/aliases implemented; source bootstrap pending M05 |
+| OQ-30 include resolution/native dependencies | Module resolution, FFI and compiler-managed C dependencies pending |
 
-**M04.1 is implemented** and does not depend on numeric/string semantics. M04.2
-type checking must wait for the type/arithmetic decisions it exercises.
+**M04.1 and M04.2 are implemented** for the supported subset. Remaining work is
+runtime checked arithmetic, dynamic strings, include resolution and C generation
+(M05), plus the decisions above.
 
 ## 9. Risks
 
@@ -223,10 +227,13 @@ type checking must wait for the type/arithmetic decisions it exercises.
 - Deterministic symbol/type IDs and large-table tests pass.
 - No disputed type semantics implemented.
 
-### M04.2 — pending
+### M04.2 — achieved (supported subset)
 
-- Approved type rules implemented; disputed rules remain rejected with explicit
-  diagnostics.
-- Assignment/return/display/pointer type checking and Prelude resolution tested.
-- Full quality gates and three-platform CI pass.
-- No C code generation claimed or started prematurely.
+- Approved type rules implemented; unsupported features remain explicit parser
+  rejections.
+- Assignment/return/display/pointer/function-call checks and Prelude resolution
+  tested.
+- Checked constant arithmetic, literal ranges and conversions tested.
+- Fully typed HIR available for the supported subset.
+- Full quality gates and three-platform CI expected/passed at the milestone head.
+- Runtime checks and C generation remain explicitly M05.

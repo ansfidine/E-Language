@@ -33,7 +33,7 @@ E source (.e)
 [4] Semantic analysis (symbols, scopes, resolution) ── implemented (M04.1)
    │
    ▼
-[5] Type checker                                 ── planned M04.2
+[5] Type checker + typed HIR                     ── implemented (M04.2)
    │
    ▼
 [6] C17 code generator                           ── planned M05
@@ -56,8 +56,8 @@ real analysis.
 | `compiler/lexer` | `ec-lexer` | Bilingual lexer, keyword registry, literal handling | Implemented |
 | `compiler/ast` | `ec-ast` | Shared AST and canonical bilingual rendering | Implemented (M03) |
 | `compiler/parser` | `ec-parser` | Recursive-descent parser, syntax diagnostics | Implemented (M03) |
-| `compiler/types` | `ec-types` | Stable type IDs and pending type slots | Implemented (M04.1) |
-| `compiler/semantic` | `ec-semantic` | Symbol tables, scopes, resolution, signature validation, HIR | Implemented (M04.1) |
+| `compiler/types` | `ec-types` | Semantic primitive/pointer types, type IDs, signatures | Implemented (M04.2) |
+| `compiler/semantic` | `ec-semantic` | Symbols, scopes, resolution, type checker, typed HIR, Prelude scope | Implemented (M04.2) |
 | `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Lexical + syntax + symbol resolution |
 | `compiler/codegen` | planned | C17 backend | M05 |
 | `elib/` | planned | ELib Prelude and standard library | After M05/arithmetic approval |
@@ -79,7 +79,7 @@ committed.
 | `LexOutput` | `ec-lexer` | Detected mode, tokens, diagnostics |
 | `SymbolId` / `ScopeId` / `TypeId` | `ec-semantic` / `ec-types` | Stable identifiers for declarations, scopes and written types |
 | `SymbolTable` / `Scope` / `Symbol` | `ec-semantic` | Declarations, categories, scopes, lookup |
-| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Resolved HIR with symbol, scope and pending type IDs |
+| `HirProgram` / `HirFunction` / `HirExpr` | `ec-semantic` | Fully typed HIR: resolved symbols/types, operators, calls, conversions, pointer ops, spans |
 
 Design notes:
 
@@ -142,7 +142,7 @@ casually.
 | `E-P0104` | `lire`/`read` statement not supported yet |
 | `E-P0105` | Boolean/null literal not supported yet |
 | `E-P0106` | Binary operator not supported yet (precedence pending) |
-| `E-P0107` | Floating-point literal not supported yet (typing pending) |
+| `E-P0107` | Reserved (floating-point literals are now supported) |
 | `E-P0108` | Top-level declaration not supported (OQ-12) |
 | `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
 | `E-P0110` | Nesting too deep (stack-safety guard) |
@@ -155,10 +155,34 @@ casually.
 | `E-S0002` | Undefined identifier |
 | `E-S0003` | Invalid entry-point parameter count |
 | `E-S0004` | Invalid entry-point parameter type |
+| `E-S0005` | Unresolved include (warning; semantic check partial) |
+| `E-S0006` | Shadowed declaration (optional warning) |
 
-`E-T` codes are reserved for M04.2 type checking. Semantic messages and notes
-are localized through `compiler/semantic/src/messages.rs` using the same
-architecture as the lexer/parser catalogs.
+### 5.2 Type-checking codes (M04.2)
+
+| Code | Meaning |
+|---|---|
+| `E-T0001` | Invalid variable type (void / pointer-to-void) |
+| `E-T0002` | Incompatible types (initializer/assignment/argument/return) |
+| `E-T0005` | Incorrect function argument count |
+| `E-T0006` | Invalid arithmetic operand(s) |
+| `E-T0007` | Constant integer overflow |
+| `E-T0008` | Division/remainder by zero |
+| `E-T0009` | Invalid conversion |
+| `E-T0010` | Invalid pointer operation |
+| `E-T0011` | Invalid display type |
+| `E-T0012` | Return value in a void function |
+| `E-T0013` | Missing return value |
+| `E-T0014` | Missing return statement |
+| `E-T0015` | Invalid/out-of-range literal |
+| `E-T0016` | Callee is not a function |
+| `E-T0017` | Function used as a value |
+| `E-T0018` | Invalid assignment target |
+| `E-T0019` | Invalid character value |
+
+Semantic messages and notes are localized through
+`compiler/semantic/src/messages.rs` using the same architecture as the
+lexer/parser catalogs. Runtime overflow checks are M05; M04.2 checks constants.
 
 ### 5.3 Rendering
 
@@ -220,6 +244,12 @@ Per ADR-016, `afficher`/`display` is the only console-output statement.
 `DisplayStmt`/`Stmt::Display`; no file-writing AST node exists until the file I/O
 grammar is approved.
 
+The ELib Prelude is injected by the semantic analyzer into a dedicated prelude
+scope (parent of the program scope), per ADR-018/019/020. User declarations
+shadow Prelude names; both language names resolve to one canonical symbol.
+Unresolved include directives produce warning `E-S0005` and `ec check` reports
+the semantic result as partial.
+
 ### 5.8 Parser resource-safety guard
 
 The recursive-descent parser enforces a combined nesting limit of **128**
@@ -235,7 +265,7 @@ Current commands:
 ec --version        # print version
 ec --help           # usage
 ec check <file> [--diag-lang fr|en]
-                    # lexical, syntax and symbol-resolution check (type checking M04.2)
+                    # lexical, syntax and semantic check (types, arithmetic, calls, pointers)
 ```
 
 Exit codes:
@@ -297,8 +327,8 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | Parser unit tests + canonical AST checks | `compiler/parser/src/parser.rs` | Implemented |
 | Parser bilingual fixtures (AST parity) | `compiler/parser/tests/bilingual_parity.rs` | Implemented |
 | Nesting-depth and large-program parser stress tests | `compiler/parser/src/parser.rs` | Implemented |
-| Semantic unit tests (symbols, scopes, resolution, signatures) | `compiler/semantic/src/analyzer.rs` | Implemented (M04.1) |
-| Type-table tests | `compiler/types/src/lib.rs` | Implemented (M04.1) |
+| Semantic unit tests (symbols, scopes, resolution, signatures, types, arithmetic, conversions, calls, pointers, Prelude) | `compiler/semantic/src/tests.rs` | Implemented (M04.2) |
+| Type-table tests | `compiler/types/src/lib.rs` | Implemented (M04.2) |
 | Semantic CLI tests | `compiler/cli/tests/cli.rs` + `tests/semantic/fixtures/` | Implemented |
 | Semantic/codegen tests | planned `tests/` subdirectories | M04.2+ |
 | Golden C output + native execution | planned | M05+ |

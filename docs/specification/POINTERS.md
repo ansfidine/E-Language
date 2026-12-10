@@ -103,8 +103,8 @@ definir entier n = PointeurValeur(ptr);   // read through the pointer
 functions:
 
 - They are typed by the compiler, not by the standard library.
-- User redefinition of these names is an error (planned with M04.2 type
-  checking).
+- User redefinition of these names is an error (intrinsics are reserved
+  keywords; M04.2 type checking validates their use).
 - They must not be lowered as ordinary function calls.
 
 ## 4. Type composition
@@ -142,7 +142,7 @@ Educational diagnostics planned for Phase 4:
 |---|---|
 | Lexer: `Pointeur`, `PointeurAdresse`, `PointeurValeur` tokens | Implemented, parity-tested |
 | Parser: typed pointer declarations and intrinsic calls | Implemented (M03) |
-| Semantic analysis: identifier resolution in pointer expressions | Implemented (M04.1) |
-| Semantic analysis: lvalue and pointer type rules | Planned (M04.2) |
-| Code generation: `&` / `*` lowering | Planned (M05/M09) |
-| Pointer arithmetic, casts, const | Not approved |
+| Semantic analysis: pointer identifier resolution | Implemented (M04.1) |
+| Semantic analysis: address-of/deref/pointer compatibility checks | Implemented (M04.2) |
+| Code generation: `&` / `*` lowering | Planned (M05) |
+| Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |

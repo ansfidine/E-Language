@@ -48,6 +48,46 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - **Tests (M04.1)**: semantic symbol/scope/resolution/signature diagnostics,
   pointer resolution, type IDs, large symbol tables, determinism, CLI semantic
   errors, include retention, header-free parity.
+- **M04.2 — Type system, arithmetic and compiler integration (Order 005)**:
+  semantic primitive/pointer types with canonical IDs; typed HIR with literals,
+  operators, calls, conversions and pointer operations; context-sensitive
+  literals and boundary checks; checked constant integer arithmetic; explicit
+  `convertir<T>`/`convert<T>` conversions; ordinary function calls with
+  signature/argument/return checks; pointer compatibility, address/deref
+  validation; integer ELib Prelude integration through a prelude scope with
+  bilingual aliases; expanded localized `E-S`/`E-T` diagnostics.
+- **Tests (M04.2)**: primitive types and boundaries, constant overflow,
+  division/remainder by zero, float behavior, conversions, function calls,
+  recursion/forward references, returns, Prelude availability/canonical aliases,
+  shadowing/warnings, entry points, pointers, display, strings/characters,
+  include warnings, bilingual parity and determinism.
+
+### Changed (Development Order 005)
+
+- ADR-009…018 approved; **ADR-019** (metadata-based bilingual exports) and
+  **ADR-020** (scope/shadowing/entry policy) added and approved.
+- Parser now supports `+ - * / %`, unary `+ -`, floating/boolean/character
+  literals, function calls and explicit conversions; comparison/logical/bitwise
+  operators remain explicit rejections.
+- `ec check` performs full lexical, syntax and semantic/type checking for the
+  supported subset; unresolved includes make the result explicitly partial.
+- Keyword registry updated from 38 to **39** entries (conversion keyword).
+- Prelude signatures are injected into a prelude scope; local declarations shadow
+  them; French/English names share one canonical symbol.
+- Header-free official type/function/arithmetic examples added and checked;
+  student-management references remain future-only.
+- M05 C17 backend architecture documented in
+  `docs/development/M05_CODEGEN_PLAN.md`.
+
+### Fixed (M04.2)
+
+- Minimum signed literals (`-32768`, `-2147483648`,
+  `-9223372036854775808`) are folded correctly after unary negation instead of
+  being rejected as out-of-range positive literals.
+- Unsupported operators and null now produce explicit parser diagnostics;
+  floating literals were moved from rejected to supported.
+- Include directives now emit a warning and a partial-check CLI message instead
+  of being silently ignored.
 
 ### Changed (Development Order 004)
 
@@ -114,14 +154,15 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Notes
 
-- Lexical analysis, bilingual diagnostics, parser/AST and M04.1 semantic
-  infrastructure are implemented. Type checking (M04.2), ELib Prelude,
-  arithmetic and C generation remain future work.
-- Unsupported syntax is rejected explicitly with `E-P`/`E-S` diagnostics;
+- Lexical analysis, bilingual diagnostics, parser/AST, M04.1 symbol resolution
+  and M04.2 type checking are implemented for the supported subset. Runtime
+  checks, include resolution, dynamic strings and C generation remain future
+  work. The project is pre-alpha.
+- Unsupported syntax is rejected explicitly with `E-P`/`E-S`/`E-T` diagnostics;
   recognition of a keyword does not imply support.
-- ADR-009…018 await owner decisions where noted; no proposed semantics are
-  implemented as frozen behaviour.
-- Include/module resolution, file I/O and library auto-import are documented
-  proposals only; `#inclure<lib.eh>` is parsed but not resolved.
-- Library functions are not lexer keywords; Prelude/bilingual exports will be
-  data-driven.
+- ADR-009…020 are approved where recorded; implementation details still pending
+  are documented in each ADR.
+- Library functions are not lexer keywords; the integer Prelude is integrated
+  through semantic metadata, with native source bootstrapping planned for M05.
+- Includes are parsed but unresolved; `ec check` reports a partial semantic
+  result (warning) rather than silently claiming full validation.

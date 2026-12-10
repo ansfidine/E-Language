@@ -1,9 +1,9 @@
 # Bilingual Rules — v0.1 (draft)
 
 **Status:** Approved architecture (ADR-003, Master Specification §5).
-**Implementation status:** lexer token parity, parser/AST parity and M04.1
-symbol-resolution parity are implemented and test-enforced; semantic type parity
-follows with M04.2.
+**Implementation status:** lexer token parity, parser/AST parity, M04.1
+symbol-resolution parity and M04.2 type/acceptance parity are implemented and
+test-enforced for the supported subset.
 
 ## 1. The parity contract
 
@@ -78,14 +78,12 @@ For every language feature, both modes need:
 |---|---|---|
 | Positive (accepted, expected output/C) | required | required |
 | Negative (rejected, expected diagnostic code) | required | required |
-| Token/AST parity | compared against the other mode | compared against the other mode |
+| Type/acceptance parity | compared against the other mode | compared against the other mode |
 
-Shared fixtures live in `tests/lexer/fixtures/{fr,en}/` (token parity) and
-`tests/parser/fixtures/{fr,en}/` (canonical AST parity). The parser test asserts
-identical canonical ASTs for equivalent programs; translated variable names
-(`nom`/`name`) are a documentation choice, so parity fixtures keep identifiers
-identical. Invalid fixture pairs are asserted to produce the same diagnostic
-codes.
+Shared fixtures live in `tests/lexer/fixtures/{fr,en}/` (token parity),
+`tests/parser/fixtures/{fr,en}/` (canonical AST parity) and semantic unit tests
+that assert identical codes, severities, acceptance/rejection behavior and
+localized messages for both modes.
 
 ## 6. Vocabulary guidance
 

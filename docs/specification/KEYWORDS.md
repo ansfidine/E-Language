@@ -3,11 +3,11 @@
 **Status:** Draft for owner and architect review (Milestone M01).
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` (single source
 of truth for implemented keywords).
-**Approved registry scope (audited under Development Order 003):** exactly
-**38 approved entries** — 8 core (including console display and reserved file
-writing) + 10 data types + 3 literal keywords + 5 conditional + 5 loop
-+ 4 data-structure + 3 pointer keywords. A test enforces the count, and no
-proposed or deferred vocabulary is registered.
+**Approved registry scope (audited under Development Order 005):** exactly
+**39 approved entries** — 8 core (including console display and reserved file
+writing) + 1 conversion keyword + 10 data types + 3 literal keywords
++ 5 conditional + 5 loop + 4 data-structure + 3 pointer keywords. A test
+enforces the count, and no proposed or deferred vocabulary is registered.
 **Invariant:** every registered entry has exactly one French spelling and one
 English spelling, and both map to the same internal token kind. Tests enforce
 this (`cargo test -p ec-lexer`).
@@ -44,20 +44,26 @@ Entry-point parameter names `argumentC` (argument count) and `argumentV`
 (argument vector) are **documentation conventions, not keywords** (Development
 Order 002).
 
-## 2. Data types — Approved names
+### 1.1 Conversion keyword — Approved (ADR-014)
+
+| French | English | Token kind | Notes |
+|---|---|---|---|
+| `convertir` | `convert` | Convert | Explicit conversion: `convertir<entier>(x)` / `convert<integer>(x)` |
+
+## 2. Data types — Approved and implemented
 
 | French | English | C representation | Status notes |
 |---|---|---|---|
-| `entier` | `integer` | `int` | Width/signedness/overflow pending (`OQ-02`) |
-| `decimal` | `decimal` | `float` | Precision pending |
-| `double` | `double` | `double` | Precision pending |
-| `caractere` | `character` | `char` | Unicode semantics pending (`OQ-18`) |
-| `texte` | `string` | To be specified | Representation pending (`OQ-01`) |
-| `booleen` | `boolean` | `bool` | Representation pending |
-| `vide` | `void` | `void` | — |
-| `octet` | `byte` | `uint8_t` | Signedness pending |
-| `court` | `short` | `short` | Width pending |
-| `long` | `long` | `long` | Width pending |
+| `entier` | `integer` | `int32_t` | Signed 32-bit (ADR-010) |
+| `decimal` | `decimal` | `float` | IEEE-754 binary32 (ADR-011) |
+| `double` | `double` | `double` | IEEE-754 binary64 (ADR-011) |
+| `caractere` | `character` | `uint32_t` | Unicode scalar value (ADR-018) |
+| `texte` | `string` | `{const char*, size_t}` | Immutable UTF-8; dynamic ownership pending (ADR-012) |
+| `booleen` | `boolean` | `bool` | Storage ABI not guaranteed |
+| `vide` | `void` | `void` | Cannot be a variable type |
+| `octet` | `byte` | `uint8_t` | Unsigned 8-bit (ADR-010) |
+| `court` | `short` | `int16_t` | Signed 16-bit (ADR-010) |
+| `long` | `long` | `int64_t` | Signed 64-bit (ADR-010) |
 
 The English integer keyword is `integer`, **not** `int`. `int`, `float`,
 `char`, `bool` are not keywords and are therefore ordinary identifiers.
