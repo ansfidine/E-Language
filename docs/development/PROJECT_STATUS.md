@@ -17,7 +17,7 @@ M04.1 (semantic infrastructure, ELib/ADR-018 architecture).
 | Library architecture | Approved direction (ADR-018) | Four layers, Prelude, bilingual exports, include/native proposals documented |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
-| Bilingual lexer | Done (M02 scope, 38 keywords) | `ec-lexer`, 69 unit tests + 4 parity tests |
+| Bilingual lexer | Done (M02 scope, 38 keywords) | `ec-lexer`, 70 unit tests + 4 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Lexical + syntax + symbol resolution | `ec --version`, `--help`, `check`; 21 integration tests |
@@ -33,11 +33,11 @@ Quality gates — all passing locally at the M04.1 commit:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  163 tests PASS
+cargo test --workspace                                  164 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 21 CLI integration, 10 diagnostics unit, 69 lexer unit, 4 lexer
+Test detail: 21 CLI integration, 10 diagnostics unit, 70 lexer unit, 4 lexer
 parity, 29 parser unit, 5 parser bilingual parity, 22 semantic unit, 3 type-table
 unit.
 

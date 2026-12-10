@@ -375,6 +375,23 @@ mod tests {
     }
 
     #[test]
+    fn prelude_functions_are_not_keywords() {
+        // ADR-017/018: named arithmetic functions come from ELib Prelude and
+        // must never be registered as reserved keywords.
+        for word in [
+            "addition",
+            "soustraction",
+            "subtraction",
+            "multiplication",
+            "division",
+            "modulo",
+        ] {
+            assert_eq!(lookup(LanguageMode::French, word), None, "{word}");
+            assert_eq!(lookup(LanguageMode::English, word), None, "{word}");
+        }
+    }
+
+    #[test]
     fn spelling_round_trips() {
         for keyword in KEYWORDS {
             assert_eq!(
