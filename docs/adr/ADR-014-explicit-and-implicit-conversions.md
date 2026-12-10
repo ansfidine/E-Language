@@ -43,6 +43,31 @@ the conversion policy.
 - Conversions between `booleen`/`boolean` and numeric types.
 - Conversions between pointer types (except the future `nul` rule, `OQ-17`).
 
+## Proposed conversion syntax (not approved)
+
+The architect proposes a bilingual conversion form:
+
+```c
+definir entier age = convertir<entier>(valeur);
+```
+
+```c
+define integer age = convert<integer>(value);
+```
+
+This is an **architectural proposal only**:
+
+- `convertir` / `convert` must **not** be registered as keywords or implemented
+  before owner approval.
+- The generic-looking `<type>` syntax interacts with pointer-type parsing and the
+  `>>` disambiguation already used by `Pointer<T>`; the parser/type-checker
+  design must account for both.
+- Alternatives to compare: a C-style cast (`(entier) valeur`), a named
+  conversion function in ELib, or a postfix form. Each must be evaluated for
+  readability, ambiguity and C-transition value.
+- Conversion syntax is independent of the conversion **policy** in the table
+  above; the policy can be approved before the syntax.
+
 ## Consequences
 
 - `define decimal d = 3.14;` is accepted because the literal is typed in

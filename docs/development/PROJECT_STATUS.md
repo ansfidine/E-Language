@@ -1,42 +1,43 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-10
-**Branch of record for this work:** `feature/compiler-lexer` (foundation
-corrections under Development Order 002)
-**Reporting cycle:** M00 (governance) + M01 (specification drafts) + M02
-compiler foundation (lexer, diagnostics, CLI skeleton) + Order 002 corrections
-(identity, bilingual diagnostics, lexical audit, type-system ADRs).
+**Branch of record for this work:** `feature/compiler-parser` (M03.1 language
+syntax refinement, stacked on the corrected `feature/compiler-lexer` foundation)
+**Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
+(parser/AST) + M03.1 (display/file-write separation, identity, math naming,
+ADR revisions, M04 preparation).
 
 ## 1. Snapshot
 
 | Area | Status | Evidence |
 |---|---|---|
 | Repository and governance | Done — pending review | README, LICENSE (GPL-3.0), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, CI |
-| Project identity | Updated | E Language (primary), EC — Easy C (secondary), compiler `ec` |
+| Project identity | Updated | **E Language** (primary), **EC (Easy C)** (secondary), compiler `ec` |
+| Console output vs file writing | Separated (ADR-016) | `afficher`/`display` implemented; `ecrire`/`write` rejected with `E-P0109` |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
-| Bilingual lexer | Done (M02 scope) | `ec-lexer`, 67 unit tests + 3 parity tests |
-| Bilingual diagnostics | Implemented (lexical stage) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
+| Bilingual lexer | Done (M02 scope, 38 keywords) | `ec-lexer`, 69 unit tests + 3 parity tests |
+| Bilingual diagnostics | Implemented (lexical + parser stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Skeleton done | `ec --version`, `--help`, `check`; 15 integration tests |
-| Type-system decisions | ADR-010 … ADR-015 proposed | Awaiting owner approval |
-| Parser / AST (M03) | In progress on `feature/compiler-parser` | See parser branch status |
-| Semantics / types (M04) | Not started | — |
+| CLI (`ec`) | Lexical + syntax check | `ec --version`, `--help`, `check`; 19 integration tests |
+| Parser / AST (M03, M03.1) | **Implemented** | `ec-ast` + `ec-parser`; 29 unit tests + 4 bilingual AST parity tests; nesting guard |
+| Semantics / types (M04) | Not started (plan ready) | `docs/development/M04_SEMANTIC_PLAN.md` |
 | C backend (M05) | Not started | — |
 | Specification | Draft v0.1 | `docs/specification/` |
-| ADRs | ADR-001 … ADR-015 | `docs/adr/` |
+| ADRs | ADR-001 … ADR-017 | `docs/adr/` |
+| Arithmetic naming | Approved (ADR-017); implementation pending | Five named functions documented; no keywords added |
 
-Quality gates — all passing locally at the foundation-corrections commit:
+Quality gates — all passing locally at the M03.1 commit:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  95 tests PASS
+cargo test --workspace                                  134 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 15 CLI integration, 10 diagnostics unit, 67 lexer unit, 3 bilingual
-parity.
+Test detail: 19 CLI integration, 10 diagnostics unit, 69 lexer unit, 3 lexer
+parity, 29 parser unit, 4 parser bilingual parity.
 
 ## 2. Delivered in this cycle
 
@@ -60,8 +61,8 @@ parity.
 ### M02 — Compiler foundation (lexer portion)
 
 - Language directive detection with bilingual diagnostics and recovery.
-- Shared lexer with two keyword dictionaries (37 approved entries, parity
-  enforced by tests).
+- Shared lexer with two keyword dictionaries (38 approved entries at M03.1;
+  37 at M02, before console display was added), parity enforced by tests.
 - Tokens with byte spans; `SourceFile` line/column mapping (UTF-16-safe
   rendering for diagnostics; columns count characters).
 - Comments, string/character literals with escapes, integers/floats,
@@ -71,7 +72,7 @@ parity.
 
 ### Development Order 002 corrections (foundation)
 
-- **Identity:** primary name E Language, secondary name EC — Easy C, compiler
+- **Identity:** primary name E Language, secondary name EC (Easy C), compiler
   command `ec`; README, docs and repository description updated.
 - **Entry-point convention:** official examples use `argumentC` / `argumentV`
   (documentation conventions, not keywords).
@@ -88,8 +89,50 @@ parity.
 - **ADR-009 revised** for approval; **ADR-010…015** added as proposed
   type-system defaults (integers/overflow, floats, strings, literal typing,
   conversions, evaluation order/precedence).
-- **Keyword audit:** exactly 37 approved entries registered; proposed/deferred
-  vocabulary remains unregistered and is test-enforced.
+- **Keyword audit:** 37 approved entries registered at the time (38 after
+  M03.1); proposed/deferred vocabulary remains unregistered and test-enforced.
+
+### M03 — Parser and AST
+
+- **`ec-ast`:** shared AST for programs, includes, functions/entry points,
+  parameters (including arrays), types (including nested pointers), blocks,
+  definitions, assignments, output/return statements and expressions; every
+  node carries source spans; `Program::canonical` renders a span-free,
+  language-free form for parity tests.
+- **`ec-parser`:** recursive-descent parser with syntax error recovery,
+  localized FR/EN diagnostics under stable `E-P` codes, explicit rejection of
+  every unsupported feature, and the `>>` type-close split for nested pointer
+  types.
+- **Bilingual AST parity:** French and English fixtures produce identical
+  canonical ASTs; invalid pairs produce equivalent diagnostic codes.
+- **CLI:** `ec check` now performs lexical **and syntax** validation; it still
+  does not claim semantic validation (M04 not implemented).
+
+### M03.1 — Language syntax refinement and architectural consolidation
+
+- **Repository synchronization:** merged the architect's direct `main` README
+  commits (`42b811d`, `a72e5c5`) into the lexer and parser branches without
+  rewriting history; the merged README keeps the latest identity and examples.
+- **Identity:** primary name **E Language**, secondary name **EC (Easy C)**,
+  compiler `ec`; README heading and repository description synchronized.
+- **Console output vs file writing (ADR-016):** `afficher`/`display` now own
+  console output; `ecrire`/`write` are reserved for future file writing and are
+  rejected explicitly with `E-P0109`. Token kinds, registry, AST
+  (`DisplayStmt`/`Stmt::Display`), canonical AST (`(display ...)`), parser,
+  examples and fixtures updated. No silent console fallback.
+- **Mathematical naming (ADR-017):** approved `addition`, `soustraction`/
+  `subtraction`, `multiplication`, `division`, `modulo`; superseded verb names
+  are not registered. Traditional operators remain specified. No arithmetic
+  implementation yet; reference programs stored under `examples/reference/`.
+- **ADR revisions:** ADR-009 clarified (fallback locale never validates a
+  directive); ADR-010 overflow model reopened (checked arithmetic recommended);
+  ADR-011 special values/division by zero defined; ADR-012 ownership/lifetime
+  clarifications; ADR-013 defaults and integer-boundary rules; ADR-014 proposed
+  `convertir`/`convert` syntax (not approved); ADR-015 C-lowering requirements.
+- **Reliability:** parser nesting guard (`E-P0110`, limit 128 across
+  expressions/types/blocks) with deep-nesting and large shallow-program tests.
+- **Keyword audit:** registry now **38** entries (display added; file writing
+  retained); proposed/deferred vocabulary still unregistered and test-enforced.
 
 ## 3. Environment (verified)
 
@@ -98,20 +141,29 @@ parity.
 | OS | macOS 27.0.1 (arm64) |
 | Rust | rustc/cargo 1.100.1 (stable, installed via rustup during this cycle) |
 | C compiler | Apple clang 21.0.0 (available for M05) |
-| Git | 2.15.0 |
+| Git | 2.15.0 — **outdated**; upgrade recommended, no system changes made |
 | GitHub CLI | 2.98.0, authenticated as `ansfidine` |
 | Git identity | Ansfidine Youssouf `<ansfidine@hotmail.fr>` |
+
+**Git upgrade path (recommendation only, not executed):** install a current Git
+via Homebrew (`brew install git` and ensure it precedes `/usr/bin` on `PATH`) or
+update Xcode Command Line Tools. A modern Git provides `git switch`,
+`git restore`, `init -b`, `branch --show-current`, worktrees and safer branch
+protection workflows. No system-wide change was made under this order.
 
 ## 4. Open questions (require owner/architect decision)
 
 No implementation may silently resolve an open question. Each entry names the
 affected area.
 
-**Order 002 status update:** OQ-01 → proposed ADR-012 · OQ-02 → proposed
-ADR-010/011 · OQ-03/OQ-19 → ADR-009 revised for approval · OQ-09 → proposed
-ADR-013/014/015 · OQ-16 → lexer contract + parser strategy · OQ-20 → lexical
-stage resolved (parser/semantic stages follow). All remain pending owner
-approval.
+**Order 002/003 status update:** OQ-01 → proposed ADR-012 (clarified) · OQ-02 →
+proposed ADR-010 (overflow model reopened) / ADR-011 · OQ-03/OQ-19 → ADR-009
+revised for approval · OQ-09 → proposed ADR-013/014/015 · OQ-11 → display
+formatting (ADR-016) · OQ-12 → parser rejects top-level declarations
+explicitly · OQ-14/OQ-15 → parser rejects structures/control flow explicitly ·
+OQ-16 → nested pointer parsing implemented (`>>` split) · OQ-20 → lexical and
+parser stages resolved · new OQ-27 (file I/O) and OQ-28 (arithmetic
+implementation). All remain pending owner approval.
 
 | ID | Question | Blocks |
 |---|---|---|
@@ -125,7 +177,7 @@ approval.
 | OQ-08 | `lire`/`read` statement syntax and semantics. | I/O statements |
 | OQ-09 | Operator precedence table (C-like proposal) and literal typing/implicit conversions. | Expressions, M06 |
 | OQ-10 | Integer literal formats (hex/binary/digit separators) and float exponent notation. | Lexer extensions |
-| OQ-11 | `ecrire`/`write` output format: trailing newline, string vs numeric formatting, multiple operands? | I/O semantics |
+| OQ-11 | `afficher`/`display` output format: trailing newline, string vs numeric formatting, multiple operands? | Display semantics |
 | OQ-12 | Are top-level `definir` declarations allowed? (The §9 pointer example shows them; §6 wraps declarations in `principal`.) | Parser, semantic scopes |
 | OQ-13 | Include path validation and search rules (relative to source? project roots? sandboxing?). | Include resolution, security |
 | OQ-14 | Grammar for `structure`, `enumeration`, `union`, `alias`. | M09 |
@@ -137,32 +189,46 @@ approval.
 | OQ-20 | Bilingual diagnostics: when must messages be available in French and English? | UX, tooling |
 | OQ-21 | Documentation language policy: English-only drafts now, bilingual later? | Docs workflow |
 | OQ-22 | Approve memory intrinsic vocabulary (`MemoireAllouer`/`MemoryAllocate`, …) for Phase 4. | M10 |
-| OQ-23 | Ecosystem names (EC, ELib, ELS, EDB, EPM, EF, E Studio, E Academy) are proposals; only "E Language" is confirmed. | Branding, docs |
+| OQ-23 | **E Language** and **EC (Easy C)** are confirmed; component names (ELib, ELS, EDB, EPM, EF, E Studio, E Academy) remain proposals. | Branding, docs |
 | OQ-24 | Header (`.eh`) semantics: prototypes, include guards, separate compilation model. | M11 |
 | OQ-25 | License expression: `GPL-3.0-only` (current) vs `GPL-3.0-or-later`. | Licensing metadata |
 | OQ-26 | May declarations omit the initializer (`definir entier x;`)? Default initialization rules? | Parser, semantic |
+| OQ-27 | File writing semantics for `ecrire`/`write`: creation, overwrite/append, handles, encoding, resource management, errors, closing, return values. | File I/O milestone |
+| OQ-28 | Arithmetic implementation semantics: ELib function vs compiler intrinsic, overloads, name resolution/shadowing, division/modulo behaviour, constant evaluation, C lowering. | Arithmetic/M04 |
 
 ## 5. Known limitations
 
-- `ec check` performs lexical analysis only on this branch; parser output is
-  developed on `feature/compiler-parser`.
-- No semantic analyzer, type checker or C backend exists yet.
-- Parser and semantic diagnostics will use the same localization architecture as
-  the lexical stage, but only the lexical catalog exists today.
-- The lexer recognises keyword tokens for later milestones (control flow,
-  structures); the parser rejects them until their grammar is approved and
-  implemented. Recognition does not imply support.
+- `ec check` performs lexical and syntax validation only; semantic analysis,
+  type checking and code generation are not implemented (M04–M05).
+- Console output is implemented through `afficher`/`display`. `ecrire`/`write`
+  are reserved for file writing and rejected with `E-P0109` until file I/O is
+  specified (`OQ-27`).
+- Arithmetic operators and named mathematical functions are **not implemented**.
+  The approved names and reference programs are documented, but the parser still
+  rejects binary operators (`E-P0106`) and function calls.
+- Unsupported features are rejected explicitly: control flow (`E-P0101`),
+  structures (`E-P0102`), constants (`E-P0103`), read (`E-P0104`), boolean/null
+  literals (`E-P0105`), binary operators (`E-P0106`, precedence pending),
+  floating literals (`E-P0107`), top-level declarations (`E-P0108`, OQ-12), file
+  writing (`E-P0109`) and nesting beyond the guard (`E-P0110`). Rejection is
+  intentional, not a parser bug.
 - Type widths, string representation, literal typing, conversions and operator
-  precedence are **proposed** (ADR-010…015), not implemented.
-- No standard library exists; `#inclure<lib.eh>` is lexed but not resolved.
+  precedence remain **proposed** (ADR-010…015), not implemented. The integer
+  overflow model is under revision (checked arithmetic recommended).
+- The parser has a 128-level nesting guard and large shallow-program tests, but
+  resource-exhaustion safety is not formally proven; memory limits and fuzzing
+  remain future work.
+- No standard library exists; `#inclure<lib.eh>` is parsed but not resolved.
 - `.eo`/`.elib`/`.epkg` formats are documented as intended extensions only.
 
 ## 6. Recommended next actions
 
-1. Owner/architect approval of the Order 002 corrections, ADR-009 and the
-   proposal set ADR-010…015.
-2. Review and merge `feature/compiler-lexer` into `develop` (PR open, no merge
-   without approval).
-3. Review M03 parser/AST work on `feature/compiler-parser` (stacked on the
-   corrected foundation).
-4. Decide the gating type questions (OQ-01, OQ-02, OQ-09) before M04/M05.
+1. Owner/architect approval of M03.1, ADR-016/017 and the revised ADR-009…015
+   proposal set (especially the ADR-010 overflow model).
+2. Review and merge the two stacked PRs (lexer foundation, then parser/M03.1)
+   into `develop`; no merge without approval.
+3. Review `docs/development/M04_SEMANTIC_PLAN.md` and start **M04** once the
+   gating decisions (OQ-01, OQ-02, OQ-09, OQ-17, OQ-18, OQ-27, OQ-28) are
+   resolved.
+4. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
+   unauthorized system change was made.

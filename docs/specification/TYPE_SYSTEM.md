@@ -87,7 +87,7 @@ the C mapping. Not resolved by the current ADRs.
 ### 4.2 Boolean representation
 
 `bool` from `<stdbool.h>` is the obvious C mapping, but size, promotion rules
-and `ecrire` formatting need approval.
+and `afficher`/`display` formatting need approval.
 
 ### 4.3 Null pointer typing — `OQ-17`
 

@@ -1,0 +1,1178 @@
+//! Recursive-descent parser for E Language.
+//!
+//! M03 scope (per Development Order 002):
+//! - program, include, function and entry-point declarations,
+//! - explicitly typed variables, assignment, display and return statements,
+//! - integer and string literals, identifiers, parenthesized expressions,
+//! - pointer types (`Pointer<T>`) and the approved pointer intrinsics,
+//! - source spans and syntax error recovery.
+//!
+//! Unsupported features are rejected explicitly with dedicated localized
+//! diagnostics, never silently accepted. Binary operators are rejected because
+//! expression precedence is only proposed (ADR-015) and not yet approved.
+//!
+//! Nested pointer types such as `Pointer<Pointer<integer>>` end with `>>`,
+//! which the lexer emits as one `ShiftRight` token. In type position the parser
+//! splits it into two closing `>` tokens with adjusted spans (ADR-005, OQ-16).
+
+use ec_ast::{
+    AssignStmt, AssignTarget, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, IncludeDecl,
+    Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef,
+};
+use ec_diagnostics::{Diagnostics, Locale, Span};
+use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
+
+use crate::messages::{describe_token, ExpectedWhat, ParserMessage};
+
+/// Maximum combined nesting depth for expressions, types and blocks.
+///
+/// The parser is recursive; this guard turns stack exhaustion into a stable
+/// localized diagnostic (`E-P0110`) instead of a crash.
+const MAX_NESTING_DEPTH: usize = 128;
+
+/// Result of parsing a token stream.
+#[derive(Debug)]
+pub struct ParseOutput {
+    /// Parsed program; may be partial when syntax errors were recovered.
+    pub program: Program,
+    /// Syntax diagnostics.
+    pub diagnostics: Diagnostics,
+}
+
+/// Parse a token stream produced by `ec-lexer`.
+///
+/// `source` must be the same text the tokens were lexed from; identifier names
+/// are recovered from token spans.
+pub fn parse(
+    source: &str,
+    tokens: Vec<Token>,
+    language: LanguageMode,
+    diagnostic_locale: Locale,
+) -> ParseOutput {
+    Parser::new(source, tokens, language, diagnostic_locale).run()
+}
+
+struct Parser<'s> {
+    source: &'s str,
+    tokens: Vec<Token>,
+    index: usize,
+    depth: usize,
+    language: LanguageMode,
+    locale: Locale,
+    items: Vec<Item>,
+    diagnostics: Diagnostics,
+}
+
+impl<'s> Parser<'s> {
+    fn new(source: &'s str, tokens: Vec<Token>, language: LanguageMode, locale: Locale) -> Self {
+        Self {
+            source,
+            tokens,
+            index: 0,
+            depth: 0,
+            language,
+            locale,
+            items: Vec::new(),
+            diagnostics: Diagnostics::new(),
+        }
+    }
+
+    fn run(mut self) -> ParseOutput {
+        // A leading directive establishes the mode in the lexer; skip it here.
+        while matches!(
+            self.peek().map(|token| &token.kind),
+            Some(TokenKind::LanguageDirective(_))
+        ) {
+            self.bump();
+        }
+        while !self.at_end() {
+            let before = self.index;
+            self.parse_item();
+            if self.index == before {
+                self.bump();
+            }
+        }
+        ParseOutput {
+            program: Program {
+                language: self.language,
+                items: self.items,
+            },
+            diagnostics: self.diagnostics,
+        }
+    }
+
+    // --- Token helpers -----------------------------------------------------
+
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.index)
+    }
+
+    fn peek_kind_at(&self, offset: usize) -> Option<&TokenKind> {
+        self.tokens
+            .get(self.index + offset)
+            .map(|token| &token.kind)
+    }
+
+    fn at_end(&self) -> bool {
+        self.index >= self.tokens.len()
+    }
+
+    fn bump(&mut self) -> Option<Token> {
+        let token = self.tokens.get(self.index).cloned();
+        if token.is_some() {
+            self.index += 1;
+        }
+        token
+    }
+
+    fn check(&self, kind: &TokenKind) -> bool {
+        self.peek()
+            .map(|token| &token.kind == kind)
+            .unwrap_or(false)
+    }
+
+    fn peek_span(&self) -> Span {
+        self.peek()
+            .map(|token| token.span)
+            .unwrap_or_else(|| self.eof_span())
+    }
+
+    fn eof_span(&self) -> Span {
+        Span::empty(self.tokens.last().map(|token| token.span.end).unwrap_or(0))
+    }
+
+    fn text(&self, span: Span) -> &'s str {
+        self.source.get(span.start..span.end).unwrap_or("")
+    }
+
+    fn report(&mut self, message: ParserMessage, span: Span) {
+        let diagnostic = message.to_diagnostic(self.locale, span);
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn describe_here(&self) -> String {
+        describe_token(
+            self.locale,
+            self.language,
+            self.peek().map(|token| &token.kind),
+        )
+    }
+
+    /// Enter one nesting level or report `E-P0110` at the limit.
+    fn enter_nesting(&mut self) -> bool {
+        if self.depth >= MAX_NESTING_DEPTH {
+            let span = self.peek_span();
+            self.report(ParserMessage::NestingTooDeep, span);
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+    fn keyword_spelling(&self) -> String {
+        self.peek()
+            .and_then(|token| keywords::spelling(self.language, &token.kind))
+            .unwrap_or("?")
+            .to_string()
+    }
+
+    fn expected(&mut self, what: ExpectedWhat) {
+        let found = self.describe_here();
+        let span = self.peek_span();
+        self.report(ParserMessage::Expected { what, found }, span);
+    }
+
+    fn expect(&mut self, kind: TokenKind, what: ExpectedWhat) -> Option<Token> {
+        if self.check(&kind) {
+            self.bump()
+        } else {
+            self.expected(what);
+            None
+        }
+    }
+
+    fn expect_identifier(&mut self, what: ExpectedWhat) -> Option<(String, Span)> {
+        if self.check(&TokenKind::Identifier) {
+            let token = self.bump()?;
+            Some((self.text(token.span).to_string(), token.span))
+        } else {
+            self.expected(what);
+            None
+        }
+    }
+
+    // --- Error recovery ---------------------------------------------------
+
+    /// Skip to the end of the current statement (`;` consumed) or stop before
+    /// a closing brace / end of file.
+    fn synchronize_statement(&mut self) {
+        while let Some(kind) = self.peek().map(|token| token.kind.clone()) {
+            match kind {
+                TokenKind::Semicolon => {
+                    self.bump();
+                    return;
+                }
+                TokenKind::CloseBrace => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    /// Skip to the next top-level item.
+    fn synchronize_item(&mut self) {
+        while let Some(kind) = self.peek().map(|token| token.kind.clone()) {
+            match kind {
+                TokenKind::Function
+                | TokenKind::IncludeDirective { .. }
+                | TokenKind::LanguageDirective(_) => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    // --- Items ------------------------------------------------------------
+
+    fn parse_item(&mut self) {
+        let Some(kind) = self.peek().map(|token| token.kind.clone()) else {
+            return;
+        };
+        match kind {
+            TokenKind::LanguageDirective(_) => {
+                self.bump();
+            }
+            TokenKind::IncludeDirective { path } => {
+                let Some(token) = self.bump() else { return };
+                self.items.push(Item::Include(IncludeDecl {
+                    path,
+                    span: token.span,
+                }));
+            }
+            TokenKind::Function => {
+                if let Some(function) = self.parse_function() {
+                    self.items.push(Item::Function(function));
+                }
+            }
+            TokenKind::Define => {
+                self.report(
+                    ParserMessage::UnsupportedTopLevelDeclaration,
+                    self.peek_span(),
+                );
+                self.synchronize_item();
+            }
+            _ => {
+                let found = self.describe_here();
+                let span = self.peek_span();
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::Item,
+                        found,
+                    },
+                    span,
+                );
+                self.synchronize_item();
+            }
+        }
+    }
+
+    fn parse_function(&mut self) -> Option<FunctionDecl> {
+        let start = self.bump()?.span;
+
+        let (name, name_span, is_entry_point, return_type) = if matches!(
+            self.peek().map(|token| &token.kind),
+            Some(TokenKind::EntryPoint)
+        ) {
+            let token = self.bump()?;
+            ("main".to_string(), token.span, true, None)
+        } else {
+            let Some(return_type) = self.parse_type() else {
+                self.synchronize_item();
+                return None;
+            };
+            let Some((name, name_span)) = self.expect_identifier(ExpectedWhat::FunctionName) else {
+                self.synchronize_item();
+                return None;
+            };
+            (name, name_span, false, Some(return_type))
+        };
+
+        let Some(_open) = self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen) else {
+            self.synchronize_item();
+            return None;
+        };
+        let Some(params) = self.parse_params() else {
+            self.synchronize_item();
+            return None;
+        };
+        let Some(body) = self.parse_block() else {
+            self.synchronize_item();
+            return None;
+        };
+
+        let span = Span::new(start.start, body.span.end);
+        Some(FunctionDecl {
+            name,
+            is_entry_point,
+            name_span,
+            params,
+            return_type,
+            body,
+            span,
+        })
+    }
+
+    fn parse_params(&mut self) -> Option<Vec<Param>> {
+        let mut params = Vec::new();
+
+        if self.check(&TokenKind::CloseParen) {
+            self.bump();
+            return Some(params);
+        }
+
+        // `principal(vide)` / `main(void)`: explicit "no parameters".
+        let void_single = self.check(&TokenKind::TypeVoid)
+            && matches!(self.peek_kind_at(1), Some(TokenKind::CloseParen));
+        if void_single {
+            self.bump();
+            self.bump();
+            return Some(params);
+        }
+
+        loop {
+            let ty = self.parse_type()?;
+            let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+            let mut is_array = false;
+            let mut end = name_span.end;
+            if self.check(&TokenKind::OpenBracket) {
+                self.bump();
+                let close = self.expect(TokenKind::CloseBracket, ExpectedWhat::CloseBracket)?;
+                is_array = true;
+                end = close.span.end;
+            }
+            params.push(Param {
+                name,
+                name_span,
+                span: Span::new(ty.span.start, end),
+                ty,
+                is_array,
+            });
+            if self.check(&TokenKind::Comma) {
+                self.bump();
+                continue;
+            }
+            break;
+        }
+
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        Some(params)
+    }
+
+    fn parse_block(&mut self) -> Option<Block> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_block_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_block_inner(&mut self) -> Option<Block> {
+        let open = self.expect(TokenKind::OpenBrace, ExpectedWhat::OpenBrace)?;
+        let mut statements = Vec::new();
+        while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
+            let before = self.index;
+            if let Some(statement) = self.parse_statement() {
+                statements.push(statement);
+            }
+            if self.index == before {
+                self.bump();
+            }
+        }
+        let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
+        Some(Block {
+            statements,
+            span: Span::new(open.span.start, close.span.end),
+        })
+    }
+
+    // --- Statements -------------------------------------------------------
+
+    fn parse_statement(&mut self) -> Option<Stmt> {
+        let kind = self.peek().map(|token| token.kind.clone())?;
+        match kind {
+            TokenKind::Define => self.parse_define().map(Stmt::Define),
+            TokenKind::Display => self.parse_display().map(Stmt::Display),
+            TokenKind::Return => self.parse_return().map(Stmt::Return),
+            TokenKind::OpenBrace => self.parse_block().map(Stmt::Block),
+            TokenKind::Identifier | TokenKind::PointerValue => {
+                self.parse_assignment().map(Stmt::Assign)
+            }
+            TokenKind::Write => {
+                let keyword = self.keyword_spelling();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedFileWrite { keyword }, span);
+                self.synchronize_statement();
+                None
+            }
+            TokenKind::Const => {
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedConst, span);
+                self.synchronize_statement();
+                None
+            }
+            TokenKind::Read => {
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedRead, span);
+                self.synchronize_statement();
+                None
+            }
+            TokenKind::If
+            | TokenKind::Else
+            | TokenKind::Switch
+            | TokenKind::Case
+            | TokenKind::Default
+            | TokenKind::For
+            | TokenKind::While
+            | TokenKind::Do
+            | TokenKind::Break
+            | TokenKind::Continue => {
+                let keyword = self.keyword_spelling();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedControlFlow { keyword }, span);
+                self.synchronize_statement();
+                None
+            }
+            TokenKind::Struct | TokenKind::Enum | TokenKind::Union | TokenKind::Alias => {
+                let keyword = self.keyword_spelling();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedStructure { keyword }, span);
+                self.synchronize_statement();
+                None
+            }
+            TokenKind::True | TokenKind::False | TokenKind::Null => {
+                let keyword = self.text(self.peek_span()).to_string();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedLiteral { keyword }, span);
+                self.synchronize_statement();
+                None
+            }
+            _ => {
+                let found = self.describe_here();
+                let span = self.peek_span();
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::Statement,
+                        found,
+                    },
+                    span,
+                );
+                self.synchronize_statement();
+                None
+            }
+        }
+    }
+
+    fn parse_define(&mut self) -> Option<DefineStmt> {
+        let result = self.parse_define_inner();
+        if result.is_none() {
+            self.synchronize_statement();
+        }
+        result
+    }
+
+    fn parse_define_inner(&mut self) -> Option<DefineStmt> {
+        let start = self.bump()?.span;
+        let ty = self.parse_type()?;
+        let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+        self.expect(TokenKind::Assign, ExpectedWhat::Equals)?;
+        let value = self.parse_expr()?;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(DefineStmt {
+            ty,
+            name,
+            name_span,
+            value,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    fn parse_display(&mut self) -> Option<DisplayStmt> {
+        let result = self.parse_display_inner();
+        if result.is_none() {
+            self.synchronize_statement();
+        }
+        result
+    }
+
+    fn parse_display_inner(&mut self) -> Option<DisplayStmt> {
+        let start = self.bump()?.span;
+        let value = self.parse_expr()?;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(DisplayStmt {
+            value,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    fn parse_return(&mut self) -> Option<ReturnStmt> {
+        let result = self.parse_return_inner();
+        if result.is_none() {
+            self.synchronize_statement();
+        }
+        result
+    }
+
+    fn parse_return_inner(&mut self) -> Option<ReturnStmt> {
+        let start = self.bump()?.span;
+        let value = if self.check(&TokenKind::Semicolon) {
+            None
+        } else {
+            Some(self.parse_expr()?)
+        };
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(ReturnStmt {
+            value,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    fn parse_assignment(&mut self) -> Option<AssignStmt> {
+        let result = self.parse_assignment_inner();
+        if result.is_none() {
+            self.synchronize_statement();
+        }
+        result
+    }
+
+    fn parse_assignment_inner(&mut self) -> Option<AssignStmt> {
+        let start = self.peek_span();
+        let target = match self.peek()?.kind.clone() {
+            TokenKind::Identifier => {
+                let token = self.bump()?;
+                AssignTarget::Variable {
+                    name: self.text(token.span).to_string(),
+                    span: token.span,
+                }
+            }
+            TokenKind::PointerValue => {
+                let keyword = self.bump()?;
+                self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+                let operand = self.parse_expr()?;
+                let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+                AssignTarget::PointerValue {
+                    operand: Box::new(operand),
+                    span: Span::new(keyword.span.start, close.span.end),
+                }
+            }
+            _ => return None,
+        };
+        self.expect(TokenKind::Assign, ExpectedWhat::Equals)?;
+        let value = self.parse_expr()?;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(AssignStmt {
+            target,
+            value,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    // --- Expressions ------------------------------------------------------
+
+    fn parse_expr(&mut self) -> Option<Expr> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_expr_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_expr_inner(&mut self) -> Option<Expr> {
+        let expression = self.parse_primary()?;
+        while let Some(operator) = self.binary_operator_text() {
+            let span = self.peek_span();
+            self.report(ParserMessage::UnsupportedBinaryOperator { operator }, span);
+            self.bump();
+            let _ = self.parse_primary();
+        }
+        Some(expression)
+    }
+
+    fn binary_operator_text(&self) -> Option<String> {
+        let token = self.peek()?;
+        let is_operator = matches!(
+            &token.kind,
+            TokenKind::Equal
+                | TokenKind::NotEqual
+                | TokenKind::Less
+                | TokenKind::LessEqual
+                | TokenKind::Greater
+                | TokenKind::GreaterEqual
+                | TokenKind::Plus
+                | TokenKind::Minus
+                | TokenKind::Star
+                | TokenKind::Slash
+                | TokenKind::Percent
+                | TokenKind::AndAnd
+                | TokenKind::OrOr
+                | TokenKind::Amp
+                | TokenKind::Pipe
+                | TokenKind::Caret
+                | TokenKind::ShiftLeft
+                | TokenKind::ShiftRight
+        );
+        if is_operator {
+            Some(self.text(token.span).to_string())
+        } else {
+            None
+        }
+    }
+
+    fn parse_primary(&mut self) -> Option<Expr> {
+        let Some(token) = self.peek().cloned() else {
+            let found = describe_token(self.locale, self.language, None);
+            let span = self.eof_span();
+            self.report(
+                ParserMessage::Expected {
+                    what: ExpectedWhat::Expression,
+                    found,
+                },
+                span,
+            );
+            return None;
+        };
+
+        match &token.kind {
+            TokenKind::IntegerLiteral { text } => {
+                let text = text.clone();
+                self.bump();
+                Some(Expr::IntegerLiteral {
+                    text,
+                    span: token.span,
+                })
+            }
+            TokenKind::StringLiteral { value } => {
+                let value = value.clone();
+                self.bump();
+                Some(Expr::StringLiteral {
+                    value,
+                    span: token.span,
+                })
+            }
+            TokenKind::Identifier => {
+                let name = self.text(token.span).to_string();
+                self.bump();
+                Some(Expr::Identifier {
+                    name,
+                    span: token.span,
+                })
+            }
+            TokenKind::PointerAddress => self.parse_intrinsic(true),
+            TokenKind::PointerValue => self.parse_intrinsic(false),
+            TokenKind::OpenParen => {
+                self.bump();
+                let inner = self.parse_expr()?;
+                let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+                Some(Expr::Parenthesized {
+                    inner: Box::new(inner),
+                    span: Span::new(token.span.start, close.span.end),
+                })
+            }
+            TokenKind::FloatLiteral { .. } => {
+                self.report(ParserMessage::UnsupportedFloatLiteral, token.span);
+                self.bump();
+                None
+            }
+            TokenKind::True | TokenKind::False | TokenKind::Null => {
+                let keyword = self.text(token.span).to_string();
+                self.report(ParserMessage::UnsupportedLiteral { keyword }, token.span);
+                self.bump();
+                None
+            }
+            _ => {
+                let found = describe_token(self.locale, self.language, Some(&token.kind));
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::Expression,
+                        found,
+                    },
+                    token.span,
+                );
+                None
+            }
+        }
+    }
+
+    fn parse_intrinsic(&mut self, is_address: bool) -> Option<Expr> {
+        let keyword = self.bump()?;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let operand = self.parse_expr()?;
+        let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let span = Span::new(keyword.span.start, close.span.end);
+        Some(if is_address {
+            Expr::PointerAddress {
+                operand: Box::new(operand),
+                span,
+            }
+        } else {
+            Expr::PointerValue {
+                operand: Box::new(operand),
+                span,
+            }
+        })
+    }
+
+    // --- Types ------------------------------------------------------------
+
+    fn parse_type(&mut self) -> Option<TypeRef> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_type_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_type_inner(&mut self) -> Option<TypeRef> {
+        let Some(token) = self.peek().cloned() else {
+            let found = describe_token(self.locale, self.language, None);
+            let span = self.eof_span();
+            self.report(
+                ParserMessage::Expected {
+                    what: ExpectedWhat::Type,
+                    found,
+                },
+                span,
+            );
+            return None;
+        };
+
+        let kind = match &token.kind {
+            TokenKind::TypeInteger => Some(TypeKind::Integer),
+            TokenKind::TypeDecimal => Some(TypeKind::Decimal),
+            TokenKind::TypeDouble => Some(TypeKind::Double),
+            TokenKind::TypeCharacter => Some(TypeKind::Character),
+            TokenKind::TypeString => Some(TypeKind::String),
+            TokenKind::TypeBoolean => Some(TypeKind::Boolean),
+            TokenKind::TypeVoid => Some(TypeKind::Void),
+            TokenKind::TypeByte => Some(TypeKind::Byte),
+            TokenKind::TypeShort => Some(TypeKind::Short),
+            TokenKind::TypeLong => Some(TypeKind::Long),
+            TokenKind::Pointer => None,
+            _ => {
+                let found = describe_token(self.locale, self.language, Some(&token.kind));
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::Type,
+                        found,
+                    },
+                    token.span,
+                );
+                return None;
+            }
+        };
+
+        if let Some(kind) = kind {
+            self.bump();
+            return Some(TypeRef {
+                kind,
+                span: token.span,
+            });
+        }
+
+        // Pointer type: Pointer<Type>.
+        self.bump();
+        self.expect(TokenKind::Less, ExpectedWhat::OpenAngle)?;
+        let inner = self.parse_type()?;
+        let close = self.expect_type_close()?;
+        Some(TypeRef {
+            kind: TypeKind::Pointer(Box::new(inner)),
+            span: Span::new(token.span.start, close.end),
+        })
+    }
+
+    /// Consume one `>`. A `ShiftRight` (`>>`) is split into two closing angles:
+    /// the first `>` is consumed and the remaining token becomes `Greater`
+    /// with an adjusted span. This makes nested pointer types unambiguous
+    /// with shift operators (ADR-005, OQ-16).
+    fn expect_type_close(&mut self) -> Option<Span> {
+        let Some(token) = self.peek().cloned() else {
+            let found = describe_token(self.locale, self.language, None);
+            let span = self.eof_span();
+            self.report(
+                ParserMessage::Expected {
+                    what: ExpectedWhat::CloseAngle,
+                    found,
+                },
+                span,
+            );
+            return None;
+        };
+
+        match &token.kind {
+            TokenKind::Greater => {
+                self.bump();
+                Some(token.span)
+            }
+            TokenKind::ShiftRight => {
+                let start = token.span.start;
+                let end = token.span.end;
+                if let Some(current) = self.tokens.get_mut(self.index) {
+                    *current = Token {
+                        kind: TokenKind::Greater,
+                        span: Span::new(start + 1, end),
+                    };
+                }
+                Some(Span::new(start, start + 1))
+            }
+            _ => {
+                let found = describe_token(self.locale, self.language, Some(&token.kind));
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::CloseAngle,
+                        found,
+                    },
+                    token.span,
+                );
+                None
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ec_diagnostics::Locale;
+    use ec_lexer::LanguageMode;
+
+    use super::{parse, ParseOutput};
+
+    const FRENCH_REFERENCE: &str = r##"@lang fr;
+#inclure<lib.eh>
+
+fonction principal(entier argumentC, texte argumentV[]) {
+    definir entier age = 19;
+    definir texte name = "Ansfidine";
+
+    definir Pointeur<entier> ptr = PointeurAdresse(age);
+
+    PointeurValeur(ptr) = 20;
+
+    afficher name;
+    afficher age;
+
+    returner 0;
+}
+"##;
+
+    const ENGLISH_REFERENCE: &str = r##"@lang en;
+#include<lib.eh>
+
+function main(integer argumentC, string argumentV[]) {
+    define integer age = 19;
+    define string name = "Ansfidine";
+
+    define Pointer<integer> ptr = PointerAddress(age);
+
+    PointerValue(ptr) = 20;
+
+    display name;
+    display age;
+
+    return 0;
+}
+"##;
+
+    fn parse_source(source: &str) -> ParseOutput {
+        let lexed = ec_lexer::lex_str(source);
+        assert!(
+            lexed.diagnostics.is_empty(),
+            "unexpected lexical diagnostics: {:?}",
+            lexed.diagnostics
+        );
+        parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
+    }
+
+    fn parse_lenient(source: &str) -> ParseOutput {
+        let lexed = ec_lexer::lex_str(source);
+        parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
+    }
+
+    fn codes(output: &ParseOutput) -> Vec<&'static str> {
+        output.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn reference_programs_have_identical_canonical_ast() {
+        let french = parse_source(FRENCH_REFERENCE);
+        let english = parse_source(ENGLISH_REFERENCE);
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert_eq!(french.program.canonical(), english.program.canonical());
+        assert_eq!(french.program.language, LanguageMode::French);
+        assert_eq!(english.program.language, LanguageMode::English);
+    }
+
+    #[test]
+    fn canonical_ast_has_expected_shape() {
+        let output = parse_source(FRENCH_REFERENCE);
+        let canonical = output.program.canonical();
+        assert!(canonical.starts_with(
+            "(program (include \"lib.eh\") (function main (params (param argumentC integer) (param argumentV (array string))) (returns none)"
+        ));
+        assert!(canonical.contains("(define integer age (int 19))"));
+        assert!(canonical.contains("(define (pointer integer) ptr (address (id age)))"));
+        assert!(canonical.contains("(assign (deref (id ptr)) (int 20))"));
+    }
+
+    #[test]
+    fn void_entry_point_forms_are_equivalent() {
+        let french = parse_source("@lang fr;\nfonction principal(vide) { returner 0; }\n");
+        let english = parse_source("@lang en;\nfunction main(void) { return 0; }\n");
+        assert!(french.diagnostics.is_empty());
+        assert!(english.diagnostics.is_empty());
+        assert_eq!(french.program.canonical(), english.program.canonical());
+    }
+
+    #[test]
+    fn ordinary_functions_and_array_parameters_parse() {
+        let source = "@lang en;\nfunction integer add(integer a, string args[]) { return a; }\n";
+        let output = parse_source(source);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(function add (params (param a integer) (param args (array string))) (returns integer)"));
+    }
+
+    #[test]
+    fn nested_pointer_types_split_shift_right_tokens() {
+        let source = "@lang en;\nfunction main() {\n    define Pointer<Pointer<integer>> pp = p;\n    return 0;\n}\n";
+        let output = parse_source(source);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert!(output
+            .program
+            .canonical()
+            .contains("(define (pointer (pointer integer)) pp (id p))"));
+    }
+
+    #[test]
+    fn parentheses_are_preserved_in_canonical_form() {
+        let parenthesized =
+            parse_source("@lang en;\nfunction main() { define integer x = (1); return 0; }\n");
+        let plain =
+            parse_source("@lang en;\nfunction main() { define integer x = 1; return 0; }\n");
+        assert_ne!(parenthesized.program.canonical(), plain.program.canonical());
+        assert!(parenthesized
+            .program
+            .canonical()
+            .contains("(paren (int 1))"));
+    }
+
+    #[test]
+    fn missing_semicolon_reports_localized_expected_token() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() {\n    definir entier x = 1\n    returner 0;\n}\n",
+        );
+        assert_eq!(codes(&french), vec!["E-P0001"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("attendu `;`"));
+
+        let english = parse_source(
+            "@lang en;\nfunction main() {\n    define integer x = 1\n    return 0;\n}\n",
+        );
+        assert_eq!(codes(&english), vec!["E-P0001"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("expected `;`"));
+    }
+
+    #[test]
+    fn unsupported_control_flow_is_rejected_with_localized_keyword() {
+        let french =
+            parse_source("@lang fr;\nfonction principal() { si (vrai) { } returner 0; }\n");
+        assert!(codes(&french).contains(&"E-P0101"));
+        assert!(french
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("`si`")));
+
+        let english = parse_source("@lang en;\nfunction main() { if (true) { } return 0; }\n");
+        assert!(codes(&english).contains(&"E-P0101"));
+        assert!(english
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("`if`")));
+    }
+
+    #[test]
+    fn unsupported_binary_operators_are_rejected() {
+        let output =
+            parse_source("@lang en;\nfunction main() { define integer x = 1 + 2; return 0; }\n");
+        assert_eq!(codes(&output), vec!["E-P0106"]);
+        assert!(output.diagnostics.as_slice()[0].message.contains("`+`"));
+    }
+
+    #[test]
+    fn unsupported_float_literals_are_rejected() {
+        let output =
+            parse_source("@lang en;\nfunction main() { define decimal x = 3.14; return 0; }\n");
+        assert_eq!(codes(&output), vec!["E-P0107"]);
+    }
+
+    #[test]
+    fn unsupported_literals_are_rejected() {
+        let output =
+            parse_source("@lang fr;\nfonction principal() { afficher vrai; returner 0; }\n");
+        assert_eq!(codes(&output), vec!["E-P0105"]);
+        assert!(output.diagnostics.as_slice()[0].message.contains("`vrai`"));
+    }
+
+    #[test]
+    fn top_level_declarations_are_rejected_explicitly() {
+        let output = parse_source("@lang en;\ndefine integer x = 1;\n");
+        assert_eq!(codes(&output), vec!["E-P0108"]);
+    }
+
+    #[test]
+    fn parser_recovers_and_parses_following_functions() {
+        let source = "@lang en;\nfunction main() { define integer a = 1 }\nfunction integer second() { return 2; }\n";
+        let output = parse_source(source);
+        assert!(codes(&output).contains(&"E-P0001"));
+        assert_eq!(output.program.items.len(), 2);
+    }
+
+    #[test]
+    fn cross_mode_keywords_are_not_silently_accepted() {
+        let output =
+            parse_lenient("@lang en;\nfunction main() { definir entier x = 1; return 0; }\n");
+        assert!(!output.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn parse_is_resilient_to_missing_directive_tokens() {
+        let lexed = ec_lexer::lex_str("function main() { return 0; }\n");
+        let output = parse(
+            "function main() { return 0; }\n",
+            lexed.tokens,
+            lexed.mode,
+            Locale::English,
+        );
+        // The lexer reports E-L0001; the parser must not panic or duplicate it.
+        assert!(output.diagnostics.is_empty());
+        assert_eq!(output.program.items.len(), 1);
+    }
+
+    #[test]
+    fn display_statements_accept_integers_and_strings() {
+        let output =
+            parse_source("@lang en;\nfunction main() { display 19; display \"ok\"; return 0; }\n");
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(display (int 19))"));
+        assert!(canonical.contains("(display (str \"ok\"))"));
+    }
+
+    #[test]
+    fn display_statements_have_bilingual_parity() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { afficher 19; afficher \"ok\"; returner 0; }\n",
+        );
+        let english =
+            parse_source("@lang en;\nfunction main() { display 19; display \"ok\"; return 0; }\n");
+        assert!(french.diagnostics.is_empty());
+        assert!(english.diagnostics.is_empty());
+        assert_eq!(french.program.canonical(), english.program.canonical());
+    }
+
+    #[test]
+    fn nested_display_statements_parse() {
+        let output = parse_source("@lang en;\nfunction main() { { display 1; } return 0; }\n");
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert!(output
+            .program
+            .canonical()
+            .contains("(block (display (int 1)))"));
+    }
+
+    #[test]
+    fn file_writing_is_rejected_in_both_modes() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { ecrire(\"data.txt\", age); returner 0; }\n",
+        );
+        assert_eq!(codes(&french), vec!["E-P0109"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("`ecrire`"));
+
+        let english =
+            parse_source("@lang en;\nfunction main() { write(\"data.txt\", age); return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0109"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("`write`"));
+    }
+
+    #[test]
+    fn display_without_expression_is_rejected() {
+        let french = parse_source("@lang fr;\nfonction principal() { afficher; returner 0; }\n");
+        assert_eq!(codes(&french), vec!["E-P0001"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("attendu une expression"));
+
+        let english = parse_source("@lang en;\nfunction main() { display; return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0001"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("expected an expression"));
+    }
+
+    #[test]
+    fn missing_display_semicolon_is_reported_in_both_modes() {
+        let french = parse_source("@lang fr;\nfonction principal() { afficher 1\n returner 0; }\n");
+        assert_eq!(codes(&french), vec!["E-P0001"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("attendu `;`"));
+
+        let english = parse_source("@lang en;\nfunction main() { display 1\n return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0001"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("expected `;`"));
+    }
+
+    #[test]
+    fn deeply_nested_expressions_report_a_nesting_limit() {
+        let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
+        let source =
+            format!("@lang en;\nfunction main() {{ define integer x = {nested}; return 0; }}\n");
+        let output = parse_source(&source);
+        assert!(codes(&output).contains(&"E-P0110"));
+    }
+
+    #[test]
+    fn deeply_nested_blocks_report_a_nesting_limit() {
+        let source = format!(
+            "@lang en;\nfunction main() {{\n{}{}\n    return 0;\n}}\n",
+            "{".repeat(300),
+            "}".repeat(300)
+        );
+        let output = parse_source(&source);
+        assert!(codes(&output).contains(&"E-P0110"));
+    }
+
+    #[test]
+    fn large_shallow_programs_parse_without_nesting_issues() {
+        let mut body = String::new();
+        for index in 0..1_000 {
+            body.push_str(&format!("    define integer v{index} = 1;\n"));
+        }
+        let source = format!("@lang en;\nfunction main() {{\n{body}    return 0;\n}}\n");
+        let output = parse_source(&source);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    }
+}

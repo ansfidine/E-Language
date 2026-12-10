@@ -4,6 +4,15 @@
    Status: DRAFT for M01 review. Only rules marked APPROVED are frozen.
    Rules marked PENDING must not be implemented.
 
+   M03 implementation note: the parser implements the approved declarations,
+   statements, pointer types/intrinsics and primary/parenthesized expressions.
+   Console output uses `afficher`/`display` (ADR-016); `ecrire`/`write` are
+   reserved for file writing and rejected with E-P0109 until specified.
+   Binary operators, control flow, structures, constants, read and boolean/null
+   literals are explicitly rejected with E-P diagnostics until their grammar
+   and precedence decisions are approved. Top-level declarations are rejected
+   (OQ-12). Nesting depth is bounded (E-P0110).
+
    Terminals are written as "fr" | "en" pairs: the active language mode
    supplies exactly one spelling. The directive selects the mode.
 
@@ -73,7 +82,7 @@ block               = "{", { statement }, "}" ;
 statement           = declaration
                     | assignment
                     | return_statement
-                    | write_statement
+                    | display_statement
                     | block ;
 
 (* PENDING statement forms (vocabulary approved, grammar pending):
@@ -92,14 +101,22 @@ assignable          = identifier
 
 return_statement    = ( "returner" | "return" ), [ expression ], ";" ;
 
-write_statement     = ( "ecrire" | "write" ), expression, ";" ;
+display_statement   = ( "afficher" | "display" ), expression, ";" ;  (* APPROVED, ADR-016 *)
+
+(* RESERVED — NOT IMPLEMENTED (ADR-016):
+   ecrire/write are reserved for file writing. File creation, overwrite/append,
+   handles, encoding, resource management, error handling, closing and return
+   values require an approved specification (OQ-27). Until then the parser
+   rejects their use with E-P0109. They MUST NOT print to the console. *)
 
 (* --------------------------- Expressions ----------------------------- *)
 
 expression          = ? PENDING: operator precedence and complete expression
-                        grammar are not approved yet (OQ-09).
-                        Symbols are tokenized (see LANGUAGE_SPEC §4.6).
-                        Do not implement precedence until approved. ? ;
+                        grammar are not approved yet (OQ-09, ADR-015).
+                        M03 implements primary expressions only (literals,
+                        identifiers, pointer intrinsics, parenthesized
+                        expressions); binary operators are rejected with
+                        E-P0106 until precedence is approved. ? ;
 
 pointer_address_expression
                     = ( "PointeurAdresse" | "PointerAddress" ),

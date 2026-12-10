@@ -1,0 +1,170 @@
+//! Shared abstract syntax tree for E Language.
+//!
+//! The AST is language-mode independent: French and English programs produce
+//! the same node structure, with the same canonical names and semantic
+//! intent. Only source spans differ. [`Program::canonical`] renders a
+//! span-free, language-free representation used to test bilingual AST parity.
+
+mod canonical;
+
+use ec_diagnostics::Span;
+use ec_lexer::LanguageMode;
+
+/// A parsed compilation unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    /// Source language mode selected by the directive.
+    pub language: LanguageMode,
+    /// Top-level items in source order.
+    pub items: Vec<Item>,
+}
+
+impl Program {
+    /// Stable, span-free, language-free rendering for parity tests and tooling.
+    pub fn canonical(&self) -> String {
+        canonical::program(self)
+    }
+}
+
+/// A top-level item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    Include(IncludeDecl),
+    Function(FunctionDecl),
+}
+
+/// `#inclure<path>` / `#include<path>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncludeDecl {
+    pub path: String,
+    pub span: Span,
+}
+
+/// A function or entry-point declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionDecl {
+    /// Canonical name: `"main"` for the entry point, the source name otherwise.
+    pub name: String,
+    /// Whether this is `principal` / `main`.
+    pub is_entry_point: bool,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    /// `None` for the entry point (implicit integer return).
+    pub return_type: Option<TypeRef>,
+    pub body: Block,
+    pub span: Span,
+}
+
+/// A parameter, optionally an array suffix (`texte argumentV[]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    pub name: String,
+    pub name_span: Span,
+    pub ty: TypeRef,
+    pub is_array: bool,
+    pub span: Span,
+}
+
+/// A type written in the source, with its span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeRef {
+    pub kind: TypeKind,
+    pub span: Span,
+}
+
+/// Type kinds shared by both language modes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeKind {
+    Integer,
+    Decimal,
+    Double,
+    Character,
+    String,
+    Boolean,
+    Void,
+    Byte,
+    Short,
+    Long,
+    Pointer(Box<TypeRef>),
+}
+
+/// A brace-delimited block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    pub statements: Vec<Stmt>,
+    pub span: Span,
+}
+
+/// A statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stmt {
+    Block(Block),
+    Define(DefineStmt),
+    Assign(AssignStmt),
+    Display(DisplayStmt),
+    Return(ReturnStmt),
+}
+
+/// `definir entier age = 19;` / `define integer age = 19;`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefineStmt {
+    pub ty: TypeRef,
+    pub name: String,
+    pub name_span: Span,
+    pub value: Expr,
+    pub span: Span,
+}
+
+/// `x = 2;` or `PointerValue(ptr) = 20;`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignStmt {
+    pub target: AssignTarget,
+    pub value: Expr,
+    pub span: Span,
+}
+
+/// The left-hand side of an assignment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssignTarget {
+    Variable { name: String, span: Span },
+    PointerValue { operand: Box<Expr>, span: Span },
+}
+
+/// `afficher expr;` / `display expr;`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayStmt {
+    pub value: Expr,
+    pub span: Span,
+}
+
+/// `returner expr;` / `return expr;`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReturnStmt {
+    pub value: Option<Expr>,
+    pub span: Span,
+}
+
+/// An expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Expr {
+    IntegerLiteral { text: String, span: Span },
+    StringLiteral { value: String, span: Span },
+    Identifier { name: String, span: Span },
+    PointerAddress { operand: Box<Expr>, span: Span },
+    PointerValue { operand: Box<Expr>, span: Span },
+    Parenthesized { inner: Box<Expr>, span: Span },
+}
+
+impl Expr {
+    /// Span of the expression.
+    pub fn span(&self) -> Span {
+        match self {
+            Self::IntegerLiteral { span, .. }
+            | Self::StringLiteral { span, .. }
+            | Self::Identifier { span, .. }
+            | Self::PointerAddress { span, .. }
+            | Self::PointerValue { span, .. }
+            | Self::Parenthesized { span, .. } => *span,
+        }
+    }
+}

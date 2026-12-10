@@ -6,4 +6,4 @@ definir Pointeur<entier> ptr = PointeurAdresse(nombre);
 
 PointeurValeur(ptr) = 200;
 
-ecrire nombre;
+afficher nombre;

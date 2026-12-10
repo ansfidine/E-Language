@@ -27,7 +27,7 @@ E source (.e)
 [2] Bilingual lexer (shared, two dictionaries)  ── implemented
    │
    ▼
-[3] Parser → AST                                 ── planned M03
+[3] Parser → AST                                 ── implemented (M03)
    │
    ▼
 [4] Semantic analysis (symbols, scopes)          ── planned M04
@@ -54,9 +54,9 @@ real analysis.
 |---|---|---|---|
 | `compiler/diagnostics` | `ec-diagnostics` | Spans, source files, diagnostics, rendering | Implemented |
 | `compiler/lexer` | `ec-lexer` | Bilingual lexer, keyword registry, literal handling | Implemented |
-| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Skeleton implemented |
-| `compiler/parser` | planned | Recursive-descent parser | M03 |
-| `compiler/ast` | planned | AST definitions and visitors | M03 |
+| `compiler/ast` | `ec-ast` | Shared AST and canonical bilingual rendering | Implemented (M03) |
+| `compiler/parser` | `ec-parser` | Recursive-descent parser, syntax diagnostics | Implemented (M03) |
+| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Lexical + syntax check |
 | `compiler/semantic` | planned | Symbol tables, scopes, resolution | M04 |
 | `compiler/types` | planned | Type checker | M04 |
 | `compiler/codegen` | planned | C17 backend | M05 |
@@ -127,6 +127,22 @@ casually.
 | `E-L0205` | Character literal with more than one character |
 | `E-L0206` | Unterminated character literal |
 
+### 5.2 Implemented parser codes
+
+| Code | Meaning |
+|---|---|
+| `E-P0001` | Unexpected token: expected X, found Y |
+| `E-P0101` | Control-flow statement not supported yet |
+| `E-P0102` | Data-structure declaration not supported yet |
+| `E-P0103` | Constant declaration not supported yet |
+| `E-P0104` | `lire`/`read` statement not supported yet |
+| `E-P0105` | Boolean/null literal not supported yet |
+| `E-P0106` | Binary operator not supported yet (precedence pending) |
+| `E-P0107` | Floating-point literal not supported yet (typing pending) |
+| `E-P0108` | Top-level declaration not supported (OQ-12) |
+| `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
+| `E-P0110` | Nesting too deep (stack-safety guard) |
+
 ### 5.3 Rendering
 
 Plain text, no colors, CI friendly:
@@ -178,6 +194,21 @@ position, to split a `ShiftRight` into two closing `>` tokens (adjusting spans).
 This prevents ambiguity with shift operators and is part of the M03 parser
 design (`OQ-16`). A lexer regression test locks the token contract.
 
+### 5.7 Console output vs file writing
+
+Per ADR-016, `afficher`/`display` is the only console-output statement.
+`ecrire`/`write` are reserved for future file writing and are rejected with
+`E-P0109`; they must never print to the console. The parser AST has
+`DisplayStmt`/`Stmt::Display`; no file-writing AST node exists until the file I/O
+grammar is approved.
+
+### 5.8 Parser resource-safety guard
+
+The recursive-descent parser enforces a combined nesting limit of **128**
+levels across expressions, types and blocks. Exceeding it reports the localized
+`E-P0110` diagnostic instead of exhausting the stack. Large shallow programs are
+exercised separately; token and AST storage remain linear in input size.
+
 ## 6. Command-line interface (`ec`)
 
 Current commands:
@@ -186,7 +217,7 @@ Current commands:
 ec --version        # print version
 ec --help           # usage
 ec check <file> [--diag-lang fr|en]
-                    # lexical check only (parser/semantic checks arrive M03/M04)
+                    # lexical and syntax check (semantic checks arrive M04)
 ```
 
 Exit codes:
@@ -245,9 +276,18 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | Diagnostics rendering / source mapping | `compiler/diagnostics/src/` | Implemented |
 | Bilingual fixtures (token parity) | `compiler/lexer/tests/bilingual_parity.rs` | Implemented |
 | CLI integration | `compiler/cli/tests/cli.rs` | Implemented |
-| Parser/semantic/codegen tests | planned `tests/` subdirectories | M03+ |
+| Parser unit tests + canonical AST checks | `compiler/parser/src/parser.rs` | Implemented |
+| Parser bilingual fixtures (AST parity) | `compiler/parser/tests/bilingual_parity.rs` | Implemented |
+| Nesting-depth and large-program parser stress tests | `compiler/parser/src/parser.rs` | Implemented |
+| Semantic/codegen tests | planned `tests/` subdirectories | M04+ |
 | Golden C output + native execution | planned | M05+ |
 | Fuzzing / regression suites | planned | M26 |
+
+AST parity is asserted on the **canonical AST** (`Program::canonical`): source
+spans and language mode are excluded, keywords become node kinds, and the entry
+point is rendered as `main`. Parity fixtures must use the same identifiers in
+both modes; translated variable names (`nom`/`name`) are a documentation
+choice, not a structural difference.
 
 Every compiler feature must have French and English positive and negative tests
 plus expected diagnostics (Master Specification §17).

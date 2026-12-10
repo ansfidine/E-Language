@@ -35,6 +35,29 @@ selection, implicit narrowing) are subtle and surprising for beginners.
 - Out-of-range magnitudes produce a compile-time diagnostic.
 - No suffixes in the initial release (`f`, `d` suffixes require approval).
 
+### Default type without an expected type
+
+- An integer literal with no typed context is `entier` / `integer` (signed
+  32-bit). A value outside that range is a compile-time error, not a silent
+  widening to `long`.
+- A floating literal with no typed context is `double` (binary64).
+- Constants are evaluated at compile time under the same overflow policy as
+  runtime (ADR-010), including checked-overflow diagnostics if Option A is
+  approved.
+
+### Boundaries and unary negation
+
+- The minimum signed values require explicit treatment: for `entier`, the
+  magnitude `2147483648` exceeds the positive i32 range. `-2147483648` cannot be
+  recognised by parsing the literal alone.
+- Proposed rule: unary minus applied directly to an integer literal is folded
+  at compile time, and the negative value is range-checked against the target
+  type. The alternative (requiring a wider context) must be compared before
+  approval. Unary operators are not yet implemented.
+- Required tests before implementation: minimum value of each signed type,
+  one-past-minimum value, unary negation of the minimum, `INT_MIN / -1`, and
+  out-of-range literal diagnostics in both language modes.
+
 ### Other literals
 
 - String and character literals are typed by their literal kind (ADR-012 for
@@ -48,7 +71,8 @@ selection, implicit narrowing) are subtle and surprising for beginners.
   range/precision checks.
 - `define integer x = 3_000_000_000;` is an error (out of range) rather than a
   silent switch to `long`.
-- Constant evaluation and runtime wrapping agree by construction.
+- Constant evaluation and runtime overflow behaviour agree by construction
+  (both follow ADR-010, not implicit wrapping).
 - The AST keeps literal text; typing happens in M04.
 
 ## Trade-offs and alternatives

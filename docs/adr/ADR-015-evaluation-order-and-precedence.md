@@ -55,6 +55,23 @@ makes programs reproducible and teaching examples predictable.
 Parenthesized expressions override precedence and preserve an explicit AST node
 for diagnostics and canonical printing.
 
+## Lowering requirement (implementation clarification)
+
+Generated C must preserve EC's left-to-right evaluation semantics explicitly:
+
+- C does **not** specify the evaluation order of function arguments. Generated C
+  must not rely on argument evaluation order to reproduce EC behaviour; use
+  temporaries or sequenced statements where operand side effects are possible.
+- `&&` and `||` map to C short-circuit operators and preserve left-to-right
+  short-circuiting.
+- Assignment evaluates the value expression once before the store; the lowering
+  must not duplicate side effects.
+- Pointer intrinsics and future arithmetic calls evaluate operands left to
+  right like any other expression.
+- The parser and type checker must not introduce implicit reordering. Any
+  optimisation that reorders side effects is forbidden until proven
+  semantics-preserving under this ADR.
+
 ## Consequences
 
 - The parser can be implemented deterministically with recursive descent and a

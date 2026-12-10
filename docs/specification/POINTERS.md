@@ -32,7 +32,7 @@ definir Pointeur<entier> ptr = PointeurAdresse(nombre);
 
 PointeurValeur(ptr) = 200;
 
-ecrire nombre;
+afficher nombre;
 ```
 
 English:
@@ -46,7 +46,7 @@ define Pointer<integer> ptr = PointerAddress(number);
 
 PointerValue(ptr) = 200;
 
-write number;
+display number;
 ```
 
 Expected output:

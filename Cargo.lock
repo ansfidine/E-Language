@@ -3,11 +3,20 @@
 version = 3
 
 [[package]]
+name = "ec-ast"
+version = "0.0.1"
+dependencies = [
+ "ec-diagnostics",
+ "ec-lexer",
+]
+
+[[package]]
 name = "ec-cli"
 version = "0.0.1"
 dependencies = [
  "ec-diagnostics",
  "ec-lexer",
+ "ec-parser",
 ]
 
 [[package]]
@@ -19,4 +28,13 @@ name = "ec-lexer"
 version = "0.0.1"
 dependencies = [
  "ec-diagnostics",
+]
+
+[[package]]
+name = "ec-parser"
+version = "0.0.1"
+dependencies = [
+ "ec-ast",
+ "ec-diagnostics",
+ "ec-lexer",
 ]
