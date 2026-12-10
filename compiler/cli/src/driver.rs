@@ -370,17 +370,17 @@ fn validate_output_target(source: &Path, candidate: &Path, label: &str) -> Resul
 fn paths_refer_to_same_file(left: &Path, right: &Path) -> Result<bool, Failure> {
     let left = canonical_identity(left)?;
     let right = canonical_identity(right)?;
-    if left == right {
-        return Ok(true);
-    }
+    let mut same = left == right;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if let (Ok(left_meta), Ok(right_meta)) = (fs::metadata(&left), fs::metadata(&right)) {
-            return Ok(left_meta.dev() == right_meta.dev() && left_meta.ino() == right_meta.ino());
+        if !same {
+            if let (Ok(left_meta), Ok(right_meta)) = (fs::metadata(&left), fs::metadata(&right)) {
+                same = left_meta.dev() == right_meta.dev() && left_meta.ino() == right_meta.ino();
+            }
         }
     }
-    Ok(false)
+    Ok(same)
 }
 
 fn canonical_identity(path: &Path) -> Result<PathBuf, Failure> {
@@ -598,12 +598,15 @@ impl TempDirectory {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = fs::DirBuilder::new();
             builder.mode(0o700);
-        }
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
         for attempt in 0..32u32 {
             let path = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
             match builder.create(&path) {
