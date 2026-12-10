@@ -3,7 +3,8 @@
 - **Order:** Development Order 009
 - **Branch:** `feature/do009-case-keywords`
 - **Base:** M07 `931157f`
-- **Status:** Implemented and locally verified; CI and owner review pending
+- **Status:** Implemented; tri-platform CI green (run `48633061527`); owner
+  review pending
 - **ADRs:** ADR-034 (case sensitivity/registry), ADR-035 (simplified iteration)
 
 ## 1. Delivered scope

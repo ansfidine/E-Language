@@ -254,8 +254,8 @@ unit, 10 diagnostics unit, 76 lexer unit, 5 lexer parity, 44 parser unit,
   references; traditional examples retained.
 - **Tests:** 372 total: 76 lexer, 5 lexer parity, 44 parser, 8 parser parity,
   102 semantic, 24 codegen, 59 native, plus diagnostics/types/CLI suites.
-- **CI:** pending push of the DO009 branch; local fmt/clippy/test/build and
-  ASan/UBSan pass.
+- **CI:** run `48633061527` is green on Ubuntu, macOS and Windows; owner review
+  remains pending.
 
 ### M07 — Fixed arrays and structures
 
