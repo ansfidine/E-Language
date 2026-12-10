@@ -1,7 +1,8 @@
 # E Language Type System — v0.1 (draft)
 
-**Status:** Draft for M01 review. Several decisions are **PENDING** and block
-code generation for the affected types.
+**Status:** Draft for M01 review. Type names are approved; widths, literal
+typing, conversions and evaluation order have **proposed resolutions** in
+ADR-010 … ADR-015 and await owner approval.
 
 ## 1. Goals
 
@@ -9,72 +10,96 @@ code generation for the affected types.
 - Descriptive names instead of abbreviations (`integer`, not `int`).
 - A direct, predictable mapping to C17 so students can transition to C.
 - Educational diagnostics: type errors must explain *why*.
+- Deterministic behaviour: no platform-dependent widths or undefined overflow.
 
-## 2. Approved type names
+## 2. Approved type names and proposed representations
 
-| French | English | Intended C representation | Frozen? |
+| French | English | Proposed C representation | Decision |
 |---|---|---|---|
-| `entier` | `integer` | `int` | Name frozen; width/signedness pending |
-| `decimal` | `decimal` | `float` | Name frozen; precision pending |
-| `double` | `double` | `double` | Name frozen |
-| `caractere` | `character` | `char` | Name frozen; Unicode semantics pending |
-| `texte` | `string` | *to be specified* | **Representation pending `OQ-01`** |
-| `booleen` | `boolean` | `bool` (C17 `<stdbool.h>`) | Name frozen; representation pending |
+| `entier` | `integer` | `int32_t` (signed 32-bit) | ADR-010 (proposed) |
+| `decimal` | `decimal` | `float` (IEEE-754 binary32) | ADR-011 (proposed) |
+| `double` | `double` | `double` (IEEE-754 binary64) | ADR-011 (proposed) |
+| `caractere` | `character` | `char` / Unicode semantics | `OQ-18` (pending) |
+| `texte` | `string` | immutable UTF-8 `{data, length}` struct | ADR-012 (proposed) |
+| `booleen` | `boolean` | `bool` (`<stdbool.h>`) | Representation pending |
 | `vide` | `void` | `void` | Frozen |
-| `octet` | `byte` | `uint8_t` | Name frozen; signedness pending |
-| `court` | `short` | `short` | Name frozen; width pending |
-| `long` | `long` | `long` | Name frozen; width pending |
+| `octet` | `byte` | `uint8_t` (unsigned 8-bit) | ADR-010 (proposed) |
+| `court` | `short` | `int16_t` (signed 16-bit) | ADR-010 (proposed) |
+| `long` | `long` | `int64_t` (signed 64-bit, fixed) | ADR-010 (proposed) |
 
 `int`, `float`, `char`, `bool` are **not** keywords; using them declares or
 references identifiers (and will fail semantically as undefined types once the
 type checker exists).
 
-## 3. PENDING decisions that block implementation
+## 3. Proposed defaults (Development Order 002)
 
-### 3.1 String representation — `OQ-01`
+These are proposals, not frozen semantics. Do not implement them before owner
+approval.
 
-`texte` / `string` is the single biggest open type decision. Options:
+### 3.1 Integers — ADR-010
 
-1. **NUL-terminated `char *`** — closest to C, simplest code generation, but
-   teaches nothing about length tracking and has classic overflow risks.
-2. **Bounded struct `{ char *data; size_t len; }`** — safer and more modern,
-   but introduces a runtime struct and diverges from plain C idioms.
-3. **Hybrid** — struct type with C-compatible accessors.
+- Fixed widths: i16 (court), i32 (entier), i64 (long), u8 (octet).
+- Signed overflow (+ − ×) defined as two's-complement wrapping.
+- Division by zero and `INT_MIN / -1` are errors.
+- Shift semantics pending.
 
-Required decisions: representation, ownership, mutability of literals,
-concatenation/comparison semantics, and how `string` values map to `.eh`
-headers. No C code generation for `string` until this is approved.
+### 3.2 Floating point — ADR-011
 
-### 3.2 Numeric widths and overflow — `OQ-02`
+- IEEE-754 binary32 (`decimal`) and binary64 (`double`).
+- Round-to-nearest-even, IEEE special values, no fast-math, no extended
+  precision.
 
-Required decisions:
+### 3.3 Strings — ADR-012
 
-- Width and signedness of `entier`/`integer` (C `int` implies platform-defined
-  width; is that acceptable for an educational language?).
-- Exact widths of `court`/`short`, `long`, `octet`/`byte`.
-- Overflow behavior: wrapping (C-style, possibly UB), defined two's-complement
-  wrapping, or checked arithmetic with a diagnostic.
-- Integer literal typing and range diagnostics.
+- Immutable UTF-8, represented as `{const char *data; size_t length;}`.
+- Embedded NUL allowed; equality by bytes and length; operations return new
+  values; C interop via explicit conversion functions later.
 
-### 3.3 Character semantics — `OQ-18`
+### 3.4 Literal typing — ADR-013
 
-`character`/`caractere` could mean:
+- Integer literal: untyped until context; must fit the target type; defaults to
+  `entier`; out-of-range is an error.
+- Floating literal: untyped until context; defaults to `double`; rounded once
+  to the target precision.
+- No suffix syntax in the initial release.
 
-- a byte (`char`, ASCII/Latin-1 oriented), or
-- a Unicode scalar value (`char32_t`), or
-- a UTF-8 code unit.
+### 3.5 Conversions — ADR-014
 
-The chosen meaning affects literals, string indexing and the C mapping.
+- Implicit conversions only when value-preserving (widening integers,
+  i32→double, binary32→binary64).
+- Narrowing and float→integer conversions require explicit syntax.
+- Conversion syntax is **not approved**; no cast may be implemented yet.
 
-### 3.4 Literal typing and conversions — `OQ-09`
+### 3.6 Evaluation order and precedence — ADR-015
 
-- Default type of integer literals (likely `entier`) and of float literals.
-- Whether implicit widening conversions exist, and which.
-- Explicit conversion syntax (no keyword is approved yet).
-- Boolean conditions: is `si (entier)` an error, or truthiness? (C-style
-  truthiness is likely contrary to the educational goal; needs a decision.)
+- C17 precedence table (proposed).
+- Left-to-right operand evaluation; short-circuit `&&`/`||`.
+- Deliberate divergence from C where C leaves order unspecified.
 
-## 4. Type rules (approved subset)
+## 4. Pending decisions that still block implementation
+
+### 4.1 Character semantics — `OQ-18`
+
+`character`/`caractere` could mean a byte (`char`), a Unicode scalar value
+(`char32_t`) or a UTF-8 code unit. This affects literals, string indexing and
+the C mapping. Not resolved by the current ADRs.
+
+### 4.2 Boolean representation
+
+`bool` from `<stdbool.h>` is the obvious C mapping, but size, promotion rules
+and `ecrire` formatting need approval.
+
+### 4.3 Null pointer typing — `OQ-17`
+
+`nul` / `null` is intended as the null pointer literal; assignability to
+`Pointer<T>` and null checks remain pending.
+
+### 4.4 Explicit conversion syntax
+
+A cast operator or keyword has not been approved. Until then, programs that
+need narrowing cannot be written.
+
+## 5. Type rules (approved subset)
 
 The only approved typing rules so far concern pointers (ADR-005):
 
@@ -83,26 +108,25 @@ The only approved typing rules so far concern pointers (ADR-005):
 | `PointerAddress(x)` / `PointeurAdresse(x)` | `Pointer<T>` | `x` is a modifiable lvalue of type `T` |
 | `PointerValue(p)` / `PointeurValeur(p)` | `T` (lvalue) | `p` has type `Pointer<T>`; readable and writable |
 
-`nul` / `null` is intended as the null pointer literal; assignability rules are
-pending (`OQ-17`).
-
 Function types: explicit parameter and return types (ADR-004, LANGUAGE_SPEC §7).
 Recursion is allowed.
 
-## 5. Implementation status
+## 6. Implementation status
 
 - No type checker exists yet (planned M04).
 - The lexer recognises type **names** only; it assigns no semantics.
-- The C mappings in this document are intent, not implemented code generation.
+- The parser (M03) preserves types syntactically; it performs no typing.
+- All C mappings and numeric semantics in this document are **proposals**.
 
-## 6. Educational diagnostics (later)
+## 7. Educational diagnostics (later)
 
 Planned, where technically possible:
 
 - Explain type mismatch in terms of the student's declaration.
 - Point at both operands of a failed comparison/assignment.
 - Suggest the closest valid type name for typos.
-- Bilingual messages (English now; French later, `OQ-20`).
+- Bilingual messages (implemented for the lexical stage; parser and semantic
+  stages follow, `OQ-20`).
 
 Diagnostics must never silently coerce a value the specification does not
 allow.

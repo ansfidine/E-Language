@@ -1,62 +1,137 @@
-# ADR-009: Lexical conventions (comments, literals, identifiers, recovery)
+# ADR-009: Lexical conventions (comments, literals, identifiers, encoding, recovery)
 
-- **Status:** **Proposed** — implementation defaults awaiting owner/architect
-  approval
+- **Status:** **Proposed — recommended for approval** (revised under Development
+  Order 002)
 - **Date:** 2026-12-10
-- **Authority:** Implementation proposal; not frozen by the Master
-  Specification v1.0
+- **Authority:** Implementation proposal; awaiting owner/architect approval
 - **Supersedes:** —
 
 ## Context
 
-The Master Specification freezes the core syntax but does not specify comment
-syntax, escape sequences, character literals, the exact identifier alphabet, or
-error-recovery behaviour for a missing language directive. The lexer needed
-concrete, testable defaults to exist at all. Per governance, missing decisions
-must be documented and proposed rather than silently invented.
+The Master Development Specification freezes the core syntax but does not
+specify comment syntax, escape sequences, character literals, the exact
+identifier alphabet, malformed-UTF-8 handling, or error-recovery behaviour when
+the language directive is missing or invalid. The lexer needed concrete,
+testable defaults. Per governance, missing decisions are documented and
+proposed rather than silently invented.
 
-## Decision (proposed defaults, implemented)
+## 1. Encoding
 
-1. **Comments** — C-style, familiar to the target audience:
-   - `//` line comments to end of line.
-   - `/* ... */` block comments; they do **not** nest.
-   - Unterminated block comment: error `E-L0101`.
-2. **String escapes** — `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`.
-   Unknown escapes are errors (`E-L0203`) and are kept best-effort in the
-   literal for recovery.
-3. **Character literals** — exactly one character between single quotes, same
-   escape set. Errors: empty (`E-L0204`), more than one character (`E-L0205`),
-   unterminated (`E-L0206`).
-4. **Identifiers** — start with a Unicode alphabetic character or `_`;
-   continue with alphanumeric characters or `_`. Identifiers are case-sensitive.
-   Keywords are reserved per mode, lower-case except the approved capitalized
-   pointer vocabulary.
-5. **Encoding** — UTF-8; a leading BOM is ignored anywhere it appears.
-6. **Directive** — exact spelling `@lang` (no space between `@` and `lang`),
-   optional horizontal whitespace before the tag, tag `fr` or `en`, then `;`.
-7. **Directive recovery** — a missing/malformed directive is an error. For
-   recovery only, the lexer continues with the English dictionary so later
-   diagnostics remain useful. A file without a valid directive is never
-   accepted.
-8. **Include path** — characters after `<` up to `>` on the same line, trimmed;
-   empty paths are errors (`E-L0113`); missing `>` is `E-L0112`.
-9. **Numbers (lexer level)** — decimal integer literals; floats require a digit
-   after the dot. No hex/binary/separators/exponents yet (`OQ-10`).
+- Source files are **UTF-8**.
+- A UTF-8 BOM is tolerated and ignored anywhere it appears.
+- **Malformed UTF-8** is rejected explicitly with `E-L0004` (invalid byte
+  sequence at a byte offset), a localized note, and exit status `1`. It is a
+  source error, not an I/O error.
+- Line endings may be LF or CRLF; CRLF does not affect line/column reporting.
+
+## 2. Comments
+
+C-style, familiar to the target audience:
+
+- `//` line comments run to end of line.
+- `/* ... */` block comments; they do **not** nest.
+- An unterminated block comment is `E-L0101`.
+
+## 3. Keywords and identifiers
+
+- Keywords are **case-sensitive** and reserved in their mode only.
+- Approved spellings are lower-case, except the pointer vocabulary
+  (`Pointeur`, `PointeurAdresse`, `PointeurValeur`, `Pointer`,
+  `PointerAddress`, `PointerValue`).
+- Identifiers start with a Unicode alphabetic character or `_`; continue with
+  Unicode alphanumeric characters or `_`.
+- Identifiers and keywords are case-sensitive: `Fonction` is an identifier,
+  `fonction` is a keyword.
+- Accented identifiers are valid (`prénom`); keyword spellings are accent-free
+  per the approved blueprint (`caractere`, `enumeration`, `defaut`).
+- Keywords of the inactive mode are ordinary identifiers.
+
+## 4. Literals
+
+- Integer literals: decimal digits only; the lexer preserves raw text (range
+  checking is a semantic decision, ADR-013).
+- Floating literals: digits, `.`, digits; a dot must be followed by a digit.
+- Strings: UTF-8, double-quoted; escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\'`,
+  `\0`. Unknown escapes are `E-L0203` with a localized list of supported
+  escapes; the literal is kept best-effort for recovery.
+- Characters: exactly one character between single quotes with the same escape
+  set. Errors: empty (`E-L0204`), more than one character (`E-L0205`),
+  unterminated (`E-L0206`).
+- Unterminated strings are `E-L0201` (EOF) or `E-L0202` (end of line).
+
+## 5. Directives
+
+- The language directive is **mandatory** and must be the first token:
+  `@lang fr;` or `@lang en;`.
+- Exact spelling `@lang` (no space between `@` and `lang`); optional horizontal
+  whitespace before the tag; tag exactly `fr` or `en`; then `;`.
+- A missing directive is `E-L0001`; malformed is `E-L0002`; unsupported tag is
+  `E-L0003`; a second/misplaced directive is `E-L0005`.
+- An include directive is `#inclure<path>` in French mode and
+  `#include<path>` in English mode. The path is the text up to `>` on the same
+  line, trimmed; empty paths (`E-L0113`) and missing `>` (`E-L0112`) are errors.
+  The inactive-mode keyword is `E-L0110`, never a silent alias.
+
+## 6. Diagnostic language selection
+
+- A valid directive selects the source language for diagnostics: French source
+  → French messages; English source → English messages.
+- When the directive is **missing or invalid**, the diagnostic language is
+  selected **explicitly**: `ec check <file> --diag-lang fr|en` (default
+  English for recovery). The compiler does not guess from content.
+- Codes, severities, spans and exit codes are identical across languages; only
+  message text and notes are localized (single engine, one message catalog).
+
+## 7. Error recovery and exit status
+
+- Recovery reports the problem, continues locally, and never hides it.
+- **No invalid source file may receive a successful exit status.** Any error
+  diagnostic makes the CLI exit with `1`, including files that continue to
+  tokenize after a recovery.
+- Regression tests cover malformed directives, unknown characters, unterminated
+  strings/comments/includes, invalid UTF-8, duplicate directives and hostile
+  inputs.
+
+## 8. Cross-stage contract: `>>` and nested pointer types
+
+The lexer emits `>>` as one `ShiftRight` token. The parser, in **type
+position**, splits it into two closing `>` tokens with adjusted spans so that
+`Pointer<Pointer<integer>>` is unambiguous with shift operators. A lexer
+regression test locks this contract; the parser tests cover nested pointer
+types (M03).
+
+## 9. Approval checklist
+
+| Item | Default proposed | Status |
+|---|---|---|
+| UTF-8 source, BOM tolerated | Yes | Proposed |
+| Malformed UTF-8 → `E-L0004` source error | Yes | Proposed |
+| Comments `//` and non-nesting `/* */` | Yes | Proposed |
+| Case-sensitive keywords/identifiers | Yes | Proposed |
+| Unicode alphabetic identifiers | Yes | Proposed |
+| Escape set `\n \t \r \\ \" \' \0` | Yes | Proposed |
+| Mandatory `@lang` directive, exact forms | Yes | Proposed |
+| Explicit diagnostic locale when directive invalid | `--diag-lang`, default `en` | Proposed |
+| Recovery never yields exit status 0 | Enforced by tests | Proposed |
+| `>>` split by parser in type position | Yes | Proposed |
+
+**Requested decision:** approve this ADR (possibly with amendments) so the
+lexical layer can be frozen before the parser and type system depend on it.
 
 ## Consequences
 
 - These behaviours are locked by tests; changing them later requires a
   superseding ADR and test updates.
-- If the owner chooses a different comment style (e.g. `#` or `;`), the change
-  is lexical-only and contained in the lexer.
-- The English-fallback recovery policy must be confirmed (`OQ-04`); if rejected,
-  the lexer should stop after the directive error.
+- If a different comment style is chosen, the change is contained in the lexer.
+- If hard-stop recovery is preferred over English fallback, only the fallback
+  policy and its tests change.
 
 ## Alternatives considered
 
 | Decision | Alternatives |
 |---|---|
-| Comments | `#` (Python-like) — rejected: collides with include directive; `;` — rejected: collides with statement terminator |
-| Escapes | Full C set including `\xNN`/octal — deferred: unnecessary before string semantics are approved |
+| Comments | `#` (collides with include directive), `;` (collides with statements) |
+| Escapes | Full C set including `\xNN`/octal — deferred until string semantics are approved |
 | Identifiers | ASCII-only — rejected: blocks natural French identifiers |
-| Missing directive | Hard stop at first line — viable; kept as open question `OQ-04` |
+| Malformed UTF-8 | Generic I/O error — rejected: unhelpful, wrong exit status |
+| Missing directive | Hard stop — viable; kept as `OQ-04` for owner decision |
