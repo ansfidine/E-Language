@@ -4,7 +4,7 @@
 //! counterpart always produce the same [`TokenKind`]. This invariant is what
 //! makes bilingual parity testable.
 
-use ec_diagnostics::Span;
+use ec_diagnostics::{Locale, Span};
 
 /// The declared language mode of a source file (`@lang fr;` or `@lang en;`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,15 @@ impl LanguageMode {
         match self {
             Self::French => "French",
             Self::English => "English",
+        }
+    }
+}
+
+impl From<LanguageMode> for Locale {
+    fn from(mode: LanguageMode) -> Self {
+        match mode {
+            LanguageMode::French => Locale::French,
+            LanguageMode::English => Locale::English,
         }
     }
 }

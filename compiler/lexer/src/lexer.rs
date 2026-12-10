@@ -11,50 +11,98 @@
 //! The lexer is the only component that knows about French and English
 //! spellings. Everything downstream consumes a single token language.
 //!
+//! Diagnostics are produced by one engine and localized through
+//! [`crate::messages`]. Stable codes never depend on the language.
+//!
 //! Lexical defaults that are not yet frozen in the specification (comments,
 //! escapes, identifiers) are recorded in ADR-009 and must be approved or
 //! amended by the project owner.
 
-use ec_diagnostics::{Diagnostic, Diagnostics, SourceFile, Span};
+use ec_diagnostics::{Diagnostic, Diagnostics, Locale, SourceFile, Span};
 
 use crate::keywords::lookup;
+use crate::messages::LexMessage;
 use crate::token::{LanguageMode, Token, TokenKind};
+
+/// Options for a lexing run.
+#[derive(Debug, Clone, Copy)]
+pub struct LexOptions {
+    /// Language used for diagnostics emitted **before** a valid language
+    /// directive establishes the source language. When the directive is
+    /// missing or invalid, this is the explicit diagnostic-language selection.
+    pub diagnostic_locale: Locale,
+}
+
+impl Default for LexOptions {
+    fn default() -> Self {
+        Self {
+            diagnostic_locale: Locale::English,
+        }
+    }
+}
 
 /// Result of lexing one source file.
 #[derive(Debug)]
 pub struct LexOutput {
     /// Language mode selected by the directive (English fallback on error).
     pub mode: LanguageMode,
+    /// Language actually used for diagnostics: the source mode when a valid
+    /// directive was found, otherwise the explicit fallback locale.
+    pub diagnostic_locale: Locale,
     /// Tokens in source order, including the language directive token.
     pub tokens: Vec<Token>,
     /// Lexical diagnostics.
     pub diagnostics: Diagnostics,
 }
 
-/// Lex a source file.
+/// Decode source bytes as UTF-8, producing a localized diagnostic on failure.
+///
+/// Invalid UTF-8 is a source error (`E-L0004`), not an I/O error: the compiler
+/// can explain the problem and the CLI exits with the source-error status.
+pub fn decode_source(bytes: Vec<u8>, locale: Locale) -> Result<String, Diagnostic> {
+    String::from_utf8(bytes).map_err(|error| {
+        let offset = error.utf8_error().valid_up_to();
+        LexMessage::InvalidUtf8 { offset }.to_diagnostic(locale, Option::<Span>::None)
+    })
+}
+
+/// Lex a source file with default options (English diagnostics before the
+/// directive).
 pub fn lex(source: &SourceFile) -> LexOutput {
-    Lexer::new(source.text()).run()
+    lex_with_options(source, LexOptions::default())
+}
+
+/// Lex a source file with explicit options.
+pub fn lex_with_options(source: &SourceFile, options: LexOptions) -> LexOutput {
+    Lexer::new(source.text(), options).run()
 }
 
 /// Lex a string slice. Convenience for tests and tooling.
 pub fn lex_str(text: &str) -> LexOutput {
-    Lexer::new(text).run()
+    lex_str_with_options(text, LexOptions::default())
+}
+
+/// Lex a string slice with explicit options.
+pub fn lex_str_with_options(text: &str, options: LexOptions) -> LexOutput {
+    Lexer::new(text, options).run()
 }
 
 struct Lexer<'a> {
     text: &'a str,
     pos: usize,
     mode: LanguageMode,
+    diagnostic_locale: Locale,
     tokens: Vec<Token>,
     diagnostics: Diagnostics,
 }
 
 impl<'a> Lexer<'a> {
-    fn new(text: &'a str) -> Self {
+    fn new(text: &'a str, options: LexOptions) -> Self {
         Self {
             text,
             pos: 0,
             mode: LanguageMode::English,
+            diagnostic_locale: options.diagnostic_locale,
             tokens: Vec::new(),
             diagnostics: Diagnostics::new(),
         }
@@ -72,6 +120,7 @@ impl<'a> Lexer<'a> {
         }
         LexOutput {
             mode: self.mode,
+            diagnostic_locale: self.diagnostic_locale,
             tokens: self.tokens,
             diagnostics: self.diagnostics,
         }
@@ -106,9 +155,9 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
-        self.diagnostics
-            .push(Diagnostic::error(code, message, span));
+    fn report(&mut self, message: LexMessage, span: impl Into<Option<Span>>) {
+        let diagnostic = message.to_diagnostic(self.diagnostic_locale, span);
+        self.diagnostics.push(diagnostic);
     }
 
     // --- Trivia ------------------------------------------------------------
@@ -149,9 +198,8 @@ impl<'a> Lexer<'a> {
                     self.pos += current.len_utf8();
                 }
                 if !closed {
-                    self.error(
-                        "E-L0101",
-                        "unterminated block comment: expected `*/` before end of file",
+                    self.report(
+                        LexMessage::UnterminatedBlockComment,
                         Span::new(start, self.pos),
                     );
                 }
@@ -189,7 +237,8 @@ impl<'a> Lexer<'a> {
     /// On a missing or malformed directive the lexer reports an error and
     /// continues in English mode so that downstream stages can still produce
     /// useful diagnostics. The fallback is a recovery measure, never an
-    /// accepted program.
+    /// accepted program. Diagnostics keep using the explicit fallback locale
+    /// until a valid directive establishes the source language.
     fn lex_language_directive(&mut self) {
         let start = self.pos;
         let looks_like_directive = self.starts_with("@lang")
@@ -197,18 +246,13 @@ impl<'a> Lexer<'a> {
 
         if !looks_like_directive {
             if self.starts_with("@") {
-                self.error(
-                    "E-L0002",
-                    "malformed language directive: expected `@lang fr;` or `@lang en;`",
+                self.report(
+                    LexMessage::MalformedLanguageDirective,
                     Span::new(start, (start + 5).min(self.text.len())),
                 );
                 self.recover_directive();
             } else {
-                self.error(
-                    "E-L0001",
-                    "missing language directive: every source file must begin with `@lang fr;` or `@lang en;`",
-                    Span::empty(start),
-                );
+                self.report(LexMessage::MissingLanguageDirective, Span::empty(start));
             }
             return;
         }
@@ -229,34 +273,33 @@ impl<'a> Lexer<'a> {
                     LanguageMode::English
                 };
                 self.mode = mode;
+                self.diagnostic_locale = mode.into();
                 if semicolon {
                     self.tokens.push(Token {
                         kind: TokenKind::LanguageDirective(mode),
                         span: directive_span,
                     });
                 } else {
-                    self.error(
-                        "E-L0002",
-                        format!("malformed language directive: missing `;` after `@lang {tag}`"),
+                    self.report(
+                        LexMessage::MissingDirectiveTerminator {
+                            tag: tag.to_string(),
+                        },
                         directive_span,
                     );
                     self.recover_directive();
                 }
             }
             "" => {
-                self.error(
-                    "E-L0002",
-                    "malformed language directive: expected a language tag (`fr` or `en`) after `@lang`",
-                    directive_span,
-                );
+                self.report(LexMessage::MissingLanguageTag, directive_span);
                 if !semicolon {
                     self.recover_directive();
                 }
             }
             other => {
-                self.error(
-                    "E-L0003",
-                    format!("unsupported language tag `{other}`: expected `fr` or `en`"),
+                self.report(
+                    LexMessage::UnsupportedLanguageTag {
+                        tag: other.to_string(),
+                    },
                     Span::new(tag_start, tag_start + other.len()),
                 );
                 if !semicolon {
@@ -270,19 +313,14 @@ impl<'a> Lexer<'a> {
         let start = self.pos;
         if self.starts_with("@lang") {
             self.pos += "@lang".len();
-            self.error(
-                "E-L0005",
-                "misplaced language directive: `@lang` is only allowed once, at the beginning of the file",
+            self.report(
+                LexMessage::MisplacedLanguageDirective,
                 Span::new(start, self.pos),
             );
             self.recover_directive();
         } else {
             self.pos += 1;
-            self.error(
-                "E-L0102",
-                "unexpected character `@`; language directives look like `@lang fr;` or `@lang en;`",
-                Span::new(start, self.pos),
-            );
+            self.report(LexMessage::UnexpectedAt, Span::new(start, self.pos));
         }
     }
 
@@ -363,17 +401,15 @@ impl<'a> Lexer<'a> {
         loop {
             match self.peek() {
                 None => {
-                    self.error(
-                        "E-L0201",
-                        "unterminated string literal: missing closing `\"`",
+                    self.report(
+                        LexMessage::UnterminatedStringEof,
                         Span::new(start, self.pos),
                     );
                     break;
                 }
                 Some('\n') => {
-                    self.error(
-                        "E-L0202",
-                        "unterminated string literal: missing closing `\"` before end of line",
+                    self.report(
+                        LexMessage::UnterminatedStringEol,
                         Span::new(start, self.pos),
                     );
                     break;
@@ -387,9 +423,8 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                     match self.peek() {
                         None => {
-                            self.error(
-                                "E-L0201",
-                                "unterminated string literal: missing closing `\"`",
+                            self.report(
+                                LexMessage::UnterminatedStringEof,
                                 Span::new(start, self.pos),
                             );
                             break;
@@ -405,12 +440,10 @@ impl<'a> Lexer<'a> {
                                 '\'' => value.push('\''),
                                 '0' => value.push('\0'),
                                 other => {
-                                    self.error(
-                                        "E-L0203",
-                                        format!(
-                                            "unknown escape sequence `\\{}`; supported escapes are `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\'` and `\\0`",
-                                            other.escape_debug()
-                                        ),
+                                    self.report(
+                                        LexMessage::UnknownEscape {
+                                            escaped: other.escape_debug().to_string(),
+                                        },
                                         Span::new(escape_start, self.pos),
                                     );
                                     value.push(other);
@@ -438,24 +471,21 @@ impl<'a> Lexer<'a> {
 
         match self.peek() {
             None => {
-                self.error(
-                    "E-L0206",
-                    "unterminated character literal: missing closing `'`",
+                self.report(
+                    LexMessage::UnterminatedCharacterLiteralEof,
                     Span::new(start, self.pos),
                 );
             }
             Some('\n') => {
-                self.error(
-                    "E-L0206",
-                    "unterminated character literal: missing closing `'` before end of line",
+                self.report(
+                    LexMessage::UnterminatedCharacterLiteralEol,
                     Span::new(start, self.pos),
                 );
             }
             Some('\'') => {
                 self.pos += 1;
-                self.error(
-                    "E-L0204",
-                    "empty character literal: expected exactly one character between quotes",
+                self.report(
+                    LexMessage::EmptyCharacterLiteral,
                     Span::new(start, self.pos),
                 );
             }
@@ -464,9 +494,8 @@ impl<'a> Lexer<'a> {
                 self.pos += 1;
                 match self.peek() {
                     None => {
-                        self.error(
-                            "E-L0206",
-                            "unterminated character literal: missing closing `'`",
+                        self.report(
+                            LexMessage::UnterminatedCharacterLiteralEof,
                             Span::new(start, self.pos),
                         );
                     }
@@ -481,9 +510,10 @@ impl<'a> Lexer<'a> {
                             '\'' => '\'',
                             '0' => '\0',
                             other => {
-                                self.error(
-                                    "E-L0203",
-                                    format!("unknown escape sequence `\\{}`", other.escape_debug()),
+                                self.report(
+                                    LexMessage::UnknownEscape {
+                                        escaped: other.escape_debug().to_string(),
+                                    },
                                     Span::new(escape_start, self.pos),
                                 );
                                 other
@@ -505,23 +535,20 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                 }
                 Some('\n') => {
-                    self.error(
-                        "E-L0206",
-                        "unterminated character literal: missing closing `'` before end of line",
+                    self.report(
+                        LexMessage::UnterminatedCharacterLiteralEol,
                         Span::new(start, self.pos),
                     );
                 }
                 None => {
-                    self.error(
-                        "E-L0206",
-                        "unterminated character literal: missing closing `'`",
+                    self.report(
+                        LexMessage::UnterminatedCharacterLiteralEof,
                         Span::new(start, self.pos),
                     );
                 }
                 Some(_) => {
-                    self.error(
-                        "E-L0205",
-                        "character literal must contain exactly one character",
+                    self.report(
+                        LexMessage::MultiCharacterLiteral,
                         Span::new(start, self.pos),
                     );
                     while let Some(character) = self.peek() {
@@ -550,7 +577,6 @@ impl<'a> Lexer<'a> {
         let start = self.pos;
         self.pos += 1; // '#'
         self.skip_hspace();
-        let word_start = self.pos;
         let word = self.take_word();
         let expected = match self.mode {
             LanguageMode::French => "inclure",
@@ -558,31 +584,27 @@ impl<'a> Lexer<'a> {
         };
 
         if word != expected {
-            if word.is_empty() {
-                self.error(
-                    "E-L0110",
-                    format!("expected `#{expected}` after `#`"),
-                    Span::new(start, word_start),
-                );
+            let found = if word.is_empty() {
+                None
             } else {
-                self.error(
-                    "E-L0110",
-                    format!(
-                        "expected `#{expected}` in {} mode, found `#{word}`",
-                        self.mode.display_name()
-                    ),
-                    Span::new(start, self.pos),
-                );
-            }
+                Some(word.to_string())
+            };
+            self.report(
+                LexMessage::WrongIncludeKeyword {
+                    expected,
+                    found,
+                    source_mode: self.mode,
+                },
+                Span::new(start, self.pos),
+            );
             self.recover_include();
             return;
         }
 
         self.skip_hspace();
         if !self.eat('<') {
-            self.error(
-                "E-L0111",
-                format!("expected `<` after `#{expected}` (for example `#{expected}<lib.eh>`)"),
+            self.report(
+                LexMessage::MissingIncludeOpenAngle { expected },
                 Span::new(start, self.pos),
             );
             self.recover_include();
@@ -605,16 +627,14 @@ impl<'a> Lexer<'a> {
         if terminated {
             self.pos += 1; // '>'
         } else {
-            self.error(
-                "E-L0112",
-                format!("unterminated `#{expected}` include path: missing `>`"),
+            self.report(
+                LexMessage::UnterminatedIncludePath { expected },
                 Span::new(start, self.pos),
             );
         }
         if path.is_empty() {
-            self.error(
-                "E-L0113",
-                "include path must not be empty",
+            self.report(
+                LexMessage::EmptyIncludePath,
                 Span::new(path_start, self.pos),
             );
         }
@@ -708,9 +728,10 @@ impl<'a> Lexer<'a> {
                 }
             }
             _ => {
-                self.error(
-                    "E-L0100",
-                    format!("unexpected character `{}`", character.escape_debug()),
+                self.report(
+                    LexMessage::UnexpectedCharacter {
+                        character: character.escape_debug().to_string(),
+                    },
                     Span::new(start, self.pos),
                 );
                 return;
@@ -733,15 +754,15 @@ fn is_ident_continue(character: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use ec_diagnostics::Span;
+    use ec_diagnostics::{Locale, SourceFile, Span};
 
-    use super::{lex_str, LexOutput};
+    use super::{decode_source, lex_str, lex_str_with_options, LexOptions, LexOutput};
     use crate::token::{LanguageMode, TokenKind};
 
     const FRENCH_REFERENCE: &str = r##"@lang fr;
 #inclure<lib.eh>
 
-fonction principal(entier argumentA, texte argumentB[]) {
+fonction principal(entier argumentC, texte argumentV[]) {
     definir entier age = 19;
     definir texte nom = "Ansfidine";
 
@@ -759,7 +780,7 @@ fonction principal(entier argumentA, texte argumentB[]) {
     const ENGLISH_REFERENCE: &str = r##"@lang en;
 #include<lib.eh>
 
-function main(integer argumentA, string argumentB[]) {
+function main(integer argumentC, string argumentV[]) {
     define integer age = 19;
     define string name = "Ansfidine";
 
@@ -1003,6 +1024,12 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn duplicate_language_directive_is_rejected() {
+        let out = output("@lang fr;\n@lang en;\n");
+        assert_eq!(codes(&out), vec!["E-L0005"]);
+    }
+
+    #[test]
     fn comments_are_skipped() {
         let source =
             "@lang fr;\n// line comment\n/* block\ncomment */\ndefinir entier x = 1; // trailing\n";
@@ -1061,6 +1088,12 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn escape_at_end_of_file_is_reported() {
+        let out = output("@lang en;\ndefine string s = \"abc\\");
+        assert_eq!(codes(&out), vec!["E-L0201"]);
+    }
+
+    #[test]
     fn character_literals_are_decoded() {
         let out = output("@lang en;\ndefine character c = 'A';\ndefine character n = '\\n';\n");
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
@@ -1094,6 +1127,12 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn escape_at_end_of_file_in_character_literal_is_reported() {
+        let out = output("@lang en;\ndefine character c = '\\");
+        assert_eq!(codes(&out), vec!["E-L0206"]);
+    }
+
+    #[test]
     fn numbers_are_classified() {
         let out = output(
             "@lang en;\ndefine integer a = 42;\ndefine decimal b = 3.14;\ndefine decimal c = 19.;\n",
@@ -1120,11 +1159,34 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn huge_integer_literal_is_one_token() {
+        let digits = "9".repeat(400);
+        let source = format!("@lang en;\ndefine integer x = {digits};\n");
+        let out = output(&source);
+        assert!(out.diagnostics.is_empty());
+        let literals: Vec<&str> = out
+            .tokens
+            .iter()
+            .filter_map(|token| match &token.kind {
+                TokenKind::IntegerLiteral { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(literals, vec![digits.as_str()]);
+    }
+
+    #[test]
     fn unexpected_characters_are_reported_with_spans() {
         let out = output("@lang en;\ndefine integer a = 1 ? 2;\n");
         assert_eq!(codes(&out), vec!["E-L0100"]);
         let span = out.diagnostics.as_slice()[0].span.expect("span");
         assert_eq!(span, Span::new(31, 32));
+    }
+
+    #[test]
+    fn all_errors_are_reported() {
+        let out = output("@lang en;\n? ? ?\n");
+        assert_eq!(codes(&out), vec!["E-L0100", "E-L0100", "E-L0100"]);
     }
 
     #[test]
@@ -1140,6 +1202,18 @@ function main(integer argumentA, string argumentB[]) {
             }
         );
         assert_eq!(english.tokens[1].kind, french.tokens[1].kind);
+    }
+
+    #[test]
+    fn include_path_is_trimmed() {
+        let out = output("@lang en;\n#include <  lib.eh  >\n");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(
+            out.tokens[1].kind,
+            TokenKind::IncludeDirective {
+                path: "lib.eh".to_string()
+            }
+        );
     }
 
     #[test]
@@ -1161,6 +1235,12 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn unterminated_include_at_end_of_file_is_reported() {
+        let out = output("@lang en;\n#include<lib");
+        assert_eq!(codes(&out), vec!["E-L0112"]);
+    }
+
+    #[test]
     fn empty_include_path_is_reported() {
         let out = output("@lang en;\n#include<>\n");
         assert_eq!(codes(&out), vec!["E-L0113"]);
@@ -1177,10 +1257,36 @@ function main(integer argumentA, string argumentB[]) {
     }
 
     #[test]
+    fn keyword_case_and_accents_are_significant() {
+        let source = "@lang fr;\nFonction principal; pointeur; Pointeur; caractere; caractère;\n";
+        let out = output(source);
+        assert!(out.diagnostics.is_empty());
+        let kinds: Vec<&TokenKind> = out.tokens.iter().map(|token| &token.kind).collect();
+        assert_eq!(kinds[1], &TokenKind::Identifier);
+        assert_eq!(kinds[2], &TokenKind::EntryPoint);
+        assert_eq!(kinds[4], &TokenKind::Identifier);
+        assert_eq!(kinds[6], &TokenKind::Pointer);
+        assert_eq!(kinds[8], &TokenKind::TypeCharacter);
+        assert_eq!(kinds[10], &TokenKind::Identifier);
+    }
+
+    #[test]
     fn cross_mode_keywords_are_identifiers() {
         let out = output("@lang en;\nfonction x = 1;\ndefine integer y = 2;\n");
         assert!(out.diagnostics.is_empty());
         assert_eq!(out.tokens[1].kind, TokenKind::Identifier);
+    }
+
+    #[test]
+    fn nested_pointer_closers_lex_as_shift_right() {
+        // The parser must split `ShiftRight` in type position; this test locks
+        // the lexer-side contract (ADR-005, OQ-16).
+        let out = output("@lang en;\ndefine Pointer<Pointer<integer>> p = q;\n");
+        assert!(out.diagnostics.is_empty());
+        assert!(out
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::ShiftRight));
     }
 
     #[test]
@@ -1189,6 +1295,35 @@ function main(integer argumentA, string argumentB[]) {
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         assert_eq!(out.mode, LanguageMode::French);
         assert_eq!(out.tokens[1].kind, TokenKind::Function);
+    }
+
+    #[test]
+    fn crlf_error_positions_are_correct() {
+        let out = output("@lang en;\r\n?");
+        assert_eq!(codes(&out), vec!["E-L0100"]);
+        let source = SourceFile::new("test.e", "@lang en;\r\n?");
+        let span = out.diagnostics.as_slice()[0].span.expect("span");
+        assert_eq!(source.line_col(span.start), (2, 1));
+    }
+
+    #[test]
+    fn unicode_error_positions_are_character_based() {
+        let source_text = "@lang en;\ndefine string s = \"é😀\"; ?\n";
+        let out = output(source_text);
+        assert_eq!(codes(&out), vec!["E-L0100"]);
+        let source = SourceFile::new("test.e", source_text);
+        let span = out.diagnostics.as_slice()[0].span.expect("span");
+        assert_eq!(source.line_col(span.start), (2, 25));
+    }
+
+    #[test]
+    fn bom_is_ignored() {
+        let out = output("\u{feff}@lang fr;\ndefinir entier x = 1;\u{feff}\n");
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(
+            out.tokens[0].kind,
+            TokenKind::LanguageDirective(LanguageMode::French)
+        );
     }
 
     #[test]
@@ -1215,5 +1350,140 @@ function main(integer argumentA, string argumentB[]) {
             .find(|token| token.kind == TokenKind::Identifier)
             .expect("identifier");
         assert_eq!(age.span, Span::new(25, 29));
+    }
+
+    // --- Bilingual diagnostics -------------------------------------------
+
+    #[test]
+    fn french_sources_get_french_diagnostics() {
+        let out = output("@lang fr;\ndefinir entier x = 1 ? 2;\n");
+        assert_eq!(codes(&out), vec!["E-L0100"]);
+        assert!(
+            out.diagnostics.as_slice()[0]
+                .message
+                .contains("caractère inattendu"),
+            "{}",
+            out.diagnostics.as_slice()[0].message
+        );
+    }
+
+    #[test]
+    fn english_sources_get_english_diagnostics() {
+        let out = output("@lang en;\ndefine integer x = 1 ? 2;\n");
+        assert_eq!(codes(&out), vec!["E-L0100"]);
+        assert!(
+            out.diagnostics.as_slice()[0]
+                .message
+                .contains("unexpected character"),
+            "{}",
+            out.diagnostics.as_slice()[0].message
+        );
+    }
+
+    #[test]
+    fn equivalent_errors_keep_identical_spans() {
+        let french = output("@lang fr;\n?\n");
+        let english = output("@lang en;\n?\n");
+        assert_eq!(
+            french.diagnostics.as_slice()[0].span,
+            english.diagnostics.as_slice()[0].span
+        );
+        assert_ne!(
+            french.diagnostics.as_slice()[0].message,
+            english.diagnostics.as_slice()[0].message
+        );
+    }
+
+    #[test]
+    fn explicit_locale_applies_when_directive_is_missing() {
+        let french = lex_str_with_options(
+            "function main() {}\n",
+            LexOptions {
+                diagnostic_locale: Locale::French,
+            },
+        );
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("directive de langue manquante"));
+        assert_eq!(french.diagnostic_locale, Locale::French);
+
+        let english = output("function main() {}\n");
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("missing language directive"));
+    }
+
+    #[test]
+    fn unsupported_tag_uses_explicit_locale() {
+        let french = lex_str_with_options(
+            "@lang de;\nfunction main() {}\n",
+            LexOptions {
+                diagnostic_locale: Locale::French,
+            },
+        );
+        assert_eq!(codes(&french), vec!["E-L0003"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("non prise en charge"));
+    }
+
+    #[test]
+    fn unknown_escape_renders_localized_suggestion() {
+        let french = output("@lang fr;\ndefinir texte s = \"a\\qb\";\n");
+        assert!(french.diagnostics.as_slice()[0]
+            .notes
+            .iter()
+            .any(|note| note.contains("séquences prises en charge")));
+        let english = output("@lang en;\ndefine string s = \"a\\qb\";\n");
+        assert!(english.diagnostics.as_slice()[0]
+            .notes
+            .iter()
+            .any(|note| note.contains("supported escapes")));
+    }
+
+    #[test]
+    fn decode_source_accepts_valid_utf8() {
+        let text = decode_source(vec![b'@', b'l', b'a', b'n', b'g'], Locale::English)
+            .expect("valid UTF-8");
+        assert_eq!(text, "@lang");
+    }
+
+    #[test]
+    fn decode_source_rejects_invalid_utf8_with_localized_message() {
+        let english = decode_source(vec![b'a', 0xFF], Locale::English).expect_err("invalid UTF-8");
+        assert_eq!(english.code, "E-L0004");
+        assert!(english.message.contains("not valid UTF-8"));
+        assert!(english.span.is_none());
+
+        let french = decode_source(vec![b'a', 0xFF], Locale::French).expect_err("invalid UTF-8");
+        assert!(french.message.contains("UTF-8 valide"));
+    }
+
+    #[test]
+    fn hostile_inputs_do_not_panic() {
+        let mut inputs = vec![
+            "\0".to_string(),
+            "/*".to_string(),
+            "/*/".to_string(),
+            "\"".to_string(),
+            "'".to_string(),
+            "\\".to_string(),
+            "@".to_string(),
+            "@lang".to_string(),
+            "@lang fr".to_string(),
+            "@lang fr;".to_string(),
+            "@lang fr;\n@lang en;".to_string(),
+            "#".to_string(),
+            "#include".to_string(),
+            "#include<".to_string(),
+            "\u{feff}@lang fr;\n".to_string(),
+            "é😀".to_string(),
+            "a".repeat(10_000),
+            "9".repeat(10_000),
+        ];
+        inputs.push(String::from("/* ") + &"x".repeat(5_000));
+        for input in inputs {
+            let _ = lex_str(&input);
+        }
     }
 }

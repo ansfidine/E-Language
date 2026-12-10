@@ -1,7 +1,7 @@
 @lang fr;
 #inclure<lib.eh>
 
-fonction principal(entier argumentA, texte argumentB[]) {
+fonction principal(entier argumentC, texte argumentV[]) {
     definir entier age = 19;
     definir texte nom = "Ansfidine";
 

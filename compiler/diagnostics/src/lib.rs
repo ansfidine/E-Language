@@ -6,9 +6,11 @@
 //! plain-text renderer suitable for terminals and CI logs.
 
 mod diagnostic;
+mod locale;
 mod source;
 mod span;
 
 pub use diagnostic::{render, Diagnostic, Diagnostics, Severity};
+pub use locale::Locale;
 pub use source::SourceFile;
 pub use span::Span;

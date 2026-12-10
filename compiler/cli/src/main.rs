@@ -1,8 +1,8 @@
-//! `ec` — the E Language compiler command-line interface.
+//! `ec` — the E Language (EC — Easy C) compiler command-line interface.
 //!
 //! Current capability: `ec check <file>` performs lexical analysis only.
-//! Parsing and semantic checks arrive with later milestones; the CLI contract
-//! is documented in `docs/architecture/COMPILER_ARCHITECTURE.md`.
+//! Syntax (parser) and semantic checks arrive with later milestones; the CLI
+//! contract is documented in `docs/architecture/COMPILER_ARCHITECTURE.md`.
 //!
 //! Exit codes:
 //! - `0` success
@@ -13,16 +13,21 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use ec_diagnostics::{render, SourceFile};
-use ec_lexer::lex;
+use ec_diagnostics::{render, Locale, SourceFile};
+use ec_lexer::{decode_source, lex_with_options, LexOptions};
 
 const USAGE: &str = "\
-E Language compiler (EC) — pre-alpha
+E Language (EC — Easy C) compiler — pre-alpha
 
 Usage:
-  ec check <file>    Check a source file for lexical errors
-  ec --version       Print the compiler version
-  ec --help          Show this help
+  ec check <file> [--diag-lang fr|en]   Lexical check of a source file
+  ec --version                          Print the compiler version
+  ec --help                             Show this help
+
+Options:
+  --diag-lang <fr|en>   Diagnostic language used when the `@lang` directive is
+                        missing or invalid (default: en). A valid directive
+                        always selects the source language for diagnostics.
 
 Exit codes:
   0  success
@@ -55,7 +60,7 @@ fn run() -> Result<ExitCode, String> {
             println!("ec {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)
         }
-        [command, path] if command == "check" => check(path),
+        [command, rest @ ..] if command == "check" => check_args(rest),
         _ => {
             eprintln!("ec: unrecognized command or wrong number of arguments\n");
             eprint!("{USAGE}");
@@ -64,17 +69,62 @@ fn run() -> Result<ExitCode, String> {
     }
 }
 
-fn check(path: &str) -> Result<ExitCode, String> {
-    let text =
-        fs::read_to_string(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+fn check_args(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<&str> = None;
+    let mut diagnostic_locale = Locale::English;
+    let mut position = 0;
+    while position < args.len() {
+        match args[position].as_str() {
+            "--diag-lang" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err("option `--diag-lang` requires `fr` or `en`".to_string());
+                };
+                let Some(locale) = Locale::from_tag(value) else {
+                    return Err(format!(
+                        "invalid diagnostic language `{value}`; expected `fr` or `en`"
+                    ));
+                };
+                diagnostic_locale = locale;
+            }
+            option if option.starts_with('-') => {
+                return Err(format!("unknown option `{option}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`ec check` accepts exactly one source file".to_string());
+                }
+                path = Some(value);
+            }
+        }
+        position += 1;
+    }
+    let Some(path) = path else {
+        return Err("`ec check` requires a source file".to_string());
+    };
+    check(path, diagnostic_locale)
+}
+
+fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, String> {
+    let bytes = fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+    let text = match decode_source(bytes, diagnostic_locale) {
+        Ok(text) => text,
+        Err(diagnostic) => {
+            let source = SourceFile::new(path, String::new());
+            eprint!("{}", render(&source, &diagnostic));
+            return Ok(ExitCode::from(1));
+        }
+    };
+
     let source = SourceFile::new(path, text);
-    let output = lex(&source);
+    let output = lex_with_options(&source, LexOptions { diagnostic_locale });
     for diagnostic in output.diagnostics.iter() {
         eprint!("{}", render(&source, diagnostic));
     }
     if output.diagnostics.has_errors() {
         return Ok(ExitCode::from(1));
     }
+
     println!(
         "checked `{path}` [{}]: no lexical errors",
         output.mode.tag()

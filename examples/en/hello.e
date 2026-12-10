@@ -1,7 +1,7 @@
 @lang en;
 #include<lib.eh>
 
-function main(integer argumentA, string argumentB[]) {
+function main(integer argumentC, string argumentV[]) {
     define integer age = 19;
     define string name = "Ansfidine";
 

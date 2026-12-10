@@ -340,6 +340,14 @@ mod tests {
     }
 
     #[test]
+    fn registry_contains_37_approved_keywords() {
+        // Development Order 002: the approved registry is exactly 37 entries
+        // (7 core + 10 types + 3 literals + 5 conditionals + 5 loops
+        //  + 4 structures + 3 pointer keywords).
+        assert_eq!(KEYWORDS.len(), 37);
+    }
+
+    #[test]
     fn spelling_round_trips() {
         for keyword in KEYWORDS {
             assert_eq!(
