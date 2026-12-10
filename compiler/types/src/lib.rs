@@ -41,8 +41,18 @@ pub struct StructInfo {
     pub fields: Vec<StructField>,
 }
 
-/// Maximum native aggregate footprint accepted by M07 (approximate for strings).
-pub const MAX_AGGREGATE_BYTES: usize = 1_048_576;
+/// Conservative native aggregate footprint limit (alignment/padding included).
+pub const MAX_AGGREGATE_BYTES: usize = 64 * 1024;
+
+/// Maximum by-value structure nesting accepted by layout analysis.
+pub const MAX_STRUCTURE_NESTING: usize = 64;
+
+/// Native size and alignment of a type under the supported C17 ABIs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeLayout {
+    pub size: usize,
+    pub alignment: usize,
+}
 
 /// The approved primitive types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -218,6 +228,26 @@ impl TypeTable {
         &self.structures
     }
 
+    /// Read-only TypeId for a structure definition.
+    pub fn structure_type_id(&self, id: StructId) -> Option<TypeId> {
+        self.kinds
+            .iter()
+            .position(|kind| *kind == TypeKind::Struct(id))
+            .map(|index| TypeId(index as u32))
+    }
+
+    /// All interned fixed-array types.
+    pub fn array_types(&self) -> Vec<(TypeId, TypeId, usize)> {
+        self.kinds
+            .iter()
+            .enumerate()
+            .filter_map(|(index, kind)| match kind {
+                TypeKind::Array(element, length) => Some((TypeId(index as u32), *element, *length)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Look up a structure definition.
     pub fn structure_info(&self, id: StructId) -> Option<&StructInfo> {
         self.structures.get(id.index())
@@ -313,39 +343,117 @@ impl TypeTable {
         self.is_array(id) || self.is_struct(id)
     }
 
-    /// Approximate native footprint used only for implementation limits.
-    pub fn aggregate_size(&self, id: TypeId) -> Option<usize> {
-        match self.kind(id)? {
-            TypeKind::Byte | TypeKind::Boolean => Some(1),
-            TypeKind::Short => Some(2),
-            TypeKind::Integer | TypeKind::Decimal | TypeKind::Character => Some(4),
-            TypeKind::Long | TypeKind::Double | TypeKind::Pointer(_) => Some(8),
-            TypeKind::String => Some(16),
-            TypeKind::Void => None,
-            TypeKind::Array(element, length) => self.aggregate_size(element)?.checked_mul(length),
-            TypeKind::Struct(id) => {
-                let mut total = 0usize;
-                for field in &self.structure_info(id)?.fields {
-                    total = total.checked_add(self.aggregate_size(field.ty)?)?;
-                }
-                Some(total)
-            }
-            TypeKind::Error => None,
+    /// Native size/alignment using the supported C17 ABI rules.
+    ///
+    /// Primitive widths are fixed. Strings are `{pointer, size_t}`. Structures
+    /// use declaration order and natural alignment; arrays are contiguous.
+    /// Checked arithmetic and a nesting limit prevent pathological layouts.
+    pub fn native_layout(&self, id: TypeId) -> Option<NativeLayout> {
+        self.native_layout_inner(id, 0)
+    }
+
+    fn native_layout_inner(&self, id: TypeId, depth: usize) -> Option<NativeLayout> {
+        if depth > MAX_STRUCTURE_NESTING {
+            return None;
         }
+        match self.kind(id)? {
+            TypeKind::Byte | TypeKind::Boolean => Some(NativeLayout {
+                size: 1,
+                alignment: 1,
+            }),
+            TypeKind::Short => Some(NativeLayout {
+                size: 2,
+                alignment: 2,
+            }),
+            TypeKind::Integer | TypeKind::Decimal | TypeKind::Character => Some(NativeLayout {
+                size: 4,
+                alignment: 4,
+            }),
+            TypeKind::Long | TypeKind::Double | TypeKind::Pointer(_) => Some(NativeLayout {
+                size: 8,
+                alignment: 8,
+            }),
+            TypeKind::String => {
+                let pointer = std::mem::size_of::<usize>();
+                Some(NativeLayout {
+                    size: pointer.checked_mul(2)?,
+                    alignment: std::mem::align_of::<usize>(),
+                })
+            }
+            TypeKind::Void | TypeKind::Error => None,
+            TypeKind::Array(element, length) => {
+                let layout = self.native_layout_inner(element, depth + 1)?;
+                Some(NativeLayout {
+                    size: layout.size.checked_mul(length)?,
+                    alignment: layout.alignment,
+                })
+            }
+            TypeKind::Struct(struct_id) => self.structure_layout_inner(struct_id, depth + 1),
+        }
+    }
+
+    /// Native layout of a nominal structure.
+    pub fn structure_layout(&self, struct_id: StructId) -> Option<NativeLayout> {
+        self.structure_layout_inner(struct_id, 0)
+    }
+
+    fn structure_layout_inner(&self, struct_id: StructId, depth: usize) -> Option<NativeLayout> {
+        if depth > MAX_STRUCTURE_NESTING {
+            return None;
+        }
+        let structure = self.structure_info(struct_id)?;
+        let mut offset = 0usize;
+        let mut alignment = 1usize;
+        for field in &structure.fields {
+            let field_layout = self.native_layout_inner(field.ty, depth + 1)?;
+            let aligned = align_up(offset, field_layout.alignment)?;
+            offset = aligned.checked_add(field_layout.size)?;
+            alignment = alignment.max(field_layout.alignment);
+        }
+        Some(NativeLayout {
+            size: align_up(offset, alignment)?,
+            alignment,
+        })
+    }
+
+    /// Native field offsets for a structure, matching [`Self::native_layout`].
+    pub fn struct_field_offsets(&self, struct_id: StructId) -> Option<Vec<usize>> {
+        let structure = self.structure_info(struct_id)?;
+        let mut offset = 0usize;
+        let mut offsets = Vec::with_capacity(structure.fields.len());
+        for field in &structure.fields {
+            let layout = self.native_layout(field.ty)?;
+            let aligned = align_up(offset, layout.alignment)?;
+            offsets.push(aligned);
+            offset = aligned.checked_add(layout.size)?;
+        }
+        Some(offsets)
+    }
+
+    /// Native footprint used for implementation limits.
+    pub fn aggregate_size(&self, id: TypeId) -> Option<usize> {
+        self.native_layout(id).map(|layout| layout.size)
     }
 
     /// Whether an aggregate contains a pointer anywhere in its layout.
     pub fn contains_pointer(&self, id: TypeId) -> bool {
+        self.contains_pointer_inner(id, 0)
+    }
+
+    fn contains_pointer_inner(&self, id: TypeId, depth: usize) -> bool {
+        if depth > MAX_STRUCTURE_NESTING {
+            return false;
+        }
         match self.kind(id) {
             Some(TypeKind::Pointer(_)) => true,
-            Some(TypeKind::Array(element, _)) => self.contains_pointer(element),
+            Some(TypeKind::Array(element, _)) => self.contains_pointer_inner(element, depth + 1),
             Some(TypeKind::Struct(struct_id)) => self
                 .structure_info(struct_id)
                 .map(|structure| {
                     structure
                         .fields
                         .iter()
-                        .any(|field| self.contains_pointer(field.ty))
+                        .any(|field| self.contains_pointer_inner(field.ty, depth + 1))
                 })
                 .unwrap_or(false),
             _ => false,
@@ -387,9 +495,18 @@ impl TypeTable {
     }
 }
 
+fn align_up(offset: usize, alignment: usize) -> Option<usize> {
+    let remainder = offset % alignment;
+    if remainder == 0 {
+        Some(offset)
+    } else {
+        offset.checked_add(alignment - remainder)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FunctionSignature, Primitive, TypeKind, TypeTable};
+    use super::{FunctionSignature, Primitive, StructField, TypeKind, TypeTable};
 
     #[test]
     fn primitive_ids_are_canonical() {
@@ -454,6 +571,60 @@ mod tests {
         assert!(table.is_numeric(table.primitive(Primitive::Double)));
         assert!(!table.is_numeric(table.primitive(Primitive::Boolean)));
         assert!(table.is_void(table.primitive(Primitive::Void)));
+    }
+
+    #[test]
+    fn native_layout_accounts_for_padding_and_nesting() {
+        let mut table = TypeTable::new();
+        let byte = table.primitive(Primitive::Byte);
+        let short = table.primitive(Primitive::Short);
+        let integer = table.primitive(Primitive::Integer);
+        let mixed = table.add_structure(
+            "Mixed",
+            vec![
+                StructField {
+                    name: "first".to_string(),
+                    ty: byte,
+                },
+                StructField {
+                    name: "second".to_string(),
+                    ty: integer,
+                },
+                StructField {
+                    name: "third".to_string(),
+                    ty: short,
+                },
+            ],
+        );
+        let layout = table.structure_layout(mixed).expect("layout");
+        assert_eq!(layout.size, 12);
+        assert_eq!(layout.alignment, 4);
+        assert_eq!(table.struct_field_offsets(mixed), Some(vec![0, 4, 8]));
+        let mixed_ty = table.structure(mixed);
+        let array = table.array(mixed_ty, 3);
+        assert_eq!(table.aggregate_size(array), Some(36));
+
+        let mixed_ty = table.structure(mixed);
+        let nested = table.add_structure(
+            "Nested",
+            vec![
+                StructField {
+                    name: "inner".to_string(),
+                    ty: mixed_ty,
+                },
+                StructField {
+                    name: "tail".to_string(),
+                    ty: byte,
+                },
+            ],
+        );
+        let nested_layout = table.structure_layout(nested).expect("nested layout");
+        assert_eq!(nested_layout.size, 16);
+        assert_eq!(table.struct_field_offsets(nested), Some(vec![0, 12]));
+        assert_eq!(
+            table.aggregate_size(table.primitive(Primitive::String)),
+            Some(16)
+        );
     }
 
     #[test]

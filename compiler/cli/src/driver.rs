@@ -56,6 +56,10 @@ pub struct Checked {
     pub semantic: SemanticOutput,
 }
 
+/// Maximum accepted source-file size. Larger files are rejected before
+/// decoding/lexing so malformed input cannot force unbounded work.
+const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Validate the bundled Prelude metadata once per compiler invocation.
 pub fn initialize() -> Result<(), Failure> {
     ec_semantic::validate_prelude().map_err(|message| Failure {
@@ -68,6 +72,12 @@ pub fn initialize() -> Result<(), Failure> {
 pub fn analyze_path(path: &str, diagnostic_locale: Locale) -> Result<Checked, Failure> {
     let bytes =
         fs::read(path).map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(Failure::usage(format!(
+            "source file `{path}` is {} bytes; the compiler limit is {MAX_SOURCE_BYTES} bytes",
+            bytes.len()
+        )));
+    }
     let text = match decode_source(bytes, diagnostic_locale) {
         Ok(text) => text,
         Err(diagnostic) => {
@@ -547,11 +557,22 @@ impl BuildLayout {
                     }
                 }
                 if let Some(restoration) = restoration {
+                    let executable_recovery = error
+                        .recovery
+                        .as_ref()
+                        .map(|path| {
+                            format!(
+                                "; executable recovery artifact preserved at `{}`",
+                                path.display()
+                            )
+                        })
+                        .unwrap_or_default();
                     Err(Failure::usage(format!(
-                        "cannot publish executable `{}`: {}; rollback of generated C also failed: {};                          recovery artifact preserved at `{}`",
+                        "cannot publish executable `{}`: {}; rollback of generated C also failed: {}{}; generated C recovery artifact preserved at `{}`",
                         self.destination.display(),
                         error.message,
                         restoration.message,
+                        executable_recovery,
                         restoration.recovery.display()
                     )))
                 } else if let Some(recovery) = error.recovery {
@@ -613,6 +634,15 @@ impl PublishedFile {
             .backup
             .clone()
             .unwrap_or_else(|| self.destination.clone());
+        #[cfg(test)]
+        if let Ok(needle) = std::env::var("EC_TEST_FAIL_ROLLBACK") {
+            if needle.is_empty() || self.destination.to_string_lossy().contains(needle.as_str()) {
+                return Err(RecoveryError {
+                    message: "simulated generated-C rollback failure".to_string(),
+                    recovery: recovery_fallback,
+                });
+            }
+        }
         if let Err(error) = fs::remove_file(&self.destination) {
             return Err(RecoveryError {
                 message: format!(
@@ -968,6 +998,33 @@ mod tests {
         .expect_err("rollback must fail on a directory destination");
         assert_eq!(error.recovery, backup);
         assert!(backup.exists());
+        let _ = fs::remove_dir_all(&root);
+
+        // Both executable publication and generated-C rollback can preserve
+        // recovery artifacts; both paths must be reported.
+        let root = workspace("publish-multi-recovery");
+        let mut build = layout(&root);
+        let staging_path = build.staging.path().to_path_buf();
+        {
+            let _fail = EnvGuard::set("EC_TEST_FAIL_DEST", "out.exe");
+            let _restore = EnvGuard::set("EC_TEST_FAIL_RESTORE", "1");
+            let _rollback = EnvGuard::set("EC_TEST_FAIL_ROLLBACK", "out.c");
+            let failure = build.publish().expect_err("multiple recovery failures");
+            assert!(
+                failure.message.contains("previous-out.exe"),
+                "{}",
+                failure.message
+            );
+            assert!(
+                failure.message.contains("previous-out.c"),
+                "{}",
+                failure.message
+            );
+        }
+        assert!(
+            staging_path.exists(),
+            "staging with recovery artifacts removed"
+        );
         let _ = fs::remove_dir_all(&root);
 
         // Failed install without a backup still reports publication failure.

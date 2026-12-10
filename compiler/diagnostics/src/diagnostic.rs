@@ -86,6 +86,10 @@ pub struct Diagnostics {
     items: Vec<Diagnostic>,
 }
 
+/// Upper bound on retained diagnostics per compiler stage. This prevents a
+/// malformed source from producing unbounded output or memory growth.
+const MAX_DIAGNOSTICS: usize = 200;
+
 impl Diagnostics {
     /// Create an empty collection.
     pub fn new() -> Self {
@@ -94,7 +98,9 @@ impl Diagnostics {
 
     /// Append one diagnostic.
     pub fn push(&mut self, diagnostic: Diagnostic) {
-        self.items.push(diagnostic);
+        if self.items.len() < MAX_DIAGNOSTICS {
+            self.items.push(diagnostic);
+        }
     }
 
     /// Convenience constructor for errors.
@@ -189,17 +195,41 @@ pub fn render(source: &SourceFile, diagnostic: &Diagnostic) -> String {
         out.push_str(&format!(" --> {}:{line}:{column}\n", source.name()));
 
         let line_text = source.line_text(line);
+        let characters: Vec<char> = line_text.chars().collect();
+        const MAX_RENDERED_CHARS: usize = 240;
+        let mut start = 0usize;
+        let mut end = characters.len();
+        if characters.len() > MAX_RENDERED_CHARS {
+            let column_zero = column.saturating_sub(1);
+            start = column_zero.saturating_sub(MAX_RENDERED_CHARS / 2);
+            end = (start + MAX_RENDERED_CHARS).min(characters.len());
+            start = end.saturating_sub(MAX_RENDERED_CHARS);
+        }
+        let prefix = start > 0;
+        let suffix = end < characters.len();
         let gutter = line.to_string().len();
         let padding = " ".repeat(gutter);
 
         out.push_str(&format!("{padding} |\n"));
         out.push_str(&format!("{line} | "));
-        for character in line_text.chars() {
-            out.push(if character == '\t' { ' ' } else { character });
+        if prefix {
+            out.push('…');
+        }
+        for character in &characters[start..end] {
+            out.push(if *character == '\t' { ' ' } else { *character });
+        }
+        if suffix {
+            out.push('…');
         }
         out.push('\n');
+        let prefix_width = usize::from(prefix);
+        let rendered_len = prefix_width + (end - start) + usize::from(suffix);
+        let caret_column = column
+            .saturating_sub(1)
+            .saturating_sub(start)
+            .saturating_add(prefix_width);
         out.push_str(&format!("{padding} | "));
-        out.push_str(&" ".repeat(column.saturating_sub(1)));
+        out.push_str(&" ".repeat(caret_column));
 
         let width = if span.end > span.start {
             let (end_line, end_column) = source.line_col(span.end);
@@ -211,7 +241,8 @@ pub fn render(source: &SourceFile, diagnostic: &Diagnostic) -> String {
         } else {
             0
         };
-        out.push_str(&"^".repeat(width.max(1)));
+        let width = width.min(rendered_len.saturating_sub(caret_column)).max(1);
+        out.push_str(&"^".repeat(width));
         out.push('\n');
     }
 
@@ -249,6 +280,26 @@ mod tests {
         let rendered = render(&source, &diagnostic);
         assert!(rendered.contains("= note: a hint"));
         assert!(rendered.contains('^'));
+    }
+
+    #[test]
+    fn long_source_lines_are_truncated_without_losing_the_caret() {
+        let text = format!("{}?{}", "a".repeat(1000), "b".repeat(1000));
+        let source = SourceFile::new("long.e", &text);
+        let diagnostic = Diagnostic::error("E-L0100", "bad", Span::new(1000, 1001));
+        let rendered = render(&source, &diagnostic);
+        assert!(rendered.contains('…'));
+        assert!(rendered.contains('^'));
+        assert!(rendered.len() < 2000, "rendered {} bytes", rendered.len());
+    }
+
+    #[test]
+    fn diagnostics_are_capped_to_prevent_floods() {
+        let mut diagnostics = Diagnostics::new();
+        for index in 0..1000 {
+            diagnostics.error("E-L0001", format!("error {index}"), Span::empty(0));
+        }
+        assert_eq!(diagnostics.len(), 200);
     }
 
     #[test]
