@@ -24,6 +24,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_MIN_REM_NEG_ONE: return "reste du minimum signé par -1";
         case EC_R_NEGATION_OVERFLOW: return "débordement lors de la négation entière";
         case EC_R_INVALID_CONVERSION: return "conversion hors limites ou valeur non finie";
+        case EC_R_INDEX_OUT_OF_BOUNDS: return "indice de tableau hors bornes";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -37,6 +38,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_MIN_REM_NEG_ONE: return "signed minimum remainder by -1";
         case EC_R_NEGATION_OVERFLOW: return "integer negation overflow";
         case EC_R_INVALID_CONVERSION: return "conversion out of range or non-finite value";
+        case EC_R_INDEX_OUT_OF_BOUNDS: return "array index out of bounds";
         default: return "unknown runtime error";
 "#
         }
@@ -102,7 +104,8 @@ enum {
     EC_R_MIN_DIV_NEG_ONE,
     EC_R_MIN_REM_NEG_ONE,
     EC_R_NEGATION_OVERFLOW,
-    EC_R_INVALID_CONVERSION
+    EC_R_INVALID_CONVERSION,
+    EC_R_INDEX_OUT_OF_BOUNDS
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -116,6 +119,7 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_MIN_REM_NEG_ONE: return "E-R0007";
         case EC_R_NEGATION_OVERFLOW: return "E-R0008";
         case EC_R_INVALID_CONVERSION: return "E-R0009";
+        case EC_R_INDEX_OUT_OF_BOUNDS: return "E-R0010";
         default: return "E-R9999";
     }
 }
@@ -129,6 +133,14 @@ EC_RUNTIME_FN void ec_runtime_fail(int code, const char *file, int line) {
     fprintf(stderr, "%s:%d: runtime error[%s]: %s\n",
             file, line, ec_runtime_code(code), ec_runtime_message(code));
     exit(1);
+}
+
+EC_RUNTIME_FN size_t ec_check_index(int64_t index, size_t length,
+                                    const char *file, int line) {
+    if (index < 0 || (uint64_t)index >= (uint64_t)length) {
+        ec_runtime_fail(EC_R_INDEX_OUT_OF_BOUNDS, file, line);
+    }
+    return (size_t)index;
 }
 
 #define EC_HAS_BUILTIN_OVERFLOW 0

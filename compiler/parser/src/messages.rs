@@ -38,6 +38,7 @@ pub(crate) enum ParserMessage {
     UnsupportedLiteral { keyword: String },
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
+    InvalidAssignmentTarget,
     NestingTooDeep,
 }
 
@@ -54,6 +55,7 @@ impl ParserMessage {
             Self::UnsupportedLiteral { .. } => "E-P0105",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
+            Self::InvalidAssignmentTarget => "E-P0111",
             Self::NestingTooDeep => "E-P0110",
         }
     }
@@ -105,6 +107,9 @@ impl ParserMessage {
             Self::UnsupportedTopLevelDeclaration => {
                 "top-level declarations are not supported; declare variables inside a function (open question OQ-12)".to_string()
             }
+            Self::InvalidAssignmentTarget => {
+                "this expression cannot be assigned to; expected a variable, field, array element or pointer dereference".to_string()
+            }
             Self::NestingTooDeep => {
                 "nesting too deep: expression, type or block nesting exceeds the compiler limit".to_string()
             }
@@ -139,6 +144,9 @@ impl ParserMessage {
             ),
             Self::UnsupportedTopLevelDeclaration => {
                 "les déclarations au niveau racine ne sont pas prises en charge ; déclarez les variables dans une fonction (question ouverte OQ-12)".to_string()
+            }
+            Self::InvalidAssignmentTarget => {
+                "cette expression n'est pas assignable ; attendez une variable, un champ, un élément de tableau ou un déréférencement".to_string()
             }
             Self::NestingTooDeep => {
                 "imbrication trop profonde : la limite du compilateur pour les expressions, types ou blocs est dépassée".to_string()

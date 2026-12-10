@@ -1,4 +1,4 @@
-# E Language Pointers — v0.1 (draft)
+# E Language Pointers — v0.2 (M07 aggregate integration)
 
 **Status:** Approved syntax and intrinsic semantics (ADR-005). Implementation
 is scheduled after the initial compiler milestone; full pointer support may be
@@ -118,6 +118,22 @@ functions:
   `const`/`fixe` pointers are **PENDING** (`OQ-16`, `OQ-07`). Do not implement
   them early.
 
+## 4.1 Aggregate integration (M07)
+
+- `Pointer<Struct>` is a normal typed pointer. Address-of remains restricted to
+  variables and parameters; address-of a temporary, field or element is
+  rejected with `E-T0010` in M07.
+- `PointerValue(pointer).field` reads and writes a structure member through a
+  pointer and participates in expression/assignment typing.
+- Structures and arrays may be local values; pointer fields, arrays of pointers
+  and array-to-pointer decay are deferred because null-pointer initialization is
+  not defined.
+- A pointer to a local structure is still subject to the local-escape rules:
+  returning it from the declaring function is rejected.
+- Pointer arithmetic, pointer comparisons, casts and null pointers remain
+  unsupported. Array indexing is checked separately and does not create a
+  pointer.
+
 ## 5. Memory management (future)
 
 Manual memory management arrives in Phase 4 (Master Specification §10) with
@@ -145,9 +161,12 @@ Educational diagnostics planned for Phase 4:
 | Semantic analysis: pointer identifier resolution | Implemented (M04.1) |
 | Semantic analysis: address-of/deref/pointer compatibility checks | Implemented (M04.2) |
 | Code generation: `&` / `*` lowering | **Implemented** (M05) |
+| Pointer-to-structure member access | **Implemented** (M07) |
+| Pointer fields / arrays of pointers / aggregate address-of | Deferred (M07) |
 | Direct local/parameter address return | Rejected (`E-T0010`) |
 | Local-address aliases and nested-pointer aliases | Rejected (`E-T0010`, ADR-024) |
 | Inner-scope address stored in outer-scope pointer | Rejected (`E-T0010`, ADR-024) |
 | Caller-owned/parameter pointer returned | Allowed |
 | Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |
+| Array element/field address-of, pointer arithmetic over aggregates | Deferred (M07) |
 | Branch-sensitive/arbitrary indirect escape, general lifetime safety | Not proven; no safety claim |

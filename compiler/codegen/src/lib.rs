@@ -261,6 +261,7 @@ impl<'a> Generator<'a> {
         out.push('\n');
         out.push_str(&runtime_preamble(self.input.program.language));
         out.push('\n');
+        self.render_structures(&mut out)?;
 
         // Prototypes: prelude first, then user functions (including main).
         for function in &self.input.prelude.output.program.functions {
@@ -440,6 +441,49 @@ impl<'a> Generator<'a> {
         Ok(params)
     }
 
+    fn render_structures(&self, out: &mut String) -> Result<(), BackendError> {
+        if self.input.types.structures().is_empty() {
+            return Ok(());
+        }
+        for structure in self.input.types.structures() {
+            out.push_str(&format!(
+                "typedef struct ec_struct_{}_{} {{\n",
+                structure.id.index(),
+                sanitize_identifier(&structure.name)
+            ));
+            for (index, field) in structure.fields.iter().enumerate() {
+                out.push_str("    ");
+                out.push_str(&self.declarator(
+                    self.input.types,
+                    field.ty,
+                    &c_field_name(index, &field.name),
+                )?);
+                out.push_str(";\n");
+            }
+            out.push_str(&format!(
+                "}} ec_struct_{}_{};\n\n",
+                structure.id.index(),
+                sanitize_identifier(&structure.name)
+            ));
+        }
+        Ok(())
+    }
+
+    fn declarator(
+        &self,
+        types: &TypeTable,
+        ty: TypeId,
+        name: &str,
+    ) -> Result<String, BackendError> {
+        match types.kind(ty) {
+            Some(TypeKind::Array(element, length)) => {
+                let suffix = format!("[{length}]");
+                self.declarator(types, element, &format!("{name}{suffix}"))
+            }
+            _ => Ok(format!("{} {}", self.c_type(types, ty)?, name)),
+        }
+    }
+
     fn c_type(&self, types: &TypeTable, ty: TypeId) -> Result<String, BackendError> {
         let rendered = match types.kind(ty) {
             Some(TypeKind::Byte) => "uint8_t".to_string(),
@@ -453,6 +497,17 @@ impl<'a> Generator<'a> {
             Some(TypeKind::String) => "ec_string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
+            Some(TypeKind::Array(element, _)) => self.c_type(types, element)?,
+            Some(TypeKind::Struct(id)) => {
+                let structure = types.structure_info(id).ok_or_else(|| {
+                    BackendError::new("E-C0005", "structure definition is missing")
+                })?;
+                format!(
+                    "ec_struct_{}_{}",
+                    id.index(),
+                    sanitize_identifier(&structure.name)
+                )
+            }
             Some(TypeKind::Error) | None => {
                 return Err(BackendError::new(
                     "E-C0005",
@@ -771,16 +826,29 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 "void variables cannot be lowered",
             ));
         }
-        let value = self.lower_expr(&define.value)?;
         let name = self.variable(define.symbol);
-        self.push_line(format!(
-            "{} {} = {};",
-            self.generator.c_type(self.types, define.ty)?,
-            name,
-            value
-        ));
+        let declaration = self.generator.declarator(self.types, define.ty, &name)?;
+        let value = self.lower_initializer(&define.initializer)?;
+        self.push_line(format!("{declaration} = {value};"));
         self.push_line(format!("(void){name};"));
         Ok(())
+    }
+
+    fn lower_initializer(
+        &mut self,
+        initializer: &ec_semantic::HirInitializer,
+    ) -> Result<String, BackendError> {
+        match initializer {
+            ec_semantic::HirInitializer::None => Ok("{0}".to_string()),
+            ec_semantic::HirInitializer::Expr(value) => self.lower_expr(value),
+            ec_semantic::HirInitializer::List(elements) => {
+                let mut values = Vec::with_capacity(elements.len());
+                for element in elements {
+                    values.push(self.lower_initializer(element)?);
+                }
+                Ok(format!("{{ {} }}", values.join(", ")))
+            }
+        }
     }
 
     fn lower_assign(&mut self, assign: &ec_semantic::HirAssign) -> Result<(), BackendError> {
@@ -803,6 +871,11 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 let pointer = self.spill(pointer, operand.ty)?;
                 let value = self.lower_expr(&assign.value)?;
                 self.push_line(format!("(*{pointer}) = {value};"));
+            }
+            ec_semantic::HirAssignTarget::Expression { expression, .. } => {
+                let target = self.lower_expr(expression)?;
+                let value = self.lower_expr(&assign.value)?;
+                self.push_line(format!("{target} = {value};"));
             }
         }
         Ok(())
@@ -974,6 +1047,43 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 let pointer = self.spill(pointer, operand.ty)?;
                 Ok(format!("(*{pointer})"))
             }
+            HirExprKind::Index { base, index } => {
+                let array = self.types.array_info(base.ty).ok_or_else(|| {
+                    BackendError::new("E-C0005", "indexed expression is not an array")
+                })?;
+                let index_ty = index.ty;
+                let base = self.lower_expr(base)?;
+                let index = self.lower_expr(index)?;
+                let index = self.spill(index, index_ty)?;
+                Ok(format!(
+                    "({base})[ec_check_index((int64_t)({index}), (size_t){}, {}, {})]",
+                    array.1,
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::Member {
+                base,
+                struct_id,
+                field_index,
+            } => {
+                let base = self.lower_expr(base)?;
+                let structure = self.types.structure_info(*struct_id).ok_or_else(|| {
+                    BackendError::new("E-C0005", "structure definition is missing")
+                })?;
+                let field = structure
+                    .fields
+                    .get(*field_index)
+                    .ok_or_else(|| BackendError::new("E-C0005", "structure field is missing"))?;
+                Ok(format!(
+                    "({base}).{}",
+                    c_field_name(*field_index, &field.name)
+                ))
+            }
+            HirExprKind::InitializerList { .. } => Err(BackendError::new(
+                "E-C0005",
+                "initializer lists are only lowered in declarations",
+            )),
         }
     }
 
@@ -1154,8 +1264,8 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
         self.push_line(format!(
-            "{} {name};",
-            self.generator.c_type(self.types, ty)?
+            "{};",
+            self.generator.declarator(self.types, ty, &name)?
         ));
         Ok(name)
     }
@@ -1167,16 +1277,25 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 "void expression cannot be materialized in a temporary",
             ));
         }
+        if self.types.is_array(ty) {
+            return Err(BackendError::new(
+                "E-C0005",
+                "array values cannot be materialized in a temporary",
+            ));
+        }
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
         self.push_line(format!(
-            "{} {} = {};",
-            self.generator.c_type(self.types, ty)?,
-            name,
+            "{} = {};",
+            self.generator.declarator(self.types, ty, &name)?,
             value
         ));
         Ok(name)
     }
+}
+
+fn c_field_name(index: usize, name: &str) -> String {
+    format!("ec_f_{index}_{}", sanitize_identifier(name))
 }
 
 fn sanitize_identifier(name: &str) -> String {

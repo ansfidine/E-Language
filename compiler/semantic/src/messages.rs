@@ -120,6 +120,56 @@ pub(crate) enum SemanticMessage {
     InvalidLogicalOperand {
         found: String,
     },
+    InvalidArrayLength {
+        found: String,
+    },
+    InvalidArrayInitializer {
+        expected: usize,
+        found: usize,
+    },
+    InvalidIndexType {
+        found: String,
+    },
+    ConstantIndexOutOfBounds {
+        index: i128,
+        length: usize,
+    },
+    UnknownStructure {
+        name: String,
+    },
+    DuplicateStructure {
+        name: String,
+    },
+    DuplicateField {
+        field: String,
+    },
+    UnknownField {
+        field: String,
+        structure: String,
+    },
+    InvalidAggregateLayout {
+        reason: String,
+    },
+    InvalidAggregateUse {
+        found: String,
+    },
+    MissingInitializer {
+        name: String,
+    },
+    InvalidMemberBase {
+        found: String,
+    },
+    InvalidIndexBase {
+        found: String,
+    },
+    InitializerNotAllowed {
+        found: String,
+    },
+    InvalidStructInitializer {
+        structure: String,
+        expected: usize,
+        found: usize,
+    },
 }
 
 impl SemanticMessage {
@@ -155,6 +205,20 @@ impl SemanticMessage {
             Self::LoopControlOutsideLoop { .. } => "E-T0021",
             Self::InvalidComparisonOperands { .. } => "E-T0022",
             Self::InvalidLogicalOperand { .. } => "E-T0023",
+            Self::InvalidArrayLength { .. } => "E-T0024",
+            Self::InvalidArrayInitializer { .. } => "E-T0025",
+            Self::InvalidIndexType { .. } => "E-T0026",
+            Self::ConstantIndexOutOfBounds { .. } => "E-T0027",
+            Self::UnknownStructure { .. } => "E-T0028",
+            Self::DuplicateStructure { .. } | Self::DuplicateField { .. } => "E-T0029",
+            Self::UnknownField { .. } => "E-T0030",
+            Self::InvalidAggregateLayout { .. } => "E-T0031",
+            Self::InvalidAggregateUse { .. } => "E-T0032",
+            Self::MissingInitializer { .. } => "E-T0033",
+            Self::InvalidMemberBase { .. } => "E-T0034",
+            Self::InvalidIndexBase { .. } => "E-T0035",
+            Self::InitializerNotAllowed { .. } => "E-T0036",
+            Self::InvalidStructInitializer { .. } => "E-T0037",
         }
     }
 
@@ -285,6 +349,53 @@ impl SemanticMessage {
             Self::InvalidLogicalOperand { found } => format!(
                 "logical operators require `boolean` operands, found `{found}`"
             ),
+            Self::InvalidArrayLength { found } => format!(
+                "array length must be a positive compile-time integer constant, found `{found}`"
+            ),
+            Self::InvalidArrayInitializer { expected, found } => format!(
+                "initializer list has {found} element(s), expected exactly {expected}"
+            ),
+            Self::InvalidIndexType { found } => {
+                format!("array index must be an integer, found `{found}`")
+            }
+            Self::ConstantIndexOutOfBounds { index, length } => format!(
+                "constant array index {index} is out of bounds for length {length}"
+            ),
+            Self::UnknownStructure { name } => format!("unknown structure type `{name}`"),
+            Self::DuplicateStructure { name } => {
+                format!("duplicate structure declaration `{name}`")
+            }
+            Self::DuplicateField { field } => {
+                format!("duplicate field `{field}` in structure")
+            }
+            Self::UnknownField { field, structure } => {
+                format!("structure `{structure}` has no field `{field}`")
+            }
+            Self::InvalidAggregateLayout { reason } => {
+                format!("invalid aggregate layout: {reason}")
+            }
+            Self::InvalidAggregateUse { found } => format!(
+                "aggregate value of type `{found}` is not supported in this position yet"
+            ),
+            Self::MissingInitializer { name } => format!(
+                "`{name}` requires an initializer because it is not an aggregate type"
+            ),
+            Self::InvalidMemberBase { found } => {
+                format!("member access requires a structure value, found `{found}`")
+            }
+            Self::InvalidIndexBase { found } => {
+                format!("indexing requires an array value, found `{found}`")
+            }
+            Self::InitializerNotAllowed { found } => format!(
+                "an initializer list is not allowed for a value of type `{found}` in this position"
+            ),
+            Self::InvalidStructInitializer {
+                structure,
+                expected,
+                found,
+            } => format!(
+                "initializer list for structure `{structure}` has {found} element(s), expected exactly {expected}"
+            ),
         }
     }
 
@@ -387,6 +498,53 @@ impl SemanticMessage {
             } => format!("comparaison impossible entre `{left}` et `{right}` avec `{operator}`"),
             Self::InvalidLogicalOperand { found } => format!(
                 "les opérateurs logiques exigent des opérandes `booleen`, trouvé `{found}`"
+            ),
+            Self::InvalidArrayLength { found } => format!(
+                "la longueur d'un tableau doit être une constante entière positive connue à la compilation, trouvé `{found}`"
+            ),
+            Self::InvalidArrayInitializer { expected, found } => format!(
+                "la liste d'initialisation contient {found} élément(s), {expected} attendu(s)"
+            ),
+            Self::InvalidIndexType { found } => {
+                format!("un indice de tableau doit être entier, trouvé `{found}`")
+            }
+            Self::ConstantIndexOutOfBounds { index, length } => format!(
+                "l'indice constant {index} dépasse les bornes du tableau de longueur {length}"
+            ),
+            Self::UnknownStructure { name } => format!("type de structure inconnu `{name}`"),
+            Self::DuplicateStructure { name } => {
+                format!("déclaration de structure dupliquée `{name}`")
+            }
+            Self::DuplicateField { field } => {
+                format!("champ `{field}` dupliqué dans la structure")
+            }
+            Self::UnknownField { field, structure } => {
+                format!("la structure `{structure}` n'a pas de champ `{field}`")
+            }
+            Self::InvalidAggregateLayout { reason } => {
+                format!("disposition d'agrégat invalide : {reason}")
+            }
+            Self::InvalidAggregateUse { found } => format!(
+                "une valeur agrégée de type `{found}` n'est pas encore prise en charge à cet endroit"
+            ),
+            Self::MissingInitializer { name } => format!(
+                "`{name}` exige une initialisation car ce n'est pas un type agrégé"
+            ),
+            Self::InvalidMemberBase { found } => format!(
+                "l'accès à un champ exige une valeur de structure, trouvé `{found}`"
+            ),
+            Self::InvalidIndexBase { found } => format!(
+                "l'indexation exige une valeur de tableau, trouvé `{found}`"
+            ),
+            Self::InitializerNotAllowed { found } => format!(
+                "une liste d'initialisation n'est pas autorisée pour une valeur de type `{found}` à cet endroit"
+            ),
+            Self::InvalidStructInitializer {
+                structure,
+                expected,
+                found,
+            } => format!(
+                "la liste d'initialisation de la structure `{structure}` contient {found} élément(s), {expected} attendu(s)"
             ),
         }
     }

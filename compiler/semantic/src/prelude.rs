@@ -217,7 +217,7 @@ fn primitive_type(kind: &ast::TypeKind) -> Option<Primitive> {
         ast::TypeKind::Character => Some(Primitive::Character),
         ast::TypeKind::String => Some(Primitive::String),
         ast::TypeKind::Void => Some(Primitive::Void),
-        ast::TypeKind::Pointer(_) => None,
+        ast::TypeKind::Pointer(_) | ast::TypeKind::Named(_) => None,
     }
 }
 

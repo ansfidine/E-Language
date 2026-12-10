@@ -79,6 +79,11 @@ fn control_flow_fixtures_have_identical_ast() {
 }
 
 #[test]
+fn aggregate_fixtures_have_identical_ast() {
+    assert_pair_parity("aggregates.e");
+}
+
+#[test]
 fn header_free_hello_has_no_include_and_identical_ast() {
     let french = parse_file("fr/header_free_hello.e");
     let english = parse_file("en/header_free_hello.e");

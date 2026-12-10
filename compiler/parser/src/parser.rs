@@ -16,9 +16,10 @@
 //! splits it into two closing `>` tokens with adjusted spans (ADR-005, OQ-16).
 
 use ec_ast::{
-    AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt, DisplayStmt,
-    DoWhileStmt, ElseBranch, Expr, ForInitializer, ForStmt, FunctionDecl, IfStmt, IncludeDecl,
-    Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp, WhileStmt,
+    ArrayDimension, AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt,
+    DisplayStmt, DoWhileStmt, ElseBranch, Expr, FieldDecl, ForInitializer, ForStmt, FunctionDecl,
+    IfStmt, IncludeDecl, Item, Param, Program, ReturnStmt, Stmt, StructDecl, TypeKind, TypeRef,
+    UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
@@ -29,7 +30,7 @@ use crate::messages::{describe_token, ExpectedWhat, ParserMessage};
 ///
 /// The parser is recursive; this guard turns stack exhaustion into a stable
 /// localized diagnostic (`E-P0110`) instead of a crash.
-const MAX_NESTING_DEPTH: usize = 128;
+const MAX_NESTING_DEPTH: usize = 96;
 
 /// Result of parsing a token stream.
 #[derive(Debug)]
@@ -252,6 +253,11 @@ impl<'s> Parser<'s> {
                     span: token.span,
                 }));
             }
+            TokenKind::Struct => {
+                if let Some(declaration) = self.parse_struct() {
+                    self.items.push(Item::Struct(declaration));
+                }
+            }
             TokenKind::Function => {
                 if let Some(function) = self.parse_function() {
                     self.items.push(Item::Function(function));
@@ -277,6 +283,51 @@ impl<'s> Parser<'s> {
                 self.synchronize_item();
             }
         }
+    }
+
+    fn parse_struct(&mut self) -> Option<StructDecl> {
+        let start = self.bump()?.span;
+        let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+        self.expect(TokenKind::OpenBrace, ExpectedWhat::OpenBrace)?;
+        let mut fields = Vec::new();
+        while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
+            let ty = self.parse_type()?;
+            let (field_name, field_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+            let array_dimensions = self.parse_array_dimensions()?;
+            let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+            fields.push(FieldDecl {
+                ty,
+                name: field_name,
+                name_span: field_span,
+                array_dimensions,
+                span: Span::new(field_span.start, semicolon.span.end),
+            });
+        }
+        let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
+        // An optional trailing semicolon is accepted for C familiarity.
+        if self.check(&TokenKind::Semicolon) {
+            self.bump();
+        }
+        Some(StructDecl {
+            name,
+            name_span,
+            fields,
+            span: Span::new(start.start, close.span.end),
+        })
+    }
+
+    fn parse_array_dimensions(&mut self) -> Option<Vec<ArrayDimension>> {
+        let mut dimensions = Vec::new();
+        while self.check(&TokenKind::OpenBracket) {
+            let open = self.bump()?.span;
+            let value = self.parse_expr()?;
+            let close = self.expect(TokenKind::CloseBracket, ExpectedWhat::CloseBracket)?;
+            dimensions.push(ArrayDimension {
+                value,
+                span: Span::new(open.start, close.span.end),
+            });
+        }
+        Some(dimensions)
     }
 
     fn parse_function(&mut self) -> Option<FunctionDecl> {
@@ -487,13 +538,19 @@ impl<'s> Parser<'s> {
         let start = self.bump()?.span;
         let ty = self.parse_type()?;
         let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
-        self.expect(TokenKind::Assign, ExpectedWhat::Equals)?;
-        let value = self.parse_expr()?;
+        let array_dimensions = self.parse_array_dimensions()?;
+        let value = if self.check(&TokenKind::Assign) {
+            self.bump();
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
         let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
         Some(DefineStmt {
             ty,
             name,
             name_span,
+            array_dimensions,
             value,
             span: Span::new(start.start, semicolon.span.end),
         })
@@ -576,26 +633,19 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_assign_target(&mut self) -> Option<AssignTarget> {
-        match self.peek()?.kind.clone() {
-            TokenKind::Identifier => {
-                let token = self.bump()?;
-                Some(AssignTarget::Variable {
-                    name: self.text(token.span).to_string(),
-                    span: token.span,
-                })
+        let expression = self.parse_postfix()?;
+        let span = expression.span();
+        match expression {
+            Expr::Identifier { name, span } => Some(AssignTarget::Variable { name, span }),
+            Expr::PointerValue { operand, span } => {
+                Some(AssignTarget::PointerValue { operand, span })
             }
-            TokenKind::PointerValue => {
-                let keyword = self.bump()?;
-                self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
-                let operand = self.parse_expr()?;
-                let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
-                Some(AssignTarget::PointerValue {
-                    operand: Box::new(operand),
-                    span: Span::new(keyword.span.start, close.span.end),
-                })
-            }
+            Expr::Index { .. } | Expr::Member { .. } => Some(AssignTarget::Expression {
+                expression: Box::new(expression),
+                span,
+            }),
             _ => {
-                self.expected(ExpectedWhat::Statement);
+                self.report(ParserMessage::InvalidAssignmentTarget, span);
                 None
             }
         }
@@ -886,8 +936,60 @@ impl<'s> Parser<'s> {
                 let _ = self.parse_unary();
                 None
             }
-            _ => self.parse_primary(),
+            _ => self.parse_postfix(),
         }
+    }
+
+    #[inline(never)]
+    fn parse_initializer_list(&mut self, open: Span) -> Option<Expr> {
+        self.bump();
+        let mut elements = Vec::new();
+        if !self.check(&TokenKind::CloseBrace) {
+            loop {
+                elements.push(self.parse_expr()?);
+                if self.check(&TokenKind::Comma) {
+                    self.bump();
+                    continue;
+                }
+                break;
+            }
+        }
+        let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
+        Some(Expr::InitializerList {
+            elements,
+            span: Span::new(open.start, close.span.end),
+        })
+    }
+
+    #[inline(always)]
+    fn parse_postfix(&mut self) -> Option<Expr> {
+        let mut expression = self.parse_primary()?;
+        loop {
+            if self.check(&TokenKind::OpenBracket) {
+                self.bump();
+                let index = self.parse_expr()?;
+                let close = self.expect(TokenKind::CloseBracket, ExpectedWhat::CloseBracket)?;
+                let span = Span::new(expression.span().start, close.span.end);
+                expression = Expr::Index {
+                    base: Box::new(expression),
+                    index: Box::new(index),
+                    span,
+                };
+            } else if self.check(&TokenKind::Dot) {
+                self.bump();
+                let (field, field_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+                let span = Span::new(expression.span().start, field_span.end);
+                expression = Expr::Member {
+                    base: Box::new(expression),
+                    field,
+                    field_span,
+                    span,
+                };
+            } else {
+                break;
+            }
+        }
+        Some(expression)
     }
 
     fn unsupported_bitwise_operator(&self) -> Option<String> {
@@ -1010,6 +1112,7 @@ impl<'s> Parser<'s> {
                     span: Span::new(token.span.start, close.span.end),
                 })
             }
+            TokenKind::OpenBrace => self.parse_initializer_list(token.span),
             TokenKind::Null => {
                 let keyword = self.text(token.span).to_string();
                 self.report(ParserMessage::UnsupportedLiteral { keyword }, token.span);
@@ -1101,6 +1204,14 @@ impl<'s> Parser<'s> {
             TokenKind::TypeShort => Some(TypeKind::Short),
             TokenKind::TypeLong => Some(TypeKind::Long),
             TokenKind::Pointer => None,
+            TokenKind::Identifier => {
+                let name = self.text(token.span).to_string();
+                self.bump();
+                return Some(TypeRef {
+                    kind: TypeKind::Named(name),
+                    span: token.span,
+                });
+            }
             _ => {
                 let found = describe_token(self.locale, self.language, Some(&token.kind));
                 self.report(
@@ -1614,5 +1725,45 @@ mod robustness_tests {
         let output = parse_lenient(&source);
         assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
         assert_eq!(output.program.canonical().matches("(define").count(), 500);
+    }
+    #[test]
+    fn structures_arrays_and_member_access_parse() {
+        let output = parse_lenient(
+            r#"@lang en;
+struct Point { integer x; integer y; integer marks[2]; }
+function main() {
+    define integer values[3] = {1, 2, 3};
+    define Point points[2] = {{1, 2}, {3, 4}};
+    values[0] = points[1].marks[0];
+    points[0].x = values[2];
+    return 0;
+}
+"#,
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(struct Point"));
+        assert!(canonical.contains("(dim (int 2))"));
+        assert!(canonical.contains("(index "));
+        assert!(canonical.contains("(member "));
+        assert!(canonical.contains("(init "));
+    }
+
+    #[test]
+    fn aggregate_declarations_accept_default_initialization() {
+        let output = parse_lenient(
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define integer values[2]; define Point point; return 0; }\n",
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert_eq!(output.program.canonical().matches("(none)").count(), 2);
+    }
+
+    #[test]
+    fn invalid_assignment_targets_are_rejected() {
+        let output = parse_lenient("@lang en;\nfunction main() { example() = 2; return 0; }\n");
+        assert!(output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-P0111"));
     }
 }

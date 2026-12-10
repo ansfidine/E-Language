@@ -1,10 +1,11 @@
-# E Language Type System — v0.4 (M05 hardening + M06 control flow)
+# E Language Type System — v0.5 (M07 fixed arrays and structures)
 
-**Status:** Primitive and pointer types, literal typing, checked constant and
-runtime arithmetic, conversions, calls and native C17 execution are implemented
-for the supported subset. Dynamic string ownership, arrays, structures, null
-semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
-`docs/adr/`.
+**Status:** Primitive, pointer, fixed-array and nominal-structure types,
+literal typing, checked constant/runtime arithmetic, conversions, calls,
+checked indexing, aggregate initialization and native C17 execution are
+implemented for the supported subset. Dynamic string ownership, dynamic arrays,
+unions/enums, null semantics, pointer arithmetic and aggregate function
+boundaries remain pending. ADR-009…033; see `docs/adr/`.
 
 ## 1. Primitive types
 
@@ -20,7 +21,9 @@ semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
 | `caractere` | `character` | Unicode scalar value | `uint32_t` |
 | `texte` | `string` | immutable UTF-8 with explicit byte length | `{const char*, size_t}` |
 | `vide` | `void` | absence of a value | `void` |
-| `Pointeur<T>` | `Pointer<T>` | typed pointer | `T*` |
+| `Pointeur<T>` | `Pointer<T>` | typed pointer |
+| `T[N]` | `T[N]` | fixed-size nested array (C array) |
+| structure name | nominal structure | C `struct` | `T*` |
 
 - Widths are fixed across operating systems (ADR-010).
 - Boolean storage layout is not a public ABI guarantee.
@@ -78,6 +81,41 @@ semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
   lexer (`'A'`, `'\n'`, `'😀'`).
 - Character conversions are explicit (`character` ↔ integer family) with scalar
   validation for integer→character.
+
+## 5.1 Fixed-size arrays (M07, ADR-031)
+
+- Syntax: `define integer values[3];` / `definir entier valeurs[3];`.
+- Dimensions are positive compile-time integer constant expressions; arrays of
+  length zero, VLAs and dynamic lengths are rejected (`E-T0024`).
+- Multidimensional arrays are nested arrays with row-major layout.
+- Element/length pairs are interned: equal arrays share one `TypeId`.
+- Initializer lists are positional (`{1, 2, 3}`); nested arrays require nested
+  braces; arity must match exactly (`E-T0025`).
+- Omitted aggregate initializers zero-initialize recursively.
+- Indexing accepts the integer family and `character`. Constant negative or
+  out-of-range indices are compile-time errors (`E-T0027`); all other indices
+  are checked at runtime against the static length (`E-R0010`).
+- Arrays are not assignable/copyable as whole values, do not decay to pointers,
+  and cannot be parameters or returns until an aggregate ABI is approved.
+- Arrays containing pointers are rejected because null-pointer initialization
+  is not defined (`E-T0031`).
+
+## 5.2 Structures (M07, ADR-032)
+
+- Syntax: `structure Point { entier x; entier y; }` /
+  `struct Point { integer x; integer y; }` at top level.
+- Structures are nominal: identity is the declared `StructId`, not the field
+  list. Declarations are processed in source order; a structure must be
+  declared before it is used by value.
+- Fields may be primitive types, strings, arrays or previously declared
+  structures. Pointer fields are rejected (`E-T0031`).
+- Field names are unique (`E-T0029`); unknown fields are `E-T0030`; member
+  access on a non-structure is `E-T0034`.
+- Values copy on declaration/assignment. Initializer lists are positional and
+  must match the field count (`E-T0037`). Omitted initializers are recursively
+  zero-initialized (empty string included).
+- Structure comparison, structure parameters and structure returns are
+  rejected (`E-T0032` where applicable) until separately approved.
 
 ## 5. Pointers (ADR-005/ADR-020)
 
@@ -147,11 +185,23 @@ Explicit only (`convertir<T>` / `convert<T>`):
 - `integer`→`decimal` is not implicit (binary32 cannot represent all i32);
   use explicit conversion.
 
+## 9.3 Aggregate bounds and safety (M07)
+
+- Every non-constant index is validated by `ec_check_index` against the static
+  array length before the element is read or written.
+- A failed check prints a localized runtime diagnostic with `E-R0010`, the
+  original EC source file/line and exits with status `1`.
+- Aggregate footprint is limited to 1 MiB for this implementation; larger
+  arrays/structures are rejected (`E-T0031`).
+- Default initialization emits C `{0}`, valid for nested arrays/structures;
+  strings become `{NULL, 0}` and are displayed as empty without dereferencing
+  the null pointer because the length is zero.
+
 ## 9. Display typing and native formatting
 
 `display`/`afficher` accepts integer family, floating family, boolean,
-character and string expressions. `void` and pointer values are rejected with
-`E-T0011`.
+character and string expressions. `void`, pointer and aggregate values are
+rejected with `E-T0011`/`E-T0009`.
 
 M05 policy (tested):
 
@@ -206,17 +256,24 @@ range, arithmetic operands, constant overflow, division by zero, conversions,
 pointer operations, display types, return validation, calls and assignment
 targets. French/English messages share codes, spans, severities and exit status.
 
-M05 runtime failures use `E-R0001`…`E-R0009` with localized messages, the original
-EC file/line and exit status `1`. Native backend rejections use `E-C0001`…`E-C0008`.
-Compile-time and runtime diagnostics are explicitly distinguished.
+M07 type diagnostics use `E-T0024`…`E-T0037` for array length/arity/index,
+structures, fields, aggregate layout/use, missing scalar initialization and
+member access. M05 runtime failures use `E-R0001`…`E-R0009`; M07 adds
+`E-R0010` for array-bounds failure. Runtime messages are localized and include
+the original EC file/line and exit status `1`. Native backend rejections use
+`E-C0001`…`E-C0008`. Compile-time and runtime diagnostics are explicitly
+distinguished.
 
 ## 12. Pending decisions
 
 - Dynamic string ownership and allocation/deallocation (ADR-012 details).
-- Arrays/structures/unions/enums/aliases (M09).
-- Null pointer semantics (`OQ-17`), pointer arithmetic/casts (`OQ-16`).
+- Dynamic arrays/VLAs, array assignment/decay and pointer arrays.
+- Structure parameters/returns and other aggregate ABI decisions.
+- Unions/enums/aliases (M09).
+- Null pointer semantics (`OQ-17`), pointer fields, pointer arithmetic/casts
+  (`OQ-16`).
 - General function overloading/generics.
 - File I/O, include/module resolution, package format.
 - Complete conversion matrices for pending types.
-- Control flow and comparisons/logical/bitwise operators.
+- Bitwise operators and `switch`.
 - General pointer lifetime/escape analysis beyond the direct local-return check.

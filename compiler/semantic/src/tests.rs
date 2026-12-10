@@ -85,6 +85,13 @@ fn find_define<'a>(block: &'a HirBlock, name: &str) -> Option<&'a HirDefine> {
     None
 }
 
+fn define_expr(define: &crate::hir::HirDefine) -> &HirExpr {
+    match &define.initializer {
+        crate::hir::HirInitializer::Expr(expression) => expression,
+        other => panic!("expected expression initializer, got {other:?}"),
+    }
+}
+
 fn first_display(block: &HirBlock) -> Option<&HirExpr> {
     for statement in &block.statements {
         match statement {
@@ -188,17 +195,17 @@ fn minimum_integer_literals_fold_correctly() {
     assert_clean(&output);
     let function = find_function(&output, "main").expect("main");
     let s = find_define(&function.body, "s").expect("s");
-    match &s.value.kind {
+    match &define_expr(s).kind {
         HirExprKind::IntegerLiteral { value, .. } => assert_eq!(*value, -32768),
         other => panic!("expected folded short minimum, got {other:?}"),
     }
     let i = find_define(&function.body, "i").expect("i");
-    match &i.value.kind {
+    match &define_expr(i).kind {
         HirExprKind::IntegerLiteral { value, .. } => assert_eq!(*value, -2147483648),
         other => panic!("expected folded integer minimum, got {other:?}"),
     }
     let l = find_define(&function.body, "l").expect("l");
-    match &l.value.kind {
+    match &define_expr(l).kind {
         HirExprKind::IntegerLiteral { value, .. } => assert_eq!(*value, -9223372036854775808),
         other => panic!("expected folded long minimum, got {other:?}"),
     }
@@ -734,12 +741,12 @@ fn strings_and_characters_preserve_values() {
     let function = find_function(&output, "main").expect("main");
     let string_define = find_define(&function.body, "s").expect("s");
     assert!(matches!(
-        &string_define.value.kind,
+        &define_expr(string_define).kind,
         HirExprKind::StringLiteral { value } if value == "a\0b"
     ));
     let char_define = find_define(&function.body, "c").expect("c");
     assert!(matches!(
-        &char_define.value.kind,
+        &define_expr(char_define).kind,
         HirExprKind::CharacterLiteral { value: '😀' }
     ));
 }
@@ -1386,4 +1393,198 @@ fn break_continue_and_nested_loop_states_are_merged_conservatively() {
         "@lang en;\nfunction Pointer<integer> pick(integer count, Pointer<integer> external) { define integer local = 1; define Pointer<integer> result = external; for (define integer i = 0; i < count; i = i + 1) { while (true) { result = PointerAddress(local); break; } } return result; }\n",
     );
     assert_has_code(&nested, "E-T0010");
+}
+
+// --- M07 fixed arrays and structures ---------------------------------------
+
+#[test]
+fn arrays_and_structures_have_typed_hir_and_default_initialization() {
+    let output = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function main() {
+    define integer values[3] = {10, 20, 30};
+    define integer defaults[2];
+    define Point p = {1, 2};
+    define Point copy = p;
+    return values[0] + defaults[0] + p.x + copy.y;
+}
+"#,
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let values = find_define(&function.body, "values").expect("values");
+    let integer = output.types.primitive(Primitive::Integer);
+    assert_eq!(
+        output.types.kind(values.ty),
+        Some(TypeKind::Array(integer, 3))
+    );
+    assert!(matches!(
+        &values.initializer,
+        crate::hir::HirInitializer::List(elements) if elements.len() == 3
+    ));
+    let defaults = find_define(&function.body, "defaults").expect("defaults");
+    assert!(matches!(
+        defaults.initializer,
+        crate::hir::HirInitializer::None
+    ));
+    let p = find_define(&function.body, "p").expect("p");
+    assert!(output.types.is_struct(p.ty));
+    let copy = find_define(&function.body, "copy").expect("copy");
+    assert!(matches!(
+        &copy.initializer,
+        crate::hir::HirInitializer::Expr(expression)
+            if matches!(expression.kind, HirExprKind::Identifier { .. })
+    ));
+    let assign = function
+        .body
+        .statements
+        .iter()
+        .find_map(|statement| match statement {
+            HirStmt::Assign(assign) => Some(assign),
+            _ => None,
+        });
+    assert!(assign.is_none());
+}
+
+#[test]
+fn nested_aggregate_members_and_indexes_are_checked() {
+    let output = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+struct Matrix { integer rows[2]; Point points[2]; }
+function main() {
+    define Matrix matrix = {{1, 2}, {{3, 4}, {5, 6}}};
+    matrix.rows[1] = matrix.points[0].y;
+    return matrix.rows[1];
+}
+"#,
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let assign = function
+        .body
+        .statements
+        .iter()
+        .find_map(|statement| match statement {
+            HirStmt::Assign(assign) => Some(assign),
+            _ => None,
+        })
+        .expect("assignment");
+    assert!(matches!(assign.target, HirAssignTarget::Expression { .. }));
+}
+
+#[test]
+fn aggregate_declarations_reject_invalid_shapes_and_initializers() {
+    let cases = [
+        (
+            "@lang en;\nfunction main() { define integer a[0]; return 0; }\n",
+            "E-T0024",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer n = 3; define integer a[n]; return 0; }\n",
+            "E-T0024",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer a[2] = {1}; return 0; }\n",
+            "E-T0025",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer a[2] = {1, 2, 3}; return 0; }\n",
+            "E-T0025",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer a[2] = {1, 2}; display a[2]; return 0; }\n",
+            "E-T0027",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer a[2] = {1, 2}; display a[-1]; return 0; }\n",
+            "E-T0027",
+        ),
+        (
+            "@lang en;\nfunction main() { define boolean b = true; define integer a[2]; display a[b]; return 0; }\n",
+            "E-T0026",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer x = 1; display x[0]; return 0; }\n",
+            "E-T0035",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer x; return 0; }\n",
+            "E-T0033",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer a[2] = {1, 2}; define integer b[2] = {3, 4}; a = b; return 0; }\n",
+            "E-T0032",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn structure_declarations_and_members_are_validated() {
+    let cases = [
+        (
+            "@lang en;\nfunction main() { define Missing x = {1}; return 0; }\n",
+            "E-T0028",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; integer x; }\nfunction main() { return 0; }\n",
+            "E-T0029",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nstruct Point { integer y; }\nfunction main() { return 0; }\n",
+            "E-T0029",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define Point p = {1}; display p.y; return 0; }\n",
+            "E-T0030",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define Point p = {1, 2}; return 0; }\n",
+            "E-T0037",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define integer x = 1; display x.y; return 0; }\n",
+            "E-T0034",
+        ),
+        (
+            "@lang en;\nstruct Point { Pointer<integer> value; }\nfunction main() { return 0; }\n",
+            "E-T0031",
+        ),
+        (
+            "@lang en;\nfunction main() { define Pointer<integer> values[2]; return 0; }\n",
+            "E-T0031",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction integer copy(Point value) { return 0; }\nfunction main() { return 0; }\n",
+            "E-T0032",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction Point make() { define Point p = {1}; return p; }\nfunction main() { return 0; }\n",
+            "E-T0032",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn aggregate_diagnostics_are_bilingual() {
+    let french = analyze_source(
+        "@lang fr;\nstructure Point { entier x; }\nfonction principal() { definir Point p = {1}; afficher p.y; returner 0; }\n",
+    );
+    assert_has_code(&french, "E-T0030");
+    let message = french
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E-T0030")
+        .map(|diagnostic| diagnostic.message.clone())
+        .unwrap_or_default();
+    assert!(message.contains("n'a pas de champ"));
 }

@@ -30,7 +30,34 @@ impl Program {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     Include(IncludeDecl),
+    Struct(StructDecl),
     Function(FunctionDecl),
+}
+
+/// `structure Name { type field; ... }` / `struct Name { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub fields: Vec<FieldDecl>,
+    pub span: Span,
+}
+
+/// One structure field, optionally a fixed array field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldDecl {
+    pub ty: TypeRef,
+    pub name: String,
+    pub name_span: Span,
+    pub array_dimensions: Vec<ArrayDimension>,
+    pub span: Span,
+}
+
+/// A compile-time array dimension expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrayDimension {
+    pub value: Expr,
+    pub span: Span,
 }
 
 /// `#inclure<path>` / `#include<path>`.
@@ -86,6 +113,8 @@ pub enum TypeKind {
     Short,
     Long,
     Pointer(Box<TypeRef>),
+    /// Named structure type resolved during semantic analysis.
+    Named(String),
 }
 
 /// A brace-delimited block.
@@ -178,7 +207,10 @@ pub struct DefineStmt {
     pub ty: TypeRef,
     pub name: String,
     pub name_span: Span,
-    pub value: Expr,
+    pub array_dimensions: Vec<ArrayDimension>,
+    /// Scalar declarations require an initializer. Aggregate declarations may
+    /// omit it and receive deterministic default initialization.
+    pub value: Option<Expr>,
     pub span: Span,
 }
 
@@ -193,8 +225,19 @@ pub struct AssignStmt {
 /// The left-hand side of an assignment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssignTarget {
-    Variable { name: String, span: Span },
-    PointerValue { operand: Box<Expr>, span: Span },
+    Variable {
+        name: String,
+        span: Span,
+    },
+    PointerValue {
+        operand: Box<Expr>,
+        span: Span,
+    },
+    /// Member/index/other lvalue chain.
+    Expression {
+        expression: Box<Expr>,
+        span: Span,
+    },
 }
 
 /// `afficher expr;` / `display expr;`
@@ -294,6 +337,21 @@ pub enum Expr {
         operand: Box<Expr>,
         span: Span,
     },
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+        span: Span,
+    },
+    Member {
+        base: Box<Expr>,
+        field: String,
+        field_span: Span,
+        span: Span,
+    },
+    InitializerList {
+        elements: Vec<Expr>,
+        span: Span,
+    },
     Parenthesized {
         inner: Box<Expr>,
         span: Span,
@@ -316,6 +374,9 @@ impl Expr {
             | Self::Convert { span, .. }
             | Self::PointerAddress { span, .. }
             | Self::PointerValue { span, .. }
+            | Self::Index { span, .. }
+            | Self::Member { span, .. }
+            | Self::InitializerList { span, .. }
             | Self::Parenthesized { span, .. } => *span,
         }
     }

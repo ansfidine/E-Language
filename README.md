@@ -157,8 +157,10 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Implemented semantic/type analysis and pending items |
 | [M05 codegen record](docs/development/M05_CODEGEN_PLAN.md) | Implemented C17 backend architecture and evidence |
 | [M06 control-flow record](docs/development/M06_CONTROL_FLOW.md) | Implemented conditions, comparisons, logical operators, loops and returns |
+| [DO008 integration plan](docs/development/INTEGRATION_PLAN_DO008.md) | M06 corrections and M07 aggregate implementation map |
+| [M07 aggregates record](docs/development/M07_AGGREGATES.md) | Fixed arrays, checked bounds, structures and student-management example |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…028) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…033) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -169,9 +171,9 @@ compiler/
 ├── lexer/         # Bilingual lexer and keyword registry          (implemented)
 ├── ast/           # Shared AST and canonical rendering            (implemented)
 ├── parser/        # Recursive-descent parser                      (implemented)
-├── types/         # Semantic types, IDs and signatures            (M04.2)
-├── semantic/      # Symbols, scopes, type checker and typed HIR     (M04.2/DO006)
-├── codegen/       # Deterministic C17 backend and checked runtime   (M05)
+├── types/         # Semantic types, IDs, arrays and structures     (M04.2/M07)
+├── semantic/      # Symbols, scopes, type checker and typed HIR     (M04.2/DO006/M07)
+├── codegen/       # Deterministic C17 backend and checked runtime   (M05/M07)
 └── cli/           # `ec` check/build/run/translate + toolchain      (M05)
 elib/              # Prelude source compiled from E               (M05)
 docs/              # Specification, architecture, ADRs, releases
@@ -182,10 +184,9 @@ tests/             # Shared fixtures, native sanitizer programs
 Directories are added progressively — no empty placeholder crates.
 
 `examples/fr/` and `examples/en/` contain executable programs, including Hello
-World, types, functions and arithmetic/Prelude references. `examples/reference/`
-keeps only future programs that still require unapproved structures, loops,
-arrays or imports; the student-management references are explicitly marked as
-non-executable.
+World, types, functions, arithmetic/Prelude and bilingual student-management
+programs. `examples/reference/` keeps only future programs that still require
+unapproved features or imports.
 
 ## Building and using `ec`
 
@@ -232,12 +233,12 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 ## Current limitations
 
-Not yet implemented: switch statements, bitwise/shift operators, arrays,
-structures, dynamic strings, file I/O, include/module resolution, pointer
-arithmetic/casts/null, general pointer-lifetime analysis, overloads, generics,
-debugger and package manager. Direct return of a local/parameter
-address is rejected; indirect pointer escape is not covered by a memory-safety
-claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
+Not yet implemented: switch statements, bitwise/shift operators, dynamic
+arrays/VLAs, unions/enums/aliases, pointer fields, dynamic strings, file I/O,
+include/module resolution, pointer arithmetic/casts/null, aggregate
+parameters/returns, general pointer-lifetime analysis, overloads, generics,
+debugger and package manager. Direct return of a local/parameter address is
+rejected; indirect pointer escape is not covered by a memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).
 
 ## Governance

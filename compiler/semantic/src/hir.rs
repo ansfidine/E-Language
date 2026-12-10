@@ -152,8 +152,19 @@ pub struct HirDefine {
     pub name: String,
     pub ty: TypeId,
     pub ty_span: Span,
-    pub value: HirExpr,
+    pub initializer: HirInitializer,
     pub span: Span,
+}
+
+/// Initializer form for a declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HirInitializer {
+    /// Aggregate default initialization (zero/empty recursively).
+    None,
+    /// Scalar/aggregate value expression (structure copy included).
+    Expr(HirExpr),
+    /// Positional array or structure initializer list (nested for aggregates).
+    List(Vec<HirInitializer>),
 }
 
 /// A typed assignment.
@@ -175,6 +186,12 @@ pub enum HirAssignTarget {
     },
     PointerValue {
         operand: Box<HirExpr>,
+        ty: TypeId,
+        span: Span,
+    },
+    /// Member/index lvalue chain.
+    Expression {
+        expression: HirExpr,
         ty: TypeId,
         span: Span,
     },
@@ -251,6 +268,19 @@ pub enum HirExprKind {
     },
     PointerValue {
         operand: Box<HirExpr>,
+    },
+    Index {
+        base: Box<HirExpr>,
+        index: Box<HirExpr>,
+    },
+    Member {
+        base: Box<HirExpr>,
+        struct_id: ec_types::StructId,
+        field_index: usize,
+    },
+    /// Initializer list retained only for type-checked declarations.
+    InitializerList {
+        elements: Vec<HirExpr>,
     },
     Parenthesized {
         inner: Box<HirExpr>,

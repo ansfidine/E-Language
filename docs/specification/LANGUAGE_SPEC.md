@@ -1,4 +1,4 @@
-# E Language Specification — v0.1 (draft)
+# E Language Specification — v0.3 (draft)
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
@@ -145,7 +145,8 @@ reserved but **not implemented**; the parser rejects them explicitly (`E-P0106`)
 Approved grammar (ADR-004):
 
 ```text
-declaration = DEFINE type identifier "=" expression ";" ;
+declaration = DEFINE type identifier { "[" constant "]" }
+              [ "=" ( expression | initializer_list ) ] ";" ;
 ```
 
 French:
@@ -165,11 +166,28 @@ define string name = "Ansfidine";
 Rules:
 
 1. The type comes before the variable name.
-2. Initialization is introduced by `=` and is required by this grammar.
-   (Whether declarations without initializers are allowed is **PENDING**;
-   do not implement until approved.)
-3. Statements end with `;`.
-4. Blocks use braces `{ }`.
+2. Scalar declarations require an initializer (`E-T0033`). Aggregate
+   declarations (arrays and structures) may omit it and receive recursive
+   default initialization (zero, false, empty string, recursively).
+3. Fixed-size array dimensions are written after the name and must be positive
+   compile-time integer constants (`E-T0024`). There are no VLAs.
+4. Initializer lists are positional and require exactly one value per array
+   element or structure field (`E-T0025`, `E-T0037`). Nested aggregates use
+   nested braces. Designated initializers are not implemented.
+5. Statements end with `;`.
+6. Blocks use braces `{ }`.
+
+Structures are top-level declarations:
+
+```c
+structure Etudiant { entier identifiant; entier notes[3]; }
+struct Student { integer id; integer scores[3]; }
+```
+
+Fields may be primitive types, strings, fixed arrays or previously declared
+structures. Pointer fields are rejected until null-pointer semantics exist
+(`E-T0031`). Structure parameters and returns are rejected until an aggregate
+ABI is approved (`E-T0032`).
 
 The following previously explored forms are **rejected** and MUST NOT be
 implemented:
@@ -242,7 +260,8 @@ Approved for the initial compiler line:
 | Statement | Form | Status |
 |---|---|---|
 | Declaration | `definir entier x = 1;` / `define integer x = 1;` | Approved; typed in M04.2 |
-| Assignment | `x = 2;` | Approved; type-checked |
+| Aggregate declaration | `define integer a[3] = {1, 2, 3};` / `define Point p;` | **Implemented (M07)**; ADR-031/032 |
+| Assignment | `x = 2;`, `p.x = 2;`, `a[i] = 2;`, `p = q;` | Approved; field/index targets added in M07 |
 | Return | `returner expr;` / `return expr;` | Approved; type-checked |
 | Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
 | File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
@@ -255,6 +274,12 @@ Approved for the initial compiler line:
 break/continue, comparisons and logical operators are parsed, type-checked and
 lowered to native C17. Conditions require `boolean`; numeric truthiness is
 rejected. Curly braces are mandatory. `switch`/`case` remain deferred.
+
+**M07 implementation status:** fixed-size arrays, nominal structures, nested
+aggregates, positional initializer lists, aggregate default initialization,
+field/index access and checked bounds are parsed, typed and lowered to C17.
+Array assignment, array parameters/returns, structure parameters/returns,
+pointer fields and dynamic arrays remain deferred.
 
 **M05 implementation status:** declarations, assignment, return, display and
 blocks are parsed, type-checked and lowered to native C17. File writing remains
@@ -282,13 +307,25 @@ The following expression forms are implemented and type-checked in both modes:
 - ordinary function calls with argument count/type validation;
 - explicit conversions `convertir<T>(expr)` / `convert<T>(expr)`;
 - pointer intrinsics (`PointeurAdresse`/`PointerAddress`,
-  `PointeurValeur`/`PointerValue`) including writable dereference targets.
+  `PointeurValeur`/`PointerValue`) including writable dereference targets;
+- array indexing `array[index]` with element type resolution and checked
+  bounds (`E-T0026`, `E-T0027`, runtime `E-R0010`);
+- structure member access `value.field` with nominal field resolution
+  (`E-T0030`, `E-T0034`);
+- initializer lists `{...}` in aggregate declarations only.
 
-Assignment target grammar supports variables and pointer dereferences:
+Assignment target grammar supports variables, pointer dereferences and lvalue
+field/index chains:
 
 ```c
 PointeurValeur(ptr) = 20;
+point.x = 3;
+values[1] = point.x;
 ```
+
+Structure values copy on initialization/assignment. Arrays cannot be assigned
+as whole values, cannot decay to pointers and cannot be passed or returned by
+functions in M07.
 
 Integer arithmetic is checked: constant expressions producing overflow,
 division/remainder by zero, `INT_MIN / -1`, `INT_MIN % -1` and invalid unary
@@ -297,10 +334,11 @@ through C17 helpers and terminates with a localized `E-R` diagnostic.
 Integer division truncates toward zero; the remainder sign follows the dividend.
 Floating-point division by zero follows IEEE-754 (ADR-011), not the integer rule.
 
-Bitwise operators, shifts, member access, indexing and assignment expressions
-are **not implemented**; they are rejected explicitly. `switch`/`case` remain
-deferred. Chained comparison intent is not supported; `a < b < c` is rejected
-by type checking.
+Bitwise operators, shifts, pointer arithmetic/null, unions, enums and
+assignment expressions are **not implemented**; they are rejected explicitly.
+`switch`/`case` remain deferred. Chained comparison intent is not supported;
+`a < b < c` is rejected by type checking. Array indexing and structure member
+access are implemented (M07); aggregate function boundaries remain deferred.
 
 **Conversion policy (ADR-014):** value-preserving implicit widening only; explicit
 conversion for narrowing, float→integer (truncates toward zero, validates the
@@ -345,12 +383,15 @@ and detailed in `TYPE_SYSTEM.md`:
 | `texte` | `string` | immutable UTF-8 + explicit byte length |
 | `vide` | `void` | absence of a value |
 | `Pointeur<T>` | `Pointer<T>` | typed pointer |
+| `T[N]` | `T[N]` | fixed-size nested array |
+| `structure` / `struct` | nominal structure | `struct` |
 
-M04.2 implements type checking, conversions, literal ranges, pointer
-compatibility, function signatures and the Prelude integer subset. Still
-pending: dynamic string ownership/allocation, arrays, structures, unions,
-enums, aliases, null-pointer semantics, pointer arithmetic, general conversion
-matrices for strings/pointers, and C code generation.
+M07 implements fixed-size arrays, nominal structures, nested aggregates,
+positional initialization, default aggregate initialization, checked indexing
+and member access. Still pending: dynamic string ownership/allocation, unions,
+enums, aliases, null-pointer semantics, pointer arithmetic, array/aggregate
+function ABI, general conversion matrices for strings/pointers, dynamic arrays
+and pointer fields.
 
 ## 12. Bilingual semantics
 

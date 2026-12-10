@@ -1,15 +1,17 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/m06-control-flow` @ `ae544ef`
-(M06 structured control flow based on the hardened `feature/compiler-semantic`
-M05 baseline `be3c276`)
+**Branch of record for this work:** `feature/m07-aggregates` from the DO008
+correction gate `74b4d96` on `feature/m06-control-flow` (M06 structured control
+flow based on the hardened `feature/compiler-semantic` M05 baseline `be3c276`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
 conversions, calls, Prelude, typed HIR) + DO006 corrections + M05 (C17 backend,
 checked runtime, native execution) + DO007 hardening + M06 (conditions,
-comparisons, logical operators, loops, break/continue, definite returns).
+comparisons, logical operators, loops, break/continue, definite returns) +
+DO008 M06 corrections + M07 (fixed arrays, checked bounds, structures, nested
+aggregates, student-management example).
 
 ## 1. Snapshot
 
@@ -24,29 +26,30 @@ comparisons, logical operators, loops, break/continue, definite returns).
 | Bilingual lexer | Done (M02/M06 vocabulary, 42 keywords) | `ec-lexer`, 72 unit tests + 5 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 42 native tests |
-| Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
-| Types / semantic (M04.1/M04.2/DO006/M06) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (87 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns |
-| C17 backend (M05/M06) | **Implemented (supported subset)** | `ec-codegen` (21 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, short-circuit lowering, source mapping |
-| Native execution | **Implemented and tested locally** | 42 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, runtime traps |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 46 native tests |
+| Parser / AST (M03, M03.1, M04.2, M07) | **Implemented** | `ec-ast` + `ec-parser`; 38 unit tests + 7 bilingual AST parity tests; arithmetic/calls/conversions/aggregates |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (92 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns, arrays/structures |
+| C17 backend (M05/M06/M07) | **Implemented (supported subset)** | `ec-codegen` (23 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, aggregates, bounds checks, source mapping |
+| Native execution | **Implemented and tested locally** | 46 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, aggregates, runtime traps |
+| Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
-| Specification | Draft v0.2 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-030 | `docs/adr/` |
+| Specification | Draft v0.3 (implemented subset documented) | `docs/specification/` |
+| ADRs | ADR-001 … ADR-033 | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
-Quality gates — all passing locally at the final M05 head:
+Quality gates — all passing locally at the M07 head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  322 tests PASS
+cargo test --workspace                                  337 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 1 CLI unit, 42 native execution, 21 codegen
-unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
-6 parser bilingual parity, 87 semantic unit, 5 type-table unit.
+Test detail: 38 CLI integration, 1 CLI unit, 46 native execution, 23 codegen
+unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 38 parser unit,
+7 parser bilingual parity, 92 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -139,7 +142,7 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
   ADR-011 special values/division by zero defined; ADR-012 ownership/lifetime
   clarifications; ADR-013 defaults and integer-boundary rules; ADR-014 proposed
   `convertir`/`convert` syntax (not approved); ADR-015 C-lowering requirements.
-- **Reliability:** parser nesting guard (`E-P0110`, limit 128 across
+- **Reliability:** parser nesting guard (`E-P0110`, limit 96 across
   expressions/types/blocks) with deep-nesting and large shallow-program tests.
 - **Keyword audit:** registry 38 at M03.1 (39 after the M04.2 conversion
   keyword); proposed/deferred vocabulary remains unregistered and test-enforced.
@@ -201,7 +204,7 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests at the M04.2 baseline:** 205 total (now 322); new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 337); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
@@ -221,6 +224,30 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
   preserves staging and the backup recovery path; commit cleanup failures warn
   without deleting artifacts.
 - **Tests:** 322 total at the correction gate.
+
+### M07 — Fixed arrays and structures
+
+- **Arrays (ADR-031):** dimensions after the name, positive compile-time
+  constant lengths, nested row-major arrays, exact positional initializer lists,
+  recursive default initialization, 1 MiB aggregate limit. No VLAs, dynamic
+  arrays, array assignment/decay, array parameters or array returns.
+- **Structures (ADR-032):** top-level `structure`/`struct`, nominal identity,
+  primitive/string/array/struct fields, unique fields, declaration-before-use,
+  value copy/assignment, positional initializer lists and recursive zero
+  initialization. Pointer fields, structure parameters/returns and structure
+  comparison remain rejected.
+- **Bounds (ADR-033):** constant negative/out-of-range indices are `E-T0027`;
+  runtime indices use `ec_check_index` and terminate with localized `E-R0010`.
+- **Typed HIR/backend:** `HirInitializer`, index/member expressions, expression
+  assignment targets, structure typedefs, C declarators, brace initialization,
+  struct assignment and pointer-member dereference lowering.
+- **Diagnostics:** `E-T0024`…`E-T0037` and `E-R0010`, bilingual.
+- **Example:** bilingual `examples/{en,fr}/student_management.e`, native-tested
+  with deterministic output `102` / `80`.
+- **Tests:** 337 total: 38 parser, 7 parser parity, 92 semantic, 23 codegen,
+  46 native, plus lexer/diagnostics/types/CLI suites.
+- **CI:** pending push of the M07 branch; local fmt/clippy/test/build and
+  ASan/UBSan pass.
 
 ### DO007 — M05 hardening (before M06)
 
@@ -272,6 +299,9 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
 - **Examples:** native factorial, Fibonacci, recursion and bilingual control-flow
   examples.
 - **Tests (M06 baseline):** 315 total; native, ASan/UBSan, debug/release and bilingual evidence.
+- **DO008 corrections:** conditional/loop provenance, shared structured-flow
+  outcomes, unreachable-code suppression and rollback recovery at `74b4d96`
+  (322 tests).
 - **CI:** hardening head `be3c276` run `48604628402` and M06 code head
   `ae544ef` run `48605742373` are green on Ubuntu, macOS and Windows.
 
@@ -404,7 +434,7 @@ main native/library limitations. Remaining OQs stay open.
 - Pointer arithmetic, comparisons, casts, void pointers, null pointers and
   dynamic allocation are not implemented. Direct return of a local/parameter
   address is rejected; indirect pointer lifetime safety is not claimed.
-- The parser has a 128-level nesting guard; semantic tests cover large tables and
+- The parser has a 96-level nesting guard; semantic tests cover large tables and
   deterministic analysis. Resource-exhaustion safety is not formally proven;
   fuzzing and memory-limit harnesses remain future work.
 - ELib is a reference Prelude source plus architecture/metadata proposals; no
@@ -413,15 +443,18 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review of the DO007 hardening and M06 evidence.
-2. Review and merge the stacked PRs in order after explicit authorization; no
+1. Owner/architect review of the DO008 M06 corrections and M07 aggregate slice.
+2. Commit the M07 work on `feature/m07-aggregates`, push, and verify CI on
+   Ubuntu, macOS and Windows.
+3. Review and merge the stacked PRs in order after explicit authorization; no
    merge has been performed. Retarget each PR to `develop` after the preceding
    merge and re-run CI.
-3. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
-4. Issue the next development order (M07) for the next approved feature set;
-   M07 must not start implicitly.
-5. Resolve remaining gated items: dynamic strings (OQ-01), null (OQ-17), include
+4. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
+5. Obtain owner decisions for M07 deferrals: designated initializers,
+   aggregate parameter/return ABI, array copy/assignment, pointer fields/null
+   initialization and dynamic arrays.
+6. Resolve remaining gated items: dynamic strings (OQ-01), null (OQ-17), include
    resolution (OQ-13/30), file I/O (OQ-27), pointer arithmetic/casts (OQ-16),
    overloads (OQ-28), switch statements and package metadata.
-6. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
+7. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
    unauthorized system change was made.

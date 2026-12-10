@@ -1285,3 +1285,112 @@ fn do_while_with_unconditional_return_executes() {
     );
     assert_stdout(&output, "1\n");
 }
+
+#[test]
+fn arrays_structures_and_nested_aggregates_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "aggregates",
+        r#"@lang en;
+struct Point { integer int; integer y; integer marks[2]; }
+function main() {
+    define integer values[3] = {10, 20, 30};
+    define integer defaults[2];
+    define Point point = {1, 2, {7, 8}};
+    define Point copy = point;
+    define Point points[2];
+    points[1] = copy;
+    values[1] = values[1] + points[1].int + defaults[0];
+    display values[1];
+    display points[1].marks[1];
+    return 0;
+}
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "21\n8\n");
+}
+
+#[test]
+fn pointer_member_access_and_assignment_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "pointer-member",
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function main() {
+    define Point point = {5, 6};
+    define Pointer<Point> pointer = PointerAddress(point);
+    display PointerValue(pointer).x;
+    PointerValue(pointer).y = 9;
+    display point.y;
+    return 0;
+}
+"#,
+    );
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n9\n");
+}
+
+#[test]
+fn array_index_bounds_fail_at_runtime_with_e_r0010() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "bounds",
+        r#"@lang en;
+function main() {
+    define integer values[2] = {1, 2};
+    define integer index = -1;
+    display values[index];
+    return 0;
+}
+"#,
+    );
+    assert!(!output.status.success(), "out-of-bounds access succeeded");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("E-R0010"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn student_management_reference_examples_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    for relative in [
+        "examples/en/student_management.e",
+        "examples/fr/student_management.e",
+    ] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run student management example");
+        assert!(
+            output.status.success(),
+            "{relative} stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "102\n80\n",
+            "{relative}"
+        );
+    }
+}

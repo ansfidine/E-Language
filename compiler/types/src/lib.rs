@@ -16,6 +16,34 @@ impl TypeId {
     }
 }
 
+/// Stable nominal structure identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StructId(u32);
+
+impl StructId {
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// One structure field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructField {
+    pub name: String,
+    pub ty: TypeId,
+}
+
+/// Nominal structure definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructInfo {
+    pub id: StructId,
+    pub name: String,
+    pub fields: Vec<StructField>,
+}
+
+/// Maximum native aggregate footprint accepted by M07 (approximate for strings).
+pub const MAX_AGGREGATE_BYTES: usize = 1_048_576;
+
 /// The approved primitive types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Primitive {
@@ -93,6 +121,10 @@ pub enum TypeKind {
     String,
     Void,
     Pointer(TypeId),
+    /// Fixed-size array: element type and positive element count.
+    Array(TypeId, usize),
+    /// Nominal structure type.
+    Struct(StructId),
     /// Error-recovery type; compatible with everything, never reported again.
     Error,
 }
@@ -125,6 +157,7 @@ pub struct FunctionSignature {
 #[derive(Debug, Clone)]
 pub struct TypeTable {
     kinds: Vec<TypeKind>,
+    structures: Vec<StructInfo>,
 }
 
 impl Default for TypeTable {
@@ -138,7 +171,10 @@ impl TypeTable {
     pub fn new() -> Self {
         let mut kinds: Vec<TypeKind> = Primitive::ALL.iter().map(|p| TypeKind::from(*p)).collect();
         kinds.push(TypeKind::Error);
-        Self { kinds }
+        Self {
+            kinds,
+            structures: Vec::new(),
+        }
     }
 
     /// Canonical ID of a primitive type.
@@ -154,6 +190,53 @@ impl TypeTable {
     /// Intern a pointer type; structurally equal pointers share one ID.
     pub fn pointer(&mut self, target: TypeId) -> TypeId {
         self.intern(TypeKind::Pointer(target))
+    }
+
+    /// Intern a fixed-size array type; equal element/length pairs share one ID.
+    pub fn array(&mut self, element: TypeId, length: usize) -> TypeId {
+        self.intern(TypeKind::Array(element, length))
+    }
+
+    /// Intern a nominal structure type.
+    pub fn structure(&mut self, id: StructId) -> TypeId {
+        self.intern(TypeKind::Struct(id))
+    }
+
+    /// Define a new nominal structure. The caller must validate names/fields.
+    pub fn add_structure(&mut self, name: impl Into<String>, fields: Vec<StructField>) -> StructId {
+        let id = StructId(self.structures.len() as u32);
+        self.structures.push(StructInfo {
+            id,
+            name: name.into(),
+            fields,
+        });
+        id
+    }
+
+    /// All structure definitions in declaration order.
+    pub fn structures(&self) -> &[StructInfo] {
+        &self.structures
+    }
+
+    /// Look up a structure definition.
+    pub fn structure_info(&self, id: StructId) -> Option<&StructInfo> {
+        self.structures.get(id.index())
+    }
+
+    /// Find a structure by source name.
+    pub fn structure_by_name(&self, name: &str) -> Option<&StructInfo> {
+        self.structures
+            .iter()
+            .find(|structure| structure.name == name)
+    }
+
+    /// Field lookup by source name.
+    pub fn struct_field(&self, id: StructId, name: &str) -> Option<(usize, &StructField)> {
+        self.structure_info(id)?
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, field)| field.name == name)
     }
 
     /// Intern a type kind (or return the existing ID).
@@ -197,6 +280,76 @@ impl TypeTable {
     /// Whether the type participates in arithmetic.
     pub fn is_numeric(&self, id: TypeId) -> bool {
         self.is_integer(id) || self.is_float(id)
+    }
+
+    /// Array element/count, if the type is an array.
+    pub fn array_info(&self, id: TypeId) -> Option<(TypeId, usize)> {
+        match self.kind(id) {
+            Some(TypeKind::Array(element, length)) => Some((element, length)),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is a fixed array.
+    pub fn is_array(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::Array(_, _)))
+    }
+
+    /// Structure identity, if the type is a structure.
+    pub fn struct_id(&self, id: TypeId) -> Option<StructId> {
+        match self.kind(id) {
+            Some(TypeKind::Struct(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is a structure.
+    pub fn is_struct(&self, id: TypeId) -> bool {
+        self.struct_id(id).is_some()
+    }
+
+    /// Whether the type is an aggregate (array or structure).
+    pub fn is_aggregate(&self, id: TypeId) -> bool {
+        self.is_array(id) || self.is_struct(id)
+    }
+
+    /// Approximate native footprint used only for implementation limits.
+    pub fn aggregate_size(&self, id: TypeId) -> Option<usize> {
+        match self.kind(id)? {
+            TypeKind::Byte | TypeKind::Boolean => Some(1),
+            TypeKind::Short => Some(2),
+            TypeKind::Integer | TypeKind::Decimal | TypeKind::Character => Some(4),
+            TypeKind::Long | TypeKind::Double | TypeKind::Pointer(_) => Some(8),
+            TypeKind::String => Some(16),
+            TypeKind::Void => None,
+            TypeKind::Array(element, length) => self.aggregate_size(element)?.checked_mul(length),
+            TypeKind::Struct(id) => {
+                let mut total = 0usize;
+                for field in &self.structure_info(id)?.fields {
+                    total = total.checked_add(self.aggregate_size(field.ty)?)?;
+                }
+                Some(total)
+            }
+            TypeKind::Error => None,
+        }
+    }
+
+    /// Whether an aggregate contains a pointer anywhere in its layout.
+    pub fn contains_pointer(&self, id: TypeId) -> bool {
+        match self.kind(id) {
+            Some(TypeKind::Pointer(_)) => true,
+            Some(TypeKind::Array(element, _)) => self.contains_pointer(element),
+            Some(TypeKind::Struct(struct_id)) => self
+                .structure_info(struct_id)
+                .map(|structure| {
+                    structure
+                        .fields
+                        .iter()
+                        .any(|field| self.contains_pointer(field.ty))
+                })
+                .unwrap_or(false),
+            _ => false,
+        }
     }
 
     /// Whether the type is a pointer.

@@ -99,6 +99,12 @@ true
 ' >"$TMP/sanitizer-control-flow.expected"
 diff -u "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out"
 
+run_success tests/native/sanitizer_aggregates.e \
+'22
+2
+' sanitizer-aggregates
+run_runtime_error tests/native/sanitizer_bounds.e E-R0010 sanitizer-bounds
+
 run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
 run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow
 run_runtime_error tests/native/sanitizer_conversion.e E-R0009 sanitizer-conversion

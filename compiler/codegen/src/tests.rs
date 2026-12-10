@@ -179,12 +179,16 @@ fn entry_point_arguments_are_rejected_not_discarded() {
 }
 
 #[test]
-fn array_parameters_are_rejected() {
-    let error = generate_source(
-        "@lang en;\nfunction void helper(string values[]) { display values; }\nfunction main() { return 0; }\n",
-    )
-    .expect_err("array");
-    assert_eq!(error.code, "E-C0004");
+fn array_parameters_are_rejected_by_semantic_analysis() {
+    let source = "@lang en;\nfunction void helper(string values[]) { display values; }\nfunction main() { return 0; }\n";
+    let lexed = lex_str(source);
+    let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+    let output = analyze(&parsed.program, lexed.diagnostic_locale);
+    assert!(output.diagnostics.has_errors());
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "E-T0032"));
 }
 
 #[test]
@@ -279,4 +283,45 @@ fn unreachable_source_statements_are_not_emitted() {
         "@lang en;\nfunction integer example() { return 10; display \"Unreachable\"; }\nfunction main() { display example(); return 0; }\n",
     );
     assert!(!output.c_source.contains("Unreachable"));
+}
+
+#[test]
+fn arrays_and_structures_lower_to_c17_declarators_and_checks() {
+    let output = generated(
+        r#"@lang en;
+struct Point { integer x; integer y; integer marks[2]; }
+function main() {
+    define integer values[3] = {10, 20, 30};
+    define Point point = {1, 2, {7, 8}};
+    define Point points[2];
+    define integer index = 1;
+    points[0] = point;
+    values[index] = points[0].marks[1];
+    return values[index];
+}
+"#,
+    );
+    let c = output.c_source;
+    assert!(c.contains("typedef struct ec_struct_0_Point"));
+    assert!(c.contains("int32_t ec_f_2_marks[2];"));
+    assert!(c.contains("ec_struct_0_Point"));
+    assert!(c.contains("int32_t ec_v_"));
+    assert!(c.contains("[3] = {"));
+    assert!(c.contains("= {0};"));
+    assert!(c.contains("ec_check_index("));
+    assert!(c.contains(".ec_f_2_marks)"));
+    assert!(c.contains("ec_check_index((int64_t)"));
+}
+
+#[test]
+fn aggregate_parameter_and_return_errors_are_reported_before_codegen() {
+    let source = "@lang en;\nstruct Point { integer x; }\nfunction void copy(Point value) { return; }\nfunction main() { return 0; }\n";
+    let lexed = lex_str(source);
+    let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+    let output = analyze(&parsed.program, lexed.diagnostic_locale);
+    assert!(output.diagnostics.has_errors());
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "E-T0032"));
 }

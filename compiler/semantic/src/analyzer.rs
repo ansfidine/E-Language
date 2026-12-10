@@ -14,13 +14,15 @@ use std::collections::HashMap;
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::LanguageMode;
-use ec_types::{FunctionSignature, Primitive, TypeId, TypeKind, TypeTable};
+use ec_types::{
+    FunctionSignature, Primitive, StructField, TypeId, TypeKind, TypeTable, MAX_AGGREGATE_BYTES,
+};
 
 use crate::flow::{block_can_complete, block_guarantees_return, statement_can_complete};
 use crate::hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
-    HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
+    HirInitializer, HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
 };
 use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
@@ -112,6 +114,7 @@ struct Analyzer {
     program_scope: ScopeId,
     pointer_origins: HashMap<SymbolId, PointerOrigin>,
     loop_depth: usize,
+    structures: HashMap<String, TypeId>,
 }
 
 impl Analyzer {
@@ -136,6 +139,7 @@ impl Analyzer {
             program_scope,
             pointer_origins: HashMap::new(),
             loop_depth: 0,
+            structures: HashMap::new(),
         }
     }
 
@@ -201,6 +205,12 @@ impl Analyzer {
             }
         }
 
+        for item in &program.items {
+            if let ast::Item::Struct(declaration) = item {
+                self.declare_structure(declaration);
+            }
+        }
+
         let mut headers = Vec::new();
         for item in &program.items {
             if let ast::Item::Function(function) = item {
@@ -225,6 +235,150 @@ impl Analyzer {
         }
     }
 
+    // --- Structures --------------------------------------------------------
+
+    fn declare_structure(&mut self, declaration: &ast::StructDecl) {
+        if self.structures.contains_key(&declaration.name) {
+            self.report(
+                SemanticMessage::DuplicateStructure {
+                    name: declaration.name.clone(),
+                },
+                declaration.name_span,
+            );
+            return;
+        }
+        let mut fields = Vec::with_capacity(declaration.fields.len());
+        let mut names = std::collections::HashSet::new();
+        let mut invalid = false;
+        for field in &declaration.fields {
+            if !names.insert(field.name.clone()) {
+                self.report(
+                    SemanticMessage::DuplicateField {
+                        field: field.name.clone(),
+                    },
+                    field.name_span,
+                );
+                invalid = true;
+                continue;
+            }
+            let base = self.lower_type(&field.ty);
+            let ty = self.apply_array_dimensions(base, &field.array_dimensions);
+            if self.types.is_error(ty) {
+                invalid = true;
+                continue;
+            }
+            if self.types.is_void(ty) {
+                self.report(
+                    SemanticMessage::InvalidVariableType {
+                        type_name: self.type_name(ty),
+                    },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
+            if self.types.contains_pointer(ty) {
+                self.report(
+                    SemanticMessage::InvalidAggregateLayout {
+                        reason: "pointer fields are deferred because null-pointer initialization is not defined"
+                            .to_string(),
+                    },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
+            fields.push(StructField {
+                name: field.name.clone(),
+                ty,
+            });
+        }
+        if invalid || fields.is_empty() {
+            if fields.is_empty() && !invalid {
+                self.report(
+                    SemanticMessage::InvalidAggregateLayout {
+                        reason: "a structure must contain at least one field".to_string(),
+                    },
+                    declaration.name_span,
+                );
+            }
+            return;
+        }
+        let id = self.types.add_structure(declaration.name.clone(), fields);
+        let ty = self.types.structure(id);
+        if self
+            .types
+            .aggregate_size(ty)
+            .map(|size| size > MAX_AGGREGATE_BYTES)
+            .unwrap_or(true)
+        {
+            self.report(
+                SemanticMessage::InvalidAggregateLayout {
+                    reason: format!(
+                        "structure `{}` exceeds the {} byte aggregate limit",
+                        declaration.name, MAX_AGGREGATE_BYTES
+                    ),
+                },
+                declaration.name_span,
+            );
+            return;
+        }
+        self.structures.insert(declaration.name.clone(), ty);
+    }
+
+    fn apply_array_dimensions(
+        &mut self,
+        mut base: TypeId,
+        dimensions: &[ast::ArrayDimension],
+    ) -> TypeId {
+        if dimensions.is_empty() {
+            return base;
+        }
+        if self.types.is_error(base) {
+            return base;
+        }
+        for dimension in dimensions.iter().rev() {
+            let Some(length) = evaluate_dimension(&dimension.value) else {
+                self.report(
+                    SemanticMessage::InvalidArrayLength {
+                        found: "non-constant or invalid expression".to_string(),
+                    },
+                    dimension.span,
+                );
+                return self.types.error();
+            };
+            if length <= 0 || length > usize::MAX as i128 {
+                self.report(
+                    SemanticMessage::InvalidArrayLength {
+                        found: length.to_string(),
+                    },
+                    dimension.span,
+                );
+                return self.types.error();
+            }
+            let length = length as usize;
+            base = self.types.array(base, length);
+            if self
+                .types
+                .aggregate_size(base)
+                .map(|size| size > MAX_AGGREGATE_BYTES)
+                .unwrap_or(true)
+            {
+                self.report(
+                    SemanticMessage::InvalidAggregateLayout {
+                        reason: format!(
+                            "array type exceeds the {} byte aggregate limit",
+                            MAX_AGGREGATE_BYTES
+                        ),
+                    },
+                    dimension.span,
+                );
+                return self.types.error();
+            }
+        }
+        base
+    }
+
     // --- Functions and signatures -----------------------------------------
 
     fn declare_function<'a>(&mut self, function: &'a ast::FunctionDecl) -> FunctionHeader<'a> {
@@ -242,16 +396,52 @@ impl Analyzer {
         );
         let mut param_types = Vec::with_capacity(function.params.len());
         for param in &function.params {
-            param_types.push(self.lower_type(&param.ty));
+            let mut ty = self.lower_type(&param.ty);
+            if self.types.is_struct(ty) {
+                self.report(
+                    SemanticMessage::InvalidAggregateUse {
+                        found: self.type_name(ty),
+                    },
+                    param.ty.span,
+                );
+                ty = self.types.error();
+            }
+            // `type name[]` is reserved for the entry-point argument vector;
+            // aggregate parameters require an owner-approved ABI.
+            if param.is_array && !function.is_entry_point {
+                self.report(
+                    SemanticMessage::InvalidAggregateUse {
+                        found: "array parameter".to_string(),
+                    },
+                    param.ty.span,
+                );
+                ty = self.types.error();
+            }
+            param_types.push(ty);
         }
         let return_type = if function.is_entry_point {
             self.types.primitive(Primitive::Integer)
         } else {
-            function
+            let ty = function
                 .return_type
                 .as_ref()
                 .map(|syntax| self.lower_type(syntax))
-                .unwrap_or_else(|| self.types.error())
+                .unwrap_or_else(|| self.types.error());
+            if self.types.is_aggregate(ty) {
+                self.report(
+                    SemanticMessage::InvalidAggregateUse {
+                        found: self.type_name(ty),
+                    },
+                    function
+                        .return_type
+                        .as_ref()
+                        .map(|syntax| syntax.span)
+                        .unwrap_or(function.name_span),
+                );
+                self.types.error()
+            } else {
+                ty
+            }
         };
         self.signatures.insert(
             symbol,
@@ -369,6 +559,16 @@ impl Analyzer {
                 let target = self.lower_type(inner);
                 self.types.pointer(target)
             }
+            ast::TypeKind::Named(name) => match self.structures.get(name).copied() {
+                Some(ty) => ty,
+                None => {
+                    self.report(
+                        SemanticMessage::UnknownStructure { name: name.clone() },
+                        syntax.span,
+                    );
+                    self.types.error()
+                }
+            },
         }
     }
 
@@ -507,12 +707,22 @@ impl Analyzer {
 
     fn analyze_define(&mut self, define: &ast::DefineStmt, scope: ScopeId) -> HirDefine {
         let declared = self.lower_type(&define.ty);
+        let declared = self.apply_array_dimensions(declared, &define.array_dimensions);
         let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+        if self.types.contains_pointer(ty) && self.types.is_aggregate(ty) {
+            self.report(
+                SemanticMessage::InvalidAggregateLayout {
+                    reason: "arrays containing pointer elements are deferred because null-pointer initialization is not defined"
+                        .to_string(),
+                },
+                define.ty.span,
+            );
+        }
         // The initializer is checked before the new name is declared, so
         // `define integer x = x + 1;` cannot read the variable being defined.
         // If an outer declaration exists, it is resolved instead (ADR-020).
-        let value = self.check_expr(&define.value, scope, Some(ty));
-        let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
+        let initializer =
+            self.check_declaration_initializer(ty, define.value.as_ref(), define.name_span, scope);
         let symbol = self.declare_symbol(
             scope,
             &define.name,
@@ -522,18 +732,160 @@ impl Analyzer {
         );
         self.maybe_warn_shadow(scope, &define.name, define.name_span);
         if self.types.is_pointer(ty) {
-            let origin = self.pointer_origin_of(&value);
-            self.check_pointer_target_lifetime(symbol, origin, define.value.span());
-            self.pointer_origins.insert(symbol, origin);
+            if let HirInitializer::Expr(value) = &initializer {
+                let origin = self.pointer_origin_of(value);
+                self.check_pointer_target_lifetime(symbol, origin, value.span);
+                self.pointer_origins.insert(symbol, origin);
+            }
         }
         HirDefine {
             symbol,
             name: define.name.clone(),
             ty,
             ty_span: define.ty.span,
-            value,
+            initializer,
             span: define.span,
         }
+    }
+
+    fn check_declaration_initializer(
+        &mut self,
+        ty: TypeId,
+        value: Option<&ast::Expr>,
+        name_span: Span,
+        scope: ScopeId,
+    ) -> HirInitializer {
+        let Some(value) = value else {
+            if !self.types.is_aggregate(ty) && !self.types.is_error(ty) {
+                self.report(
+                    SemanticMessage::MissingInitializer {
+                        name: self.type_name(ty),
+                    },
+                    name_span,
+                );
+            }
+            return HirInitializer::None;
+        };
+
+        if self.types.is_error(ty) {
+            return HirInitializer::None;
+        }
+
+        if let ast::Expr::InitializerList { elements, span } = value {
+            return self.check_initializer_list(ty, elements, *span, scope);
+        }
+
+        if self.types.is_array(ty) {
+            self.report(
+                SemanticMessage::InvalidAggregateUse {
+                    found: self.type_name(ty),
+                },
+                value.span(),
+            );
+            return HirInitializer::None;
+        }
+
+        let checked = self.check_expr(value, scope, Some(ty));
+        let checked = self.coerce(checked, ty, TypeContext::Initializer, value.span());
+        HirInitializer::Expr(checked)
+    }
+
+    fn check_initializer_list(
+        &mut self,
+        ty: TypeId,
+        elements: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirInitializer {
+        let Some(kind) = self.types.kind(ty) else {
+            return HirInitializer::None;
+        };
+        match kind {
+            TypeKind::Array(element_ty, length) => {
+                if elements.len() != length {
+                    self.report(
+                        SemanticMessage::InvalidArrayInitializer {
+                            expected: length,
+                            found: elements.len(),
+                        },
+                        span,
+                    );
+                }
+                let mut checked = Vec::with_capacity(elements.len());
+                for element in elements {
+                    checked.push(self.check_initializer_value(element_ty, element, scope));
+                }
+                HirInitializer::List(checked)
+            }
+            TypeKind::Struct(struct_id) => {
+                let fields = self
+                    .types
+                    .structure_info(struct_id)
+                    .map(|structure| structure.fields.clone())
+                    .unwrap_or_default();
+                if elements.len() != fields.len() {
+                    let structure = self
+                        .types
+                        .structure_info(struct_id)
+                        .map(|structure| structure.name.clone())
+                        .unwrap_or_default();
+                    self.report(
+                        SemanticMessage::InvalidStructInitializer {
+                            structure,
+                            expected: fields.len(),
+                            found: elements.len(),
+                        },
+                        span,
+                    );
+                }
+                let mut checked = Vec::with_capacity(elements.len());
+                for (element, field) in elements.iter().zip(fields.iter()) {
+                    checked.push(self.check_initializer_value(field.ty, element, scope));
+                }
+                HirInitializer::List(checked)
+            }
+            _ => {
+                self.report(
+                    SemanticMessage::InitializerNotAllowed {
+                        found: self.type_name(ty),
+                    },
+                    span,
+                );
+                HirInitializer::None
+            }
+        }
+    }
+
+    fn check_initializer_value(
+        &mut self,
+        ty: TypeId,
+        element: &ast::Expr,
+        scope: ScopeId,
+    ) -> HirInitializer {
+        if let ast::Expr::InitializerList { elements, span } = element {
+            if self.types.is_aggregate(ty) {
+                return self.check_initializer_list(ty, elements, *span, scope);
+            }
+            self.report(
+                SemanticMessage::InitializerNotAllowed {
+                    found: self.type_name(ty),
+                },
+                *span,
+            );
+            return HirInitializer::None;
+        }
+        if self.types.is_array(ty) {
+            self.report(
+                SemanticMessage::InvalidAggregateUse {
+                    found: self.type_name(ty),
+                },
+                element.span(),
+            );
+            return HirInitializer::None;
+        }
+        let checked = self.check_expr(element, scope, Some(ty));
+        let checked = self.coerce(checked, ty, TypeContext::Initializer, element.span());
+        HirInitializer::Expr(checked)
     }
 
     fn analyze_assign(&mut self, assign: &ast::AssignStmt, scope: ScopeId) -> HirAssign {
@@ -775,6 +1127,14 @@ impl Analyzer {
                 } else {
                     type_id.unwrap_or_else(|| self.types.error())
                 };
+                if self.types.is_array(ty) {
+                    self.report(
+                        SemanticMessage::InvalidAggregateUse {
+                            found: self.type_name(ty),
+                        },
+                        *span,
+                    );
+                }
                 (
                     HirAssignTarget::Variable {
                         name: name.clone(),
@@ -816,6 +1176,29 @@ impl Analyzer {
                         )
                     }
                 }
+            }
+            ast::AssignTarget::Expression { expression, span } => {
+                if !ast_is_lvalue(expression) {
+                    self.report(SemanticMessage::InvalidAssignmentTarget, *span);
+                }
+                let checked = self.check_expr(expression, scope, None);
+                let ty = checked.ty;
+                if self.types.is_array(ty) {
+                    self.report(
+                        SemanticMessage::InvalidAggregateUse {
+                            found: self.type_name(ty),
+                        },
+                        *span,
+                    );
+                }
+                (
+                    HirAssignTarget::Expression {
+                        expression: checked,
+                        ty,
+                        span: *span,
+                    },
+                    ty,
+                )
             }
         }
     }
@@ -908,6 +1291,100 @@ impl Analyzer {
                 self.check_address(operand, *span, scope)
             }
             ast::Expr::PointerValue { operand, span } => self.check_deref(operand, *span, scope),
+            ast::Expr::Index { base, index, span } => {
+                let base = self.check_expr(base, scope, None);
+                if self.types.is_error(base.ty) {
+                    return self.error_expr(*span);
+                }
+                let Some((element, length)) = self.types.array_info(base.ty) else {
+                    let found = self.type_name(base.ty);
+                    self.report(SemanticMessage::InvalidIndexBase { found }, base.span);
+                    return self.error_expr(*span);
+                };
+                let integer = self.types.primitive(Primitive::Integer);
+                let index_expr = self.check_expr(index, scope, Some(integer));
+                if self.types.is_error(index_expr.ty) {
+                    return self.error_expr(*span);
+                }
+                if !self.types.is_integer(index_expr.ty)
+                    && self.types.kind(index_expr.ty) != Some(TypeKind::Character)
+                {
+                    let found = self.type_name(index_expr.ty);
+                    self.report(SemanticMessage::InvalidIndexType { found }, index_expr.span);
+                    return self.error_expr(*span);
+                }
+                if let Some(ConstValue::Int(value)) = self.const_value(&index_expr) {
+                    if value < 0 || value as u128 >= length as u128 {
+                        self.report(
+                            SemanticMessage::ConstantIndexOutOfBounds {
+                                index: value,
+                                length,
+                            },
+                            index_expr.span,
+                        );
+                        return self.error_expr(*span);
+                    }
+                }
+                HirExpr {
+                    kind: HirExprKind::Index {
+                        base: Box::new(base),
+                        index: Box::new(index_expr),
+                    },
+                    ty: element,
+                    span: *span,
+                }
+            }
+            ast::Expr::Member {
+                base,
+                field,
+                field_span,
+                span,
+            } => {
+                let base = self.check_expr(base, scope, None);
+                if self.types.is_error(base.ty) {
+                    return self.error_expr(*span);
+                }
+                let Some(struct_id) = self.types.struct_id(base.ty) else {
+                    let found = self.type_name(base.ty);
+                    self.report(SemanticMessage::InvalidMemberBase { found }, base.span);
+                    return self.error_expr(*span);
+                };
+                let Some((field_index, field_info)) = self.types.struct_field(struct_id, field)
+                else {
+                    let structure = self
+                        .types
+                        .structure_info(struct_id)
+                        .map(|structure| structure.name.clone())
+                        .unwrap_or_default();
+                    self.report(
+                        SemanticMessage::UnknownField {
+                            field: field.clone(),
+                            structure,
+                        },
+                        *field_span,
+                    );
+                    return self.error_expr(*span);
+                };
+                let ty = field_info.ty;
+                HirExpr {
+                    kind: HirExprKind::Member {
+                        base: Box::new(base),
+                        struct_id,
+                        field_index,
+                    },
+                    ty,
+                    span: *span,
+                }
+            }
+            ast::Expr::InitializerList { span, .. } => {
+                self.report(
+                    SemanticMessage::InitializerNotAllowed {
+                        found: "this position".to_string(),
+                    },
+                    *span,
+                );
+                self.error_expr(*span)
+            }
         }
     }
 
@@ -1771,7 +2248,10 @@ impl Analyzer {
         match statement {
             HirStmt::Define(define) => {
                 if self.types.is_pointer(define.ty) {
-                    let origin = self.pointer_origin_in(&define.value, state);
+                    let origin = match &define.initializer {
+                        HirInitializer::Expr(value) => self.pointer_origin_in(value, state),
+                        _ => PointerOrigin::Unknown,
+                    };
                     state.insert(define.symbol, origin);
                 }
             }
@@ -2637,6 +3117,17 @@ impl Analyzer {
                     self.type_name(target)
                 )
             }
+            Some(TypeKind::Array(element, length)) => {
+                format!("{}[{length}]", self.type_name(element))
+            }
+            Some(TypeKind::Struct(id)) => self
+                .types
+                .structure_info(id)
+                .map(|structure| structure.name.clone())
+                .unwrap_or_else(|| {
+                    self.choose("structure inconnue", "unknown structure")
+                        .to_string()
+                }),
             Some(TypeKind::Error) | None => self.choose("type inconnu", "unknown type").to_string(),
         }
     }
@@ -2749,6 +3240,45 @@ fn integer_rank(kind: TypeKind) -> Option<u8> {
         TypeKind::Short => Some(1),
         TypeKind::Integer => Some(2),
         TypeKind::Long => Some(3),
+        _ => None,
+    }
+}
+
+fn ast_is_lvalue(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::Identifier { .. } | ast::Expr::PointerValue { .. } => true,
+        ast::Expr::Index { base, .. } | ast::Expr::Member { base, .. } => ast_is_lvalue(base),
+        ast::Expr::Parenthesized { inner, .. } => ast_is_lvalue(inner),
+        _ => false,
+    }
+}
+
+fn evaluate_dimension(expression: &ast::Expr) -> Option<i128> {
+    match expression {
+        ast::Expr::IntegerLiteral { text, .. } => text.parse::<i128>().ok(),
+        ast::Expr::Parenthesized { inner, .. } => evaluate_dimension(inner),
+        ast::Expr::Unary { op, operand, .. } => {
+            let value = evaluate_dimension(operand)?;
+            match op {
+                ast::UnaryOp::Plus => Some(value),
+                ast::UnaryOp::Negate => value.checked_neg(),
+                _ => None,
+            }
+        }
+        ast::Expr::Binary {
+            op, left, right, ..
+        } => {
+            let left = evaluate_dimension(left)?;
+            let right = evaluate_dimension(right)?;
+            match op {
+                ast::BinaryOp::Add => left.checked_add(right),
+                ast::BinaryOp::Subtract => left.checked_sub(right),
+                ast::BinaryOp::Multiply => left.checked_mul(right),
+                ast::BinaryOp::Divide => left.checked_div(right),
+                ast::BinaryOp::Remainder => left.checked_rem(right),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }

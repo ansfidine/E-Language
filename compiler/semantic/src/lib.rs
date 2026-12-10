@@ -26,7 +26,7 @@ pub use flow::{
 pub use hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
-    HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
+    HirInitializer, HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
 };
 pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
 pub use symbols::{Scope, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, SymbolTable};

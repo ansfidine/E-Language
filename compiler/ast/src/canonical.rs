@@ -10,8 +10,8 @@
 
 use crate::{
     AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, ElseBranch, Expr,
-    ForInitializer, FunctionDecl, Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef,
-    UnaryOp,
+    FieldDecl, ForInitializer, FunctionDecl, Item, Param, Program, ReturnStmt, Stmt, StructDecl,
+    TypeKind, TypeRef, UnaryOp,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -22,6 +22,7 @@ pub(crate) fn program(program: &Program) -> String {
             Item::Include(include) => {
                 out.push_str(&format!("(include \"{}\")", escape(&include.path)));
             }
+            Item::Struct(declaration) => write_struct(&mut out, declaration),
             Item::Function(function) => write_function(&mut out, function),
         }
     }
@@ -43,6 +44,25 @@ fn write_function(out: &mut String, function: &FunctionDecl) {
         .unwrap_or_else(|| "none".to_string());
     out.push_str(&format!(" (returns {returns}) "));
     write_block(out, &function.body);
+    out.push(')');
+}
+
+fn write_struct(out: &mut String, declaration: &StructDecl) {
+    out.push_str(&format!("(struct {}", declaration.name));
+    for field in &declaration.fields {
+        out.push(' ');
+        write_field(out, field);
+    }
+    out.push(')');
+}
+
+fn write_field(out: &mut String, field: &FieldDecl) {
+    out.push_str(&format!("(field {} {}", type_ref(&field.ty), field.name));
+    for dimension in &field.array_dimensions {
+        out.push_str(" (dim ");
+        write_expr(out, &dimension.value);
+        out.push(')');
+    }
     out.push(')');
 }
 
@@ -69,6 +89,7 @@ fn type_ref(ty: &TypeRef) -> String {
         TypeKind::Short => "short".to_string(),
         TypeKind::Long => "long".to_string(),
         TypeKind::Pointer(inner) => format!("(pointer {})", type_ref(inner)),
+        TypeKind::Named(name) => format!("(named {name})"),
     }
 }
 
@@ -157,12 +178,18 @@ fn write_for(out: &mut String, statement: &crate::ForStmt) {
 }
 
 fn write_define(out: &mut String, define: &DefineStmt) {
-    out.push_str(&format!(
-        "(define {} {} ",
-        type_ref(&define.ty),
-        define.name
-    ));
-    write_expr(out, &define.value);
+    out.push_str(&format!("(define {} {}", type_ref(&define.ty), define.name));
+    for dimension in &define.array_dimensions {
+        out.push_str(" (dim ");
+        write_expr(out, &dimension.value);
+        out.push(')');
+    }
+    out.push(' ');
+    if let Some(value) = &define.value {
+        write_expr(out, value);
+    } else {
+        out.push_str("(none)");
+    }
     out.push(')');
 }
 
@@ -177,6 +204,7 @@ fn write_assign(out: &mut String, assign: &AssignStmt) {
             write_expr(out, operand);
             out.push(')');
         }
+        AssignTarget::Expression { expression, .. } => write_expr(out, expression),
     }
     out.push(' ');
     write_expr(out, &assign.value);
@@ -255,6 +283,26 @@ fn write_expr(out: &mut String, expression: &Expr) {
         Expr::PointerValue { operand, .. } => {
             out.push_str("(deref ");
             write_expr(out, operand);
+            out.push(')');
+        }
+        Expr::Index { base, index, .. } => {
+            out.push_str("(index ");
+            write_expr(out, base);
+            out.push(' ');
+            write_expr(out, index);
+            out.push(')');
+        }
+        Expr::Member { base, field, .. } => {
+            out.push_str("(member ");
+            write_expr(out, base);
+            out.push_str(&format!(" {field})"));
+        }
+        Expr::InitializerList { elements, .. } => {
+            out.push_str("(init");
+            for element in elements {
+                out.push(' ');
+                write_expr(out, element);
+            }
             out.push(')');
         }
         Expr::Parenthesized { inner, .. } => {

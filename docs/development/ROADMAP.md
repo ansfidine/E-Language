@@ -50,19 +50,22 @@ adjusted through project governance.
 | M04.2 | Type system: primitives, pointers, literals, arithmetic, conversions, calls, Prelude, typed HIR | **Implemented** (DO005; DO006 corrections applied) |
 | M05 | C17 code generation, checked runtime, GCC/Clang/MSVC integration, native executables, Prelude bootstrap, native tests | **Implemented** (DO006; hardened by DO007) |
 | M06 | Conditions, else-if, comparisons, logical/short-circuit operators, while/for/do, break/continue, definite returns, recursion | **Implemented** (Development Order 007) |
+| M07 | Fixed-size arrays, checked indexing, nominal structures, nested aggregates, positional/default initialization | **Implemented** (Development Order 008) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
 primitive types, functions and pointers execute natively; control flow and
-compound data remain M06+. Release `v0.1.0-alpha.1` is prepared, not published.
+fixed-size arrays and structures are now implemented; dynamic arrays, unions,
+enums and aliases remain future work. Release `v0.1.0-alpha.1` is prepared, not
+published.
 
 ## Phase 2 — Core programming (M06–M08)
 
 - M06: data types and expressions (integers, floats, booleans, characters,
   strings, constants, arithmetic/comparison/logical/bitwise operators,
   conversions, increment/decrement)
-- M07: control flow (`si`/`sinon`, `pour`, `tantque`, `faire`, `choisir`,
-  `arreter`, `suivant`)
+- M07: fixed arrays and structures (implemented in DO008; control flow was
+  delivered earlier as M06)
 - M08: functions (parameters, return values, recursion, locals/globals,
   prototypes)
 
@@ -71,8 +74,9 @@ interactive console programs.
 
 ## Phase 3 — Data structures (M09)
 
-Arrays (including multidimensional), structures, nested structures,
-enumerations, unions, aliases, initialization.
+Remaining aggregate work: dynamic arrays, enumerations, unions, aliases and
+additional initialization forms (fixed arrays, nested aggregates and structures
+were delivered in M07).
 
 **Deliverable:** v0.3.0.
 
@@ -143,12 +147,14 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of the DO007 hardening and M06 evidence.
-2. Review and merge the stacked PRs (lexer, parser, semantic, M06) in order; no
-   merge without explicit authorization.
+1. Owner/architect review of the DO008 M06 corrections and M07 aggregates.
+2. Commit/push M07 and verify tri-platform CI; no merge without explicit
+   authorization.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization, keeping the
-   release baseline separate from unfinished M07 work.
-4. Issue the next development order (M07); do not start it implicitly.
+   M06 release baseline separate from unfinished M07 work.
+4. Obtain owner decisions for M07 deferrals: designated initializers, aggregate
+   parameter/return ABI, array assignment/copy, pointer fields/null and dynamic
+   arrays.
 5. Resolve remaining gated items: switch statements, dynamic strings, null
    semantics, include resolution, file I/O, pointer arithmetic/casts, overloads
    and package metadata.

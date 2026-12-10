@@ -97,7 +97,8 @@ Milestone numbers refer to the Master Development Specification v1.0.
   **ADR-024** (pointer lifetime policy), **ADR-025** (control-flow grammar),
   **ADR-026** (comparison semantics), **ADR-027** (logical operators) and
   **ADR-028** (loop lowering/definite returns), **ADR-029** (control-flow state
-  analysis) and **ADR-030** (rollback recovery) added.
+  analysis), **ADR-030** (rollback recovery), **ADR-031** (fixed arrays),
+  **ADR-032** (structures) and **ADR-033** (aggregate lowering/bounds) added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
 
@@ -115,6 +116,24 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Fault-injection tests cover failed C publication, failed executable publication,
   failed restoration, commit cleanup failure and direct rollback failure.
 - Tests at correction gate: **322**.
+
+### Added — M07 fixed arrays and structures (Development Order 008, unreleased)
+
+- Fixed-size arrays with dimensions after the name, positive compile-time
+  lengths, nested row-major arrays, exact positional initializer lists and
+  recursive default initialization; 1 MiB aggregate limit.
+- Nominal structures declared at top level with primitive, string, array or
+  previously declared structure fields; value copy/assignment, positional
+  initialization and recursive zero defaults.
+- Checked indexing: constant out-of-range indices are `E-T0027`; runtime indices
+  use `ec_check_index` and report localized `E-R0010`.
+- Typed HIR and C17 lowering for arrays, structures, nested initializers,
+  member/index access and expression assignment targets; structure typedefs and
+  declarator-aware emission.
+- Pointer-to-structure member access through `PointerValue(pointer).field`.
+- Bilingual student-management example with array-of-structure records.
+- New diagnostics `E-T0024`…`E-T0037`.
+- Tests at M07 local gate: **337**.
 
 ## [Unreleased]
 
