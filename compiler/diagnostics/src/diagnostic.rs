@@ -122,6 +122,14 @@ impl Diagnostics {
         self.items.extend(other.items);
     }
 
+    /// Drop diagnostics after `len`, keeping the first `len` entries.
+    ///
+    /// Used to discard speculative diagnostics emitted during a contextual
+    /// literal-typing retry that did not succeed.
+    pub fn truncate(&mut self, len: usize) {
+        self.items.truncate(len);
+    }
+
     /// Iterate over the diagnostics in emission order.
     pub fn iter(&self) -> std::slice::Iter<'_, Diagnostic> {
         self.items.iter()

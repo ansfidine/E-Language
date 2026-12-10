@@ -24,6 +24,7 @@ pub(crate) enum PointerProblem {
     DereferenceNonPointer,
     PointerToVoid,
     PointerConversion,
+    AddressOfLocalEscapes,
 }
 
 /// A semantic diagnostic message before localization.
@@ -367,6 +368,9 @@ fn pointer_english(problem: PointerProblem) -> &'static str {
         PointerProblem::DereferenceNonPointer => "cannot dereference a non-pointer value",
         PointerProblem::PointerToVoid => "pointers to `void` are not supported yet",
         PointerProblem::PointerConversion => "pointer conversions are not supported yet",
+        PointerProblem::AddressOfLocalEscapes => {
+            "returning the address of a local variable or parameter would dangle"
+        }
     }
 }
 
@@ -383,6 +387,9 @@ fn pointer_french(problem: PointerProblem) -> &'static str {
         }
         PointerProblem::PointerConversion => {
             "les conversions de pointeurs ne sont pas encore prises en charge"
+        }
+        PointerProblem::AddressOfLocalEscapes => {
+            "retourner l'adresse d'une variable locale ou d'un paramètre produirait un pointeur invalide"
         }
     }
 }

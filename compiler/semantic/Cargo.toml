@@ -12,10 +12,8 @@ publish = false
 ec-ast = { path = "../ast" }
 ec-diagnostics = { path = "../diagnostics" }
 ec-lexer = { path = "../lexer" }
-ec-types = { path = "../types" }
-
-[dev-dependencies]
 ec-parser = { path = "../parser" }
+ec-types = { path = "../types" }
 
 [lints]
 workspace = true

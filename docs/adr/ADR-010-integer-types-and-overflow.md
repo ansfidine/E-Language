@@ -1,8 +1,9 @@
 # ADR-010: Integer types, widths and overflow semantics
 
-- **Status:** **Approved** — checked integer arithmetic selected (Development
-  Order 005)
-- **Date:** 2026-12-10
+- **Status:** **Approved and implemented** — checked integer arithmetic
+  selected (Development Order 005), runtime contract finalized by Development
+  Order 006
+- **Date:** 2026-12-10 (revised 2026-12-11)
 - **Authority:** Development Order 002 §7 and Development Order 003 §11
 - **Supersedes:** The initial wrapping-by-default proposal in this ADR's first
   revision
@@ -27,8 +28,12 @@ educational objective favors predictable and **visible** errors.
 - Widths are **fixed** and platform-independent. `long` is 64-bit everywhere,
   even where C's `long` is 32-bit.
 - Division by zero and overflow of `INT_MIN / -1` are errors (constant
-  expressions: compile-time diagnostic; runtime: trap — exact mechanism to be
-  specified with the runtime milestone).
+  expressions: compile-time diagnostic; runtime: checked helper + localized
+  runtime error and nonzero exit status).
+- **Signed minimum remainder contract (approved, DO006):** for every supported
+  signed width, `MIN / -1` and `MIN % -1` are checked-arithmetic errors
+  (`E-R0006`, `E-R0007`). Native C lowering never evaluates these undefined
+  operations. Unsigned `byte` division/remainder by zero is also checked.
 - Shift semantics that depend on width are **PENDING** and must be specified
   before shifts are implemented.
 - Integer literals are range-checked against their target type (ADR-013).
@@ -64,6 +69,13 @@ Option B is rejected because it silently hides errors.
 ## Implementation requirements
 
 M04.2 performs compile-time constant checks for overflow, division/remainder by
-zero, `INT_MIN / -1`, unary negation and literal ranges. Runtime enforcement is
-required in M05 for non-constant expressions; until native code generation exists,
-runtime checks must not be claimed.
+zero, `INT_MIN / -1` / `INT_MIN % -1`, unary negation and literal ranges.
+
+M05 implements runtime enforcement for non-constant expressions through
+generated C17 helpers (`ec_add_*`, `ec_sub_*`, `ec_mul_*`, `ec_div_*`,
+`ec_rem_*`, `ec_neg_*`). GCC/Clang use `__builtin_*_overflow`; a portable
+pre-checked fallback is emitted for other compilers and can be forced with
+`-DEC_FORCE_PORTABLE_ARITH` for sanitizer validation. The generated C never
+performs the undefined signed operation before reporting an error. Runtime
+failures use stable `E-R0001`…`E-R0009` diagnostics, the original EC file/line,
+and a nonzero exit status. Sanitizer tests cover builtin and portable paths.

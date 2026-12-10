@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
+use ec_lexer::LanguageMode;
 use ec_types::{FunctionSignature, Primitive, TypeId, TypeKind, TypeTable};
 
 use crate::hir::{
@@ -56,7 +57,17 @@ pub fn analyze_with_options(
     diagnostic_locale: Locale,
     options: SemanticOptions,
 ) -> SemanticOutput {
-    Analyzer::new(diagnostic_locale, options).run(program)
+    Analyzer::new(diagnostic_locale, options, program.language).run(program)
+}
+
+/// Analyze the Prelude source without injecting the Prelude into itself.
+///
+/// This is the bootstrap mode used to validate/compile `elib/prelude/arithmetic.e`.
+pub fn analyze_without_prelude(
+    program: &ast::Program,
+    diagnostic_locale: Locale,
+) -> SemanticOutput {
+    Analyzer::new_without_prelude(diagnostic_locale, SemanticOptions::default()).run(program)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,9 +98,15 @@ struct Analyzer {
 }
 
 impl Analyzer {
-    fn new(locale: Locale, options: SemanticOptions) -> Self {
+    fn new(locale: Locale, options: SemanticOptions, language: LanguageMode) -> Self {
+        let mut analyzer = Self::new_without_prelude(locale, options);
+        analyzer.inject_prelude(language);
+        analyzer
+    }
+
+    fn new_without_prelude(locale: Locale, options: SemanticOptions) -> Self {
         let (symbols, prelude_scope, program_scope) = SymbolTable::new_with_prelude();
-        let mut analyzer = Self {
+        Self {
             locale,
             options,
             symbols,
@@ -100,12 +117,10 @@ impl Analyzer {
             functions: Vec::new(),
             prelude_scope,
             program_scope,
-        };
-        analyzer.inject_prelude();
-        analyzer
+        }
     }
 
-    fn inject_prelude(&mut self) {
+    fn inject_prelude(&mut self, language: LanguageMode) {
         for export in PRELUDE_EXPORTS {
             debug_assert!(export.canonical.starts_with("elib.prelude."));
             let params: Vec<TypeId> = export
@@ -118,9 +133,11 @@ impl Analyzer {
                 params,
                 return_type,
             };
+            // The implementation symbol uses the canonical identity (contains
+            // dots, so it can never be written as an EC identifier).
             let implementation = match self.symbols.declare(
                 self.prelude_scope,
-                export.french,
+                export.canonical,
                 SymbolKind::Function,
                 Span::empty(0),
                 None,
@@ -129,17 +146,22 @@ impl Analyzer {
                 Err(_) => continue,
             };
             self.signatures.insert(implementation, signature.clone());
-            if export.english != export.french {
-                if let Ok(alias) = self.symbols.declare(
-                    self.prelude_scope,
-                    export.english,
-                    SymbolKind::Function,
-                    Span::empty(0),
-                    None,
-                ) {
-                    self.symbols.set_canonical(alias, implementation);
-                    self.signatures.insert(alias, signature);
-                }
+
+            // Only the active language's public name is exposed (ADR-020). The
+            // opposite-language alias must not resolve in this mode.
+            let public_name = match language {
+                LanguageMode::French => export.french,
+                LanguageMode::English => export.english,
+            };
+            if let Ok(alias) = self.symbols.declare(
+                self.prelude_scope,
+                public_name,
+                SymbolKind::Function,
+                Span::empty(0),
+                None,
+            ) {
+                self.symbols.set_canonical(alias, implementation);
+                self.signatures.insert(alias, signature);
             }
         }
     }
@@ -360,6 +382,12 @@ impl Analyzer {
             ast::Stmt::Define(define) => {
                 let declared = self.lower_type(&define.ty);
                 let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+                // The initializer is checked before the new name is declared, so
+                // `define integer x = x + 1;` cannot read the variable being
+                // defined. If an outer declaration exists, it is the one resolved
+                // by the initializer (ADR-020).
+                let value = self.check_expr(&define.value, scope, Some(ty));
+                let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
                 let symbol = self.declare_symbol(
                     scope,
                     &define.name,
@@ -368,8 +396,6 @@ impl Analyzer {
                     Some(ty),
                 );
                 self.maybe_warn_shadow(scope, &define.name, define.name_span);
-                let value = self.check_expr(&define.value, scope, Some(ty));
-                let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
                 HirStmt::Define(HirDefine {
                     symbol,
                     name: define.name.clone(),
@@ -425,6 +451,18 @@ impl Analyzer {
                         None
                     }
                 };
+                if self.types.is_pointer(return_type) {
+                    if let Some(expression) = &value {
+                        if self.escapes_local_address(expression) {
+                            self.report(
+                                SemanticMessage::InvalidPointerOperation {
+                                    problem: PointerProblem::AddressOfLocalEscapes,
+                                },
+                                expression.span,
+                            );
+                        }
+                    }
+                }
                 HirStmt::Return(HirReturn {
                     value,
                     span: ret.span,
@@ -810,24 +848,47 @@ impl Analyzer {
         scope: ScopeId,
         expected: Option<TypeId>,
     ) -> HirExpr {
-        let mut left = self.check_expr(left_ast, scope, expected);
-        let right_expected = if self.types.is_numeric(left.ty) {
-            Some(left.ty)
+        // Type literal operands from the non-literal operand when exactly one
+        // side is a literal. This keeps `byteValue + 1` and `1 + byteValue`
+        // identical, instead of letting source order pick `byte` vs `integer`.
+        let left_is_literal = is_context_literal(left_ast);
+        let right_is_literal = is_context_literal(right_ast);
+        let (mut left, right) = if left_is_literal && !right_is_literal {
+            let right = self.check_expr(right_ast, scope, expected);
+            let left_expected = if self.types.is_numeric(right.ty) {
+                Some(right.ty)
+            } else {
+                expected
+            };
+            let left = self.check_expr(left_ast, scope, left_expected);
+            (left, right)
         } else {
-            expected
+            let left = self.check_expr(left_ast, scope, expected);
+            let right_expected = if self.types.is_numeric(left.ty) {
+                Some(left.ty)
+            } else {
+                expected
+            };
+            let right = self.check_expr(right_ast, scope, right_expected);
+            (left, right)
         };
-        let right = self.check_expr(right_ast, scope, right_expected);
         if self.types.is_error(left.ty) || self.types.is_error(right.ty) {
             return self.error_expr(span);
         }
         let mut common = self.common_arithmetic_type(left.ty, right.ty);
-        if common.is_none() && self.types.is_float(right.ty) {
+        if common.is_none() && self.types.is_float(right.ty) && is_context_literal(left_ast) {
             // Context-sensitive literal retry: `1 + decimalValue` should type the
             // literal from the floating operand rather than fail on int/decimal.
+            // Restricted to literals to avoid duplicating diagnostics. If the
+            // retry fails, discard its speculative diagnostics so the original
+            // incompatible-operands diagnostic is reported exactly once.
+            let before_retry = self.diagnostics.len();
             let retried = self.check_expr(left_ast, scope, Some(right.ty));
             if !self.types.is_error(retried.ty) {
                 left = retried;
                 common = self.common_arithmetic_type(left.ty, right.ty);
+            } else {
+                self.diagnostics.truncate(before_retry);
             }
         }
         let Some(common) = common else {
@@ -842,6 +903,18 @@ impl Analyzer {
             );
             return self.error_expr(span);
         };
+        if matches!(op, ast::BinaryOp::Remainder) && self.types.is_float(common) {
+            let left_name = self.type_name(left.ty);
+            let right_name = self.type_name(right.ty);
+            self.report(
+                SemanticMessage::InvalidArithmeticOperands {
+                    left: left_name,
+                    right: right_name,
+                },
+                span,
+            );
+            return self.error_expr(span);
+        }
         let left = self.apply_implicit(left, common);
         let right = self.apply_implicit(right, common);
 
@@ -861,6 +934,16 @@ impl Analyzer {
             (self.const_value(&left), self.const_value(&right))
         {
             if self.types.is_integer(common) {
+                if matches!(op, ast::BinaryOp::Divide | ast::BinaryOp::Remainder) && b == -1 {
+                    if let Some((min, _)) = self.types.integer_bounds(common) {
+                        if a == min {
+                            // ADR-010: signed-minimum division/remainder by -1 is a
+                            // checked-arithmetic error for every supported width.
+                            self.report(SemanticMessage::IntegerOverflow, span);
+                            return self.error_expr(span);
+                        }
+                    }
+                }
                 let result = match op {
                     ast::BinaryOp::Add => a.checked_add(b),
                     ast::BinaryOp::Subtract => a.checked_sub(b),
@@ -984,8 +1067,28 @@ impl Analyzer {
                 return self.error_expr(span);
             }
         }
-        let value = self.check_expr(value, scope, None);
+        let literal_source = is_context_literal(value);
+        let before = self.diagnostics.len();
+        let value = self.check_expr(
+            value,
+            scope,
+            if literal_source && self.types.is_numeric(target) {
+                Some(target)
+            } else {
+                None
+            },
+        );
         if self.types.is_error(value.ty) {
+            if literal_source && self.types.is_numeric(target) {
+                // Literal typing is performed in the conversion target context
+                // so that boundaries such as `convert<long>(-2^63)` work. If the
+                // literal cannot be represented, report the stable conversion
+                // diagnostic rather than a duplicate/incorrect literal error.
+                self.diagnostics.truncate(before);
+                let found = self.type_name(self.types.primitive(Primitive::Integer));
+                let expected = self.type_name(target);
+                self.report(SemanticMessage::InvalidConversion { found, expected }, span);
+            }
             return self.error_expr(span);
         }
         let from = value.ty;
@@ -1115,6 +1218,38 @@ impl Analyzer {
             kind: HirExprKind::Error,
             ty: self.types.error(),
             span,
+        }
+    }
+
+    /// Whether an expression directly returns the address of a local variable
+    /// or parameter. Indirect escapes through stored pointers are not detected
+    /// yet; the native backend therefore does not claim pointer lifetime safety.
+    fn escapes_local_address(&self, expression: &HirExpr) -> bool {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier {
+                    symbol: Some(symbol),
+                    ..
+                } => self
+                    .symbols
+                    .symbol(*symbol)
+                    .map(|symbol| {
+                        matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
+                    })
+                    .unwrap_or(false),
+                _ => self.escapes_local_address(operand),
+            },
+            HirExprKind::Unary { operand, .. } => self.escapes_local_address(operand),
+            HirExprKind::Binary { left, right, .. } => {
+                self.escapes_local_address(left) || self.escapes_local_address(right)
+            }
+            HirExprKind::Convert { value, .. } => self.escapes_local_address(value),
+            HirExprKind::Parenthesized { inner } => self.escapes_local_address(inner),
+            HirExprKind::PointerValue { operand } => self.escapes_local_address(operand),
+            HirExprKind::Call { args, .. } => args
+                .iter()
+                .any(|argument| self.escapes_local_address(argument)),
+            _ => false,
         }
     }
 
@@ -1331,10 +1466,18 @@ impl Analyzer {
                 }
                 let (min, max) = self.types.integer_bounds(target)?;
                 let truncated = value.trunc();
-                if truncated < min as f64 || truncated > max as f64 {
+                // Compare against an exclusive upper bound. Using `max as f64` is
+                // wrong for i64: i64::MAX rounds to 2^63, so 2^63.0 would pass.
+                let lower = min as f64;
+                let upper_exclusive = (max + 1) as f64;
+                if truncated < lower || truncated >= upper_exclusive {
                     return None;
                 }
-                Some(ConstValue::Int(truncated as i128))
+                let result = truncated as i128;
+                if !self.integer_fits(result, target) {
+                    return None;
+                }
+                Some(ConstValue::Int(result))
             }
             (ConstValue::Float(value), TypeKind::Decimal) => {
                 let converted = value as f32;
@@ -1381,10 +1524,10 @@ impl Analyzer {
                         value.checked_neg().map(ConstValue::Int)
                     }
                     (ast::UnaryOp::Plus, ConstValue::Float(value)) => {
-                        Some(ConstValue::Float(value))
+                        Some(ConstValue::Float(self.round_float(value, expression.ty)))
                     }
                     (ast::UnaryOp::Negate, ConstValue::Float(value)) => {
-                        Some(ConstValue::Float(-value))
+                        Some(ConstValue::Float(self.round_float(-value, expression.ty)))
                     }
                     _ => None,
                 }
@@ -1400,13 +1543,32 @@ impl Analyzer {
                         ast::BinaryOp::Divide => a.checked_div(b).map(ConstValue::Int),
                         ast::BinaryOp::Remainder => a.checked_rem(b).map(ConstValue::Int),
                     },
-                    (ConstValue::Float(a), ConstValue::Float(b)) => match op {
-                        ast::BinaryOp::Add => Some(ConstValue::Float(a + b)),
-                        ast::BinaryOp::Subtract => Some(ConstValue::Float(a - b)),
-                        ast::BinaryOp::Multiply => Some(ConstValue::Float(a * b)),
-                        ast::BinaryOp::Divide => Some(ConstValue::Float(a / b)),
-                        ast::BinaryOp::Remainder => Some(ConstValue::Float(a % b)),
-                    },
+                    (ConstValue::Float(a), ConstValue::Float(b)) => {
+                        if self.types.kind(expression.ty) == Some(TypeKind::Decimal) {
+                            // Evaluate binary32 at binary32 precision after each
+                            // operation. Converting an f64 result to f32 would
+                            // introduce a double-rounding step for division.
+                            let a = a as f32;
+                            let b = b as f32;
+                            let value = match op {
+                                ast::BinaryOp::Add => a + b,
+                                ast::BinaryOp::Subtract => a - b,
+                                ast::BinaryOp::Multiply => a * b,
+                                ast::BinaryOp::Divide => a / b,
+                                ast::BinaryOp::Remainder => a % b,
+                            };
+                            Some(ConstValue::Float(value as f64))
+                        } else {
+                            let value = match op {
+                                ast::BinaryOp::Add => a + b,
+                                ast::BinaryOp::Subtract => a - b,
+                                ast::BinaryOp::Multiply => a * b,
+                                ast::BinaryOp::Divide => a / b,
+                                ast::BinaryOp::Remainder => a % b,
+                            };
+                            Some(ConstValue::Float(value))
+                        }
+                    }
                     _ => None,
                 }
             }
@@ -1419,6 +1581,12 @@ impl Analyzer {
     }
 
     fn common_arithmetic_type(&self, left: TypeId, right: TypeId) -> Option<TypeId> {
+        if self.types.is_error(left) || self.types.is_error(right) {
+            return None;
+        }
+        if !self.types.is_numeric(left) || !self.types.is_numeric(right) {
+            return None;
+        }
         if left == right {
             return Some(left);
         }
@@ -1471,6 +1639,14 @@ impl Analyzer {
         match self.types.integer_bounds(ty) {
             Some((min, max)) => value >= min && value <= max,
             None => false,
+        }
+    }
+
+    fn round_float(&self, value: f64, ty: TypeId) -> f64 {
+        if self.types.kind(ty) == Some(TypeKind::Decimal) {
+            (value as f32) as f64
+        } else {
+            value
         }
     }
 
@@ -1534,6 +1710,15 @@ fn integer_rank(kind: TypeKind) -> Option<u8> {
         TypeKind::Integer => Some(2),
         TypeKind::Long => Some(3),
         _ => None,
+    }
+}
+
+fn is_context_literal(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::IntegerLiteral { .. } | ast::Expr::FloatLiteral { .. } => true,
+        ast::Expr::Unary { operand, .. } => is_context_literal(operand),
+        ast::Expr::Parenthesized { inner, .. } => is_context_literal(inner),
+        _ => false,
     }
 }
 

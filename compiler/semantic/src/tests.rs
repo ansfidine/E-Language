@@ -509,16 +509,45 @@ fn prelude_functions_are_available_in_both_modes() {
 
 #[test]
 fn bilingual_prelude_names_share_one_canonical_symbol() {
-    let output =
+    let english =
         analyze_source("@lang en;\nfunction main() { display subtraction(5, 3); return 0; }\n");
-    let french = prelude_symbol(&output, "soustraction").expect("French prelude name");
-    let english = prelude_symbol(&output, "subtraction").expect("English prelude name");
-    assert_eq!(french.canonical, None);
-    assert_eq!(english.canonical, Some(french.id));
-    assert_eq!(
-        output.symbols.canonical_symbol(english.id),
-        output.symbols.canonical_symbol(french.id)
+    let french = analyze_source(
+        "@lang fr;\nfonction principal() { afficher soustraction(5, 3); returner 0; }\n",
     );
+    let english_alias = prelude_symbol(&english, "subtraction").expect("English alias");
+    let french_alias = prelude_symbol(&french, "soustraction").expect("French alias");
+    let english_canonical = english.symbols.canonical_symbol(english_alias.id);
+    let french_canonical = french.symbols.canonical_symbol(french_alias.id);
+    assert_eq!(
+        english
+            .symbols
+            .symbol(english_canonical)
+            .expect("canonical")
+            .name,
+        "elib.prelude.subtraction"
+    );
+    assert_eq!(
+        french
+            .symbols
+            .symbol(french_canonical)
+            .expect("canonical")
+            .name,
+        "elib.prelude.subtraction"
+    );
+    assert_eq!(english_alias.canonical, Some(english_canonical));
+    assert_eq!(french_alias.canonical, Some(french_canonical));
+}
+
+#[test]
+fn opposite_language_prelude_names_are_not_exposed() {
+    let english =
+        analyze_source("@lang en;\nfunction main() { display soustraction(5, 3); return 0; }\n");
+    assert_has_code(&english, "E-S0002");
+
+    let french = analyze_source(
+        "@lang fr;\nfonction principal() { afficher subtraction(5, 3); returner 0; }\n",
+    );
+    assert_has_code(&french, "E-S0002");
 }
 
 #[test]
@@ -547,7 +576,12 @@ fn prelude_source_is_parseable_and_semantically_valid() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../elib/prelude/arithmetic.e");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    let output = analyze_source(&text);
+    let lexed = ec_lexer::lex_str(&text);
+    assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+    let locale = lexed.diagnostic_locale;
+    let parsed = ec_parser::parse(&text, lexed.tokens, lexed.mode, locale);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let output = crate::analyze_without_prelude(&parsed.program, locale);
     assert_clean(&output);
 }
 
@@ -708,6 +742,204 @@ fn strings_and_characters_preserve_values() {
         &char_define.value.kind,
         HirExprKind::CharacterLiteral { value: '😀' }
     ));
+}
+
+// --- Audit corrections (Development Order 006) -----------------------------
+
+#[test]
+fn float_to_integer_boundaries_are_checked_mathematically() {
+    let accepted = [
+        ("byte", "255.0"),
+        ("byte", "255.9"),
+        ("short", "-32768.0"),
+        ("short", "32767.9"),
+        ("integer", "2147483647.0"),
+        ("integer", "-2147483648.0"),
+        ("long", "-9223372036854775808.0"),
+        ("long", "9223372036854774784.0"),
+        ("long", "-0.0"),
+        ("byte", "-0.9"),
+        ("short", "-32768.9"),
+        ("integer", "2147483647.9"),
+        ("integer", "19.95"),
+    ];
+    for (ty, expression) in accepted {
+        let source = format!(
+            "@lang en;\nfunction main() {{ display convert<{ty}>({expression}); return 0; }}\n"
+        );
+        assert_clean(&analyze_source(&source));
+    }
+
+    let rejected = [
+        ("byte", "256.0"),
+        ("byte", "-1.0"),
+        ("short", "32768.0"),
+        ("short", "-32769.0"),
+        ("integer", "2147483648.0"),
+        ("integer", "-2147483649.0"),
+        ("long", "9223372036854775808.0"),
+        ("long", "-10000000000000000000.0"),
+        ("integer", "1.0 / 0.0"),
+        ("integer", "-1.0 / 0.0"),
+        ("integer", "0.0 / 0.0"),
+    ];
+    for (ty, expression) in rejected {
+        let source = format!(
+            "@lang en;\nfunction main() {{ display convert<{ty}>({expression}); return 0; }}\n"
+        );
+        let output = analyze_source(&source);
+        assert_has_code(&output, "E-T0009");
+    }
+}
+
+#[test]
+fn non_numeric_arithmetic_is_rejected_in_both_modes() {
+    let cases = [
+        "@lang en;\nfunction main() { define boolean r = true + false; return 0; }\n",
+        "@lang fr;\nfonction principal() { definir booleen r = vrai + faux; returner 0; }\n",
+        "@lang en;\nfunction main() { define string r = \"a\" - \"b\"; return 0; }\n",
+        "@lang fr;\nfonction principal() { definir texte r = \"a\" * \"b\"; returner 0; }\n",
+        "@lang en;\nfunction main() { define character r = 'A' + 'B'; return 0; }\n",
+        "@lang en;\nfunction main() { define integer a = 1; define integer b = 2; define Pointer<integer> p = PointerAddress(a); define Pointer<integer> q = PointerAddress(b); display p * q; return 0; }\n",
+        "@lang en;\nfunction void noop() { return; }\nfunction main() { display noop() + 1; return 0; }\n",
+    ];
+    for source in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, "E-T0006");
+    }
+}
+
+#[test]
+fn literal_operand_type_is_independent_of_source_order() {
+    let cases = [
+        (
+            "@lang en;\nfunction main() { define byte b = 200; display b + 1; return 0; }\n",
+            "@lang en;\nfunction main() { define byte b = 200; display 1 + b; return 0; }\n",
+        ),
+        (
+            "@lang en;\nfunction main() { define decimal d = 1.5; display d + 1.0; return 0; }\n",
+            "@lang en;\nfunction main() { define decimal d = 1.5; display 1.0 + d; return 0; }\n",
+        ),
+        (
+            "@lang en;\nfunction main() { define long l = 3; display l + 1; return 0; }\n",
+            "@lang en;\nfunction main() { define long l = 3; display 1 + l; return 0; }\n",
+        ),
+        (
+            "@lang en;\nfunction main() { define integer i = 2; define double x = 2.5; display i + x; return 0; }\n",
+            "@lang en;\nfunction main() { define integer i = 2; define double x = 2.5; display x + i; return 0; }\n",
+        ),
+    ];
+    for (left, right) in cases {
+        let left = analyze_source(left);
+        let right = analyze_source(right);
+        assert_clean(&left);
+        assert_clean(&right);
+        let left_function = find_function(&left, "main").expect("left main");
+        let right_function = find_function(&right, "main").expect("right main");
+        let left_type = first_display(&left_function.body).expect("left display").ty;
+        let right_type = first_display(&right_function.body)
+            .expect("right display")
+            .ty;
+        assert_eq!(
+            left.types.kind(left_type),
+            right.types.kind(right_type),
+            "{:?}",
+            left.diagnostics
+        );
+    }
+}
+
+#[test]
+fn floating_point_remainder_is_rejected() {
+    let output = analyze_source("@lang en;\nfunction main() { display 5.0 % 2.0; return 0; }\n");
+    assert_has_code(&output, "E-T0006");
+}
+
+#[test]
+fn signed_minimum_remainder_by_negative_one_is_rejected() {
+    let cases = [
+        "@lang en;\nfunction main() { display (-2147483648) % -1; return 0; }\n",
+        "@lang en;\nfunction main() { display convert<short>(-32768) % -1; return 0; }\n",
+        "@lang en;\nfunction main() { display convert<long>(-9223372036854775808) % -1; return 0; }\n",
+        "@lang en;\nfunction main() { display (-2147483648) / -1; return 0; }\n",
+    ];
+    for source in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, "E-T0007");
+    }
+}
+
+#[test]
+fn mixed_width_arithmetic_types_and_operand_order_are_consistent() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() {\n    define byte b = 200;\n    define short s = 1;\n    define integer i = 2;\n    define long l = 3;\n    define decimal d = 1.5;\n    define double x = 2.5;\n    display b + 50;\n    display s + i;\n    display i + l;\n    display i + x;\n    display d + 1;\n    display 1 + d;\n    display b + x;\n    return 0;\n}\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn explicit_conversion_context_types_boundary_literals_without_changing_codes() {
+    assert_clean(&analyze_source(
+        "@lang en;\nfunction main() { display convert<long>(-9223372036854775808); return 0; }\n",
+    ));
+    assert_has_code(
+        &analyze_source(
+            "@lang en;\nfunction main() { display convert<long>(-9223372036854775808) % -1; return 0; }\n",
+        ),
+        "E-T0007",
+    );
+    assert_has_code(
+        &analyze_source("@lang en;\nfunction main() { display convert<byte>(1000); return 0; }\n"),
+        "E-T0009",
+    );
+}
+
+#[test]
+fn contextual_literal_retry_does_not_duplicate_diagnostics() {
+    let output = analyze_source("@lang en;\nfunction main() { display 1e9999 + 1.0; return 0; }\n");
+    let literal_errors = codes(&output)
+        .iter()
+        .filter(|code| **code == "E-T0015")
+        .count();
+    assert_eq!(literal_errors, 1, "{:?}", output.diagnostics);
+}
+
+#[test]
+fn a_definition_cannot_read_the_variable_being_defined() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() { define integer value = value + 1; display value; return 0; }\n",
+    );
+    assert_has_code(&output, "E-S0002");
+    assert!(
+        !codes(&output).contains(&"E-T0002"),
+        "{:?}",
+        output.diagnostics
+    );
+}
+
+#[test]
+fn an_initializer_can_read_an_outer_shadowed_variable() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() { define integer value = 5; { define integer value = value + 1; display value; } return 0; }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn returning_a_local_address_is_rejected() {
+    let output = analyze_source(
+        "@lang en;\nfunction Pointer<integer> leak() { define integer x = 1; return PointerAddress(x); }\n",
+    );
+    assert_has_code(&output, "E-T0010");
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.message.contains("dangle")));
+
+    let french = analyze_source(
+        "@lang fr;\nfonction Pointeur<entier> fuite() { definir entier x = 1; returner PointeurAdresse(x); }\n",
+    );
+    assert_has_code(&french, "E-T0010");
 }
 
 // --- Diagnostics, includes, determinism ------------------------------------

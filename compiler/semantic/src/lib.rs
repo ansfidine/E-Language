@@ -15,9 +15,12 @@ mod symbols;
 #[cfg(test)]
 mod tests;
 
-pub use analyzer::{analyze, analyze_with_options, SemanticOptions, SemanticOutput};
+pub use analyzer::{
+    analyze, analyze_with_options, analyze_without_prelude, SemanticOptions, SemanticOutput,
+};
 pub use hir::{
     HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirExprKind, HirFunction, HirInclude,
     HirParam, HirProgram, HirReturn, HirStmt,
 };
+pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
 pub use symbols::{Scope, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, SymbolTable};
