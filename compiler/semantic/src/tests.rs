@@ -327,6 +327,22 @@ fn float_to_integer_conversion_rejects_non_finite_values() {
 }
 
 #[test]
+fn floating_special_values_follow_ieee_contract() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() { display -0.0; display 1.0 / 0.0; display 0.0 / 0.0; return 0; }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn floating_literal_overflow_is_rejected() {
+    let digits = "9".repeat(400);
+    let source = format!("@lang en;\nfunction main() {{ display {digits}.0; return 0; }}\n");
+    let output = analyze_source(&source);
+    assert_has_code(&output, "E-T0015");
+}
+
+#[test]
 fn float_to_integer_conversion_truncates_finite_values() {
     let output = analyze_source(
         "@lang en;\nfunction main() { display convert<integer>(19.95); return 0; }\n",

@@ -23,7 +23,7 @@ conversions, calls, Prelude, typed HIR).
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Lexical + syntax + semantic check | `ec --version`, `--help`, `check`; 26 integration tests |
 | Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
-| Types / semantic (M04.1/M04.2) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (51 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR |
+| Types / semantic (M04.1/M04.2) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (53 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR |
 | Prelude | Integer subset integrated (metadata signatures; E source reference) | Five functions automatic in both modes; canonical bilingual aliases |
 | C backend (M05) | Not started; plan ready | `docs/development/M05_CODEGEN_PLAN.md` |
 | Specification | Draft v0.1 (implemented subset documented) | `docs/specification/` |
@@ -35,12 +35,12 @@ Quality gates — all passing locally at the M04.2 commit:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  203 tests PASS
+cargo test --workspace                                  205 tests PASS
 cargo build --workspace                                 PASS
 ```
 
 Test detail: 26 CLI integration, 10 diagnostics unit, 71 lexer unit, 4 lexer
-parity, 31 parser unit, 5 parser bilingual parity, 51 semantic unit, 5 type-table
+parity, 31 parser unit, 5 parser bilingual parity, 53 semantic unit, 5 type-table
 unit.
 
 ## 2. Delivered in this cycle
@@ -196,7 +196,7 @@ unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests:** 203 total; new suites cover boundaries, constant overflow,
+- **Tests:** 205 total; new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
