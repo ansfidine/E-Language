@@ -198,7 +198,7 @@ EC_DEFINE_SIGNED_ARITH(i64, int64_t, INT64_MIN, INT64_MAX)
 
 EC_RUNTIME_FN uint8_t ec_add_u8(uint8_t a, uint8_t b, const char *file, int line) {
     unsigned result = (unsigned)a + (unsigned)b;
-    if (result > UINT8_MAX) {
+    if (result > 255u) {
         ec_runtime_fail(EC_R_ADDITION_OVERFLOW, file, line);
     }
     return (uint8_t)result;
@@ -213,7 +213,7 @@ EC_RUNTIME_FN uint8_t ec_sub_u8(uint8_t a, uint8_t b, const char *file, int line
 
 EC_RUNTIME_FN uint8_t ec_mul_u8(uint8_t a, uint8_t b, const char *file, int line) {
     unsigned result = (unsigned)a * (unsigned)b;
-    if (result > UINT8_MAX) {
+    if (result > 255u) {
         ec_runtime_fail(EC_R_MULTIPLICATION_OVERFLOW, file, line);
     }
     return (uint8_t)result;
@@ -367,19 +367,19 @@ EC_RUNTIME_FN void ec_display_bool(bool value) {
 }
 
 EC_RUNTIME_FN void ec_display_string(ec_string value) {
-    if (value.length != 0) {
+    if (value.length != 0u) {
         fwrite(value.data, 1, value.length, stdout);
     }
     fputc('\n', stdout);
 }
 
 EC_RUNTIME_FN void ec_write_utf8(uint32_t scalar) {
-    if (scalar < 0x80) {
+    if (scalar < 0x80u) {
         putchar((int)scalar);
-    } else if (scalar < 0x800) {
+    } else if (scalar < 0x800u) {
         putchar((int)(0xC0 | (scalar >> 6)));
         putchar((int)(0x80 | (scalar & 0x3F)));
-    } else if (scalar < 0x10000) {
+    } else if (scalar < 0x10000u) {
         putchar((int)(0xE0 | (scalar >> 12)));
         putchar((int)(0x80 | ((scalar >> 6) & 0x3F)));
         putchar((int)(0x80 | (scalar & 0x3F)));

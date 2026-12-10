@@ -1003,8 +1003,20 @@ fn c_string_literal(value: &str) -> String {
 fn c_integer_literal(value: i128, ty: TypeId, types: &TypeTable) -> Result<String, BackendError> {
     let text = match types.kind(ty) {
         Some(TypeKind::Byte) => format!("((uint8_t){value})"),
-        Some(TypeKind::Short) => format!("((int16_t){value})"),
-        Some(TypeKind::Integer) => format!("((int32_t){value})"),
+        Some(TypeKind::Short) => {
+            if value == i16::MIN as i128 {
+                "INT16_MIN".to_string()
+            } else {
+                format!("((int16_t){value})")
+            }
+        }
+        Some(TypeKind::Integer) => {
+            if value == i32::MIN as i128 {
+                "INT32_MIN".to_string()
+            } else {
+                format!("((int32_t){value})")
+            }
+        }
         Some(TypeKind::Long) => {
             if value == i64::MIN as i128 {
                 "INT64_MIN".to_string()

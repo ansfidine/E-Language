@@ -127,6 +127,16 @@ fn array_parameters_are_rejected() {
 }
 
 #[test]
+fn signed_minimum_literals_avoid_unsigned_unary_minus_in_c() {
+    let output = generated(
+        "@lang en;\nfunction main() { define short s = -32768; define integer i = -2147483648; define long l = -9223372036854775808; display s; display i; display l; return 0; }\n",
+    );
+    assert!(output.c_source.contains("INT16_MIN"));
+    assert!(output.c_source.contains("INT32_MIN"));
+    assert!(output.c_source.contains("INT64_MIN"));
+}
+
+#[test]
 fn binary32_expressions_use_float_temporaries_and_float_helpers() {
     let output = generated(
         "@lang en;\nfunction main() { define integer result = convert<integer>((convert<decimal>(16777216) + 1.0) - convert<decimal>(16777216)); display result; return 0; }\n",
