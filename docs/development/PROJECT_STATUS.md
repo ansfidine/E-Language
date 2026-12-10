@@ -21,7 +21,7 @@ comparisons, logical operators, loops, break/continue, definite returns).
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
-| Bilingual lexer | Done (M02 scope, 39 keywords) | `ec-lexer`, 71 unit tests + 4 parity tests |
+| Bilingual lexer | Done (M02/M06 vocabulary, 42 keywords) | `ec-lexer`, 72 unit tests + 5 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 42 native tests |
