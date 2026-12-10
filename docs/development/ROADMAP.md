@@ -12,7 +12,7 @@ adjusted through project governance.
 |---|---|---|---|
 | v0.0.1 | Foundation | M00–M01 | **In review** |
 | v0.1.0 | First working compiler | M02–M05 | **Native subset implemented**; release prepared for review |
-| v0.2.0 | Core programming | M06–M08 | **M06 implemented** (structured control flow); M07–M08 pending |
+| v0.2.0 | Core programming | M06–M08 | **M06–M08 implemented** (control flow, aggregates, case/registry, simplified iteration) |
 | v0.3.0 | Data structures | M09 | Planned |
 | v0.4.0 | Pointers and memory | M10 | Planned |
 | v0.5.0 | Modular programming + library | M11–M12 | Planned |
@@ -51,6 +51,7 @@ adjusted through project governance.
 | M05 | C17 code generation, checked runtime, GCC/Clang/MSVC integration, native executables, Prelude bootstrap, native tests | **Implemented** (DO006; hardened by DO007) |
 | M06 | Conditions, else-if, comparisons, logical/short-circuit operators, while/for/do, break/continue, definite returns, recursion | **Implemented** (Development Order 007) |
 | M07 | Fixed-size arrays, checked indexing, nominal structures, nested aggregates, positional/default initialization | **Implemented** (Development Order 008) |
+| M08 | Case-sensitive vocabulary registry and native simplified range iteration (`boucle`/`loop`) | **Implemented** (Development Order 009) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -66,8 +67,8 @@ published.
   conversions, increment/decrement)
 - M07: fixed arrays and structures (implemented in DO008; control flow was
   delivered earlier as M06)
-- M08: functions (parameters, return values, recursion, locals/globals,
-  prototypes)
+- M08: case-sensitive vocabulary, centralized keyword registry and simplified
+  range iteration (implemented in DO009; functions were delivered earlier)
 
 **Deliverable:** v0.2.0 — calculators, factorial, Fibonacci, sorting and
 interactive console programs.
@@ -147,14 +148,15 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of the DO008 M06 corrections and M07 aggregates.
-2. Commit/push M07 and verify tri-platform CI; no merge without explicit
+1. Owner/architect review of DO009 case sensitivity, the registry and
+   simplified iteration.
+2. Commit/push DO009 and verify tri-platform CI; no merge without explicit
    authorization.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization, keeping the
-   M06 release baseline separate from unfinished M07 work.
-4. Obtain owner decisions for M07 deferrals: designated initializers, aggregate
-   parameter/return ABI, array assignment/copy, pointer fields/null and dynamic
-   arrays.
+   M06 release baseline separate from unfinished M07/M08 work.
+4. Obtain owner decisions for remaining deferrals: designated initializers,
+   aggregate parameter/return ABI, array assignment/copy, pointer fields/null
+   and dynamic arrays.
 5. Resolve remaining gated items: switch statements, dynamic strings, null
    semantics, include resolution, file I/O, pointer arithmetic/casts, overloads
    and package metadata.

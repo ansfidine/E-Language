@@ -620,6 +620,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirStmt::While(statement) => statement.span,
             HirStmt::For(statement) => statement.span,
             HirStmt::DoWhile(statement) => statement.span,
+            HirStmt::SimplifiedLoop(statement) => statement.span,
             HirStmt::Break(statement) => statement.span,
             HirStmt::Continue(statement) => statement.span,
         };
@@ -638,6 +639,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirStmt::While(statement) => self.lower_while(statement),
             HirStmt::For(statement) => self.lower_for(statement),
             HirStmt::DoWhile(statement) => self.lower_do_while(statement),
+            HirStmt::SimplifiedLoop(statement) => self.lower_simplified_loop(statement),
             HirStmt::Break(_) => {
                 self.push_line("break;");
                 Ok(())
@@ -794,6 +796,96 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 self.push_source_line(update.span);
                 self.lower_assign(update)?;
             }
+        }
+        self.loops.pop();
+        self.push_line("}");
+        self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_simplified_loop(
+        &mut self,
+        statement: &ec_semantic::HirSimplifiedLoop,
+    ) -> Result<(), BackendError> {
+        let suffix = integer_suffix(self.types, statement.counter_ty).ok_or_else(|| {
+            BackendError::new("E-C0005", "simplified-loop counter is not an integer type")
+        })?;
+        let boolean = self.types.primitive(Primitive::Boolean);
+
+        // Capture all range values once, in source order.
+        self.push_line("{");
+        self.push_source_line(statement.start.span);
+        let start = self.lower_expr(&statement.start)?;
+        let start = self.spill(start, statement.counter_ty)?;
+        self.push_source_line(statement.end.span);
+        let end = self.lower_expr(&statement.end)?;
+        let end = self.spill(end, statement.counter_ty)?;
+        let step = match &statement.step {
+            Some(step) => {
+                self.push_source_line(step.span);
+                let value = self.lower_expr(step)?;
+                self.spill(value, statement.counter_ty)?
+            }
+            None => {
+                let name = self.declare_temp(statement.counter_ty)?;
+                self.push_line(format!(
+                    "{name} = {};",
+                    c_integer_literal(1, statement.counter_ty, self.types)?
+                ));
+                name
+            }
+        };
+        let step_line = statement
+            .step
+            .as_ref()
+            .map(|step| step.span)
+            .unwrap_or(statement.loop_span);
+        self.push_source_line(step_line);
+        self.push_line(format!(
+            "{step} = ec_check_step_{suffix}({step}, {}, {});",
+            c_source_literal(self.source.name()),
+            self.source.line_col(step_line.start).0
+        ));
+
+        let ascending = self.declare_temp(boolean)?;
+        self.push_line(format!("{ascending} = ({start} <= {end});"));
+
+        let counter = self.variable(statement.counter);
+        let counter_c_type = self.generator.c_type(self.types, statement.counter_ty)?;
+        let declaration = self
+            .generator
+            .declarator(self.types, statement.counter_ty, &counter)?;
+        self.push_line(format!("{declaration} = {start};"));
+        self.push_line("for (;;) {");
+        self.push_line(format!(
+            "if ({ascending} ? ({counter} > {end}) : ({counter} < {end})) break;"
+        ));
+
+        let body_flow = ec_semantic::block_flow(&statement.body);
+        let needs_advance = body_flow.normal || body_flow.continues;
+        let label = if body_flow.continues {
+            Some(self.next_loop_label())
+        } else {
+            None
+        };
+        self.loops.push(match &label {
+            Some(label) => ContinueTarget::Label(label.clone()),
+            None => ContinueTarget::Native,
+        });
+        self.push_line("{");
+        self.lower_block_contents(&statement.body)?;
+        self.push_line("}");
+        if needs_advance {
+            if let Some(label) = &label {
+                self.push_line(format!("{label}: ;"));
+            }
+            self.push_source_line(statement.loop_span);
+            self.push_line(format!(
+                "if (!ec_step_fits_{suffix}({counter}, {end}, {step}, {ascending})) break;"
+            ));
+            self.push_line(format!(
+                "{counter} = {ascending} ? ({counter_c_type})({counter} + {step}) : ({counter_c_type})({counter} - {step});"
+            ));
         }
         self.loops.pop();
         self.push_line("}");

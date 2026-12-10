@@ -18,8 +18,8 @@
 use ec_ast::{
     ArrayDimension, AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt,
     DisplayStmt, DoWhileStmt, ElseBranch, Expr, FieldDecl, ForInitializer, ForStmt, FunctionDecl,
-    IfStmt, IncludeDecl, Item, Param, Program, ReturnStmt, Stmt, StructDecl, TypeKind, TypeRef,
-    UnaryOp, WhileStmt,
+    IfStmt, IncludeDecl, Item, LoopCounterDecl, Param, Program, ReturnStmt, SimplifiedLoopStmt,
+    Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
@@ -523,6 +523,9 @@ impl<'s> Parser<'s> {
                 .parse_for()
                 .map(|statement| Stmt::For(Box::new(statement))),
             TokenKind::Do => self.parse_do_while().map(Stmt::DoWhile),
+            TokenKind::Loop => self
+                .parse_simplified_loop()
+                .map(|statement| Stmt::SimplifiedLoop(Box::new(statement))),
             TokenKind::Break => self.parse_break().map(Stmt::Break),
             TokenKind::Continue => self.parse_continue().map(Stmt::Continue),
             TokenKind::Identifier | TokenKind::PointerValue => {
@@ -811,6 +814,98 @@ impl<'s> Parser<'s> {
             body,
             span,
         })
+    }
+
+    fn parse_simplified_loop(&mut self) -> Option<SimplifiedLoopStmt> {
+        let loop_token = self.bump()?;
+        let loop_span = loop_token.span;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let counter = if self.check(&TokenKind::Define) {
+            let declaration_start = self.bump()?.span;
+            let ty = self.parse_type()?;
+            let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+            let declaration_span = Span::new(declaration_start.start, name_span.end);
+            self.expect_loop_word("de", "from")?;
+            Some(LoopCounterDecl {
+                ty,
+                name,
+                name_span,
+                span: declaration_span,
+            })
+        } else {
+            self.expect_loop_word("de", "from")?;
+            None
+        };
+        let start = self.parse_expr()?;
+        self.expect_loop_word("a", "to")?;
+        let end = self.parse_expr()?;
+        let step = if self.at_loop_word("pas", "step") {
+            self.bump();
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let body = self.parse_block()?;
+        let span = Span::new(loop_span.start, body.span.end);
+        Some(SimplifiedLoopStmt {
+            counter,
+            start,
+            end,
+            step,
+            body,
+            loop_span,
+            span,
+        })
+    }
+
+    fn loop_word(&self, french: &'static str, english: &'static str) -> &'static str {
+        match self.language {
+            LanguageMode::French => french,
+            LanguageMode::English => english,
+        }
+    }
+
+    fn at_loop_word(&self, french: &'static str, english: &'static str) -> bool {
+        self.peek()
+            .map(|token| {
+                matches!(token.kind, TokenKind::Identifier)
+                    && self.text(token.span) == self.loop_word(french, english)
+            })
+            .unwrap_or(false)
+    }
+
+    fn expect_loop_word(&mut self, french: &'static str, english: &'static str) -> Option<Span> {
+        let expected = self.loop_word(french, english);
+        if self.at_loop_word(french, english) {
+            return self.bump().map(|token| token.span);
+        }
+        if let Some(token) = self.peek() {
+            if matches!(token.kind, TokenKind::Identifier) {
+                let found = self.text(token.span).to_string();
+                if found.eq_ignore_ascii_case(expected) {
+                    self.report(
+                        ParserMessage::IncorrectKeywordCapitalization {
+                            found,
+                            expected: expected.to_string(),
+                        },
+                        token.span,
+                    );
+                    self.bump();
+                    return None;
+                }
+            }
+        }
+        let found = self.describe_here();
+        let span = self.peek_span();
+        self.report(
+            ParserMessage::ExpectedLoopWord {
+                expected: expected.to_string(),
+                found,
+            },
+            span,
+        );
+        None
     }
 
     fn parse_break(&mut self) -> Option<BreakStmt> {
@@ -1822,6 +1917,102 @@ function main(integer argumentC, string argumentV[]) {
             assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
             assert!(output.program.canonical().contains("(pointer"));
         }
+    }
+
+    #[test]
+    fn simplified_loops_parse_in_both_languages() {
+        let french = parse_source(
+            r#"@lang fr;
+fonction principal() {
+    boucle (de 0 a 4) { afficher counter; }
+    boucle (definir entier i de 0 a 10 pas 2) { afficher i; }
+    returner 0;
+}
+"#,
+        );
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        let english = parse_source(
+            r#"@lang en;
+function main() {
+    loop (from 0 to 4) { display counter; }
+    loop (define integer i from 0 to 10 step 2) { display i; }
+    return 0;
+}
+"#,
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert!(french.program.canonical().contains("(range-loop"));
+        assert!(french.program.canonical().contains("(counter"));
+        assert!(french.program.canonical().contains("(implicit-counter)"));
+        assert_eq!(french.program.canonical(), english.program.canonical());
+    }
+
+    #[test]
+    fn contextual_loop_words_remain_identifiers_outside_headers() {
+        let output = parse_source(
+            "@lang en;\nfunction main() { define integer a = 1; define integer from = 2; define integer to = 3; define integer step = 4; display a + from + to + step; return 0; }\n",
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    }
+
+    #[test]
+    fn simplified_loop_header_diagnostics_are_localized() {
+        let english = parse_lenient(
+            "@lang en;\nfunction main() { Loop (from 0 to 2) { display counter; } return 0; }\n",
+        );
+        assert!(codes(&english).contains(&"E-P0112"));
+        let french = parse_lenient(
+            "@lang fr;\nfonction principal() { boucle (De 0 a 2) { afficher compter; } returner 0; }\n",
+        );
+        assert!(codes(&french).contains(&"E-P0112"));
+        let french_loop = parse_lenient(
+            "@lang fr;\nfonction principal() { Boucle (de 0 a 2) { afficher compter; } returner 0; }\n",
+        );
+        assert!(codes(&french_loop).contains(&"E-P0112"));
+        let missing = parse_lenient(
+            "@lang en;\nfunction main() { loop (from 0 2) { display counter; } return 0; }\n",
+        );
+        assert!(codes(&missing).contains(&"E-P0001"));
+    }
+}
+
+#[cfg(test)]
+mod robustness_tests {
+    use super::{parse, ParseOutput};
+
+    fn parse_lenient(source: &str) -> ParseOutput {
+        let lexed = ec_lexer::lex_str(source);
+        parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
+    }
+
+    #[test]
+    fn malformed_control_flow_reports_diagnostics_without_panicking() {
+        for body in [
+            "if { display 1; }",
+            "if (true display 1; }",
+            "while (true { display 1; }",
+            "for (; ; { display 1; }",
+            "do { display 1; } (true);",
+            "else { display 1; }",
+        ] {
+            let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
+            let output = parse_lenient(&source);
+            assert!(!output.diagnostics.is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn deeply_nested_control_flow_hits_the_nesting_guard() {
+        let mut body = String::from("display 1;");
+        for _ in 0..200 {
+            body = format!("if (true) {{ {body} }}");
+        }
+        let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
+        let output = parse_lenient(&source);
+        assert!(output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-P0110"));
     }
 
     #[test]

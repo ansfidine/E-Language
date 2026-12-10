@@ -15,6 +15,8 @@ pub(crate) enum TypeContext {
     Assignment,
     Argument,
     Return,
+    LoopRange,
+    LoopStep,
 }
 
 /// Loop-control statement kind.
@@ -171,6 +173,21 @@ pub(crate) enum SemanticMessage {
         expected: usize,
         found: usize,
     },
+    InvalidLoopCounterType {
+        found: String,
+    },
+    InvalidLoopStepType {
+        found: String,
+    },
+    InvalidLoopStepValue {
+        found: String,
+    },
+    LoopCounterReadOnly {
+        name: String,
+    },
+    LoopCounterAddress {
+        name: String,
+    },
 }
 
 impl SemanticMessage {
@@ -220,6 +237,11 @@ impl SemanticMessage {
             Self::InvalidIndexBase { .. } => "E-T0035",
             Self::InitializerNotAllowed { .. } => "E-T0036",
             Self::InvalidStructInitializer { .. } => "E-T0037",
+            Self::InvalidLoopCounterType { .. } => "E-T0038",
+            Self::InvalidLoopStepType { .. } => "E-T0039",
+            Self::InvalidLoopStepValue { .. } => "E-T0040",
+            Self::LoopCounterReadOnly { .. } => "E-T0041",
+            Self::LoopCounterAddress { .. } => "E-T0042",
         }
     }
 
@@ -402,6 +424,21 @@ impl SemanticMessage {
             } => format!(
                 "initializer list for structure `{structure}` has {found} element(s), expected exactly {expected}"
             ),
+            Self::InvalidLoopCounterType { found } => format!(
+                "simplified-loop counters must have an integer type, found `{found}`"
+            ),
+            Self::InvalidLoopStepType { found } => format!(
+                "simplified-loop step must be an integer magnitude, found `{found}`"
+            ),
+            Self::InvalidLoopStepValue { found } => format!(
+                "simplified-loop step must be strictly positive, found `{found}`"
+            ),
+            Self::LoopCounterReadOnly { name } => {
+                format!("loop counter `{name}` is read-only inside the loop")
+            }
+            Self::LoopCounterAddress { name } => format!(
+                "the address of loop counter `{name}` cannot be taken inside the loop"
+            ),
         }
     }
 
@@ -557,6 +594,21 @@ impl SemanticMessage {
             } => format!(
                 "la liste d'initialisation de la structure `{structure}` contient {found} élément(s), {expected} attendu(s)"
             ),
+            Self::InvalidLoopCounterType { found } => format!(
+                "le compteur d'une boucle simplifiée doit avoir un type entier, trouvé `{found}`"
+            ),
+            Self::InvalidLoopStepType { found } => format!(
+                "le pas d'une boucle simplifiée doit être une magnitude entière, trouvé `{found}`"
+            ),
+            Self::InvalidLoopStepValue { found } => format!(
+                "le pas d'une boucle simplifiée doit être strictement positif, trouvé `{found}`"
+            ),
+            Self::LoopCounterReadOnly { name } => format!(
+                "le compteur de boucle `{name}` est en lecture seule dans la boucle"
+            ),
+            Self::LoopCounterAddress { name } => format!(
+                "l'adresse du compteur de boucle `{name}` ne peut pas être prise dans la boucle"
+            ),
         }
     }
 }
@@ -567,6 +619,7 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::Parameter => "parameter",
         SymbolKind::Function => "function",
         SymbolKind::EntryPoint => "entry point",
+        SymbolKind::LoopCounter => "loop counter",
     }
 }
 
@@ -576,6 +629,7 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::Parameter => "paramètre",
         SymbolKind::Function => "fonction",
         SymbolKind::EntryPoint => "point d'entrée",
+        SymbolKind::LoopCounter => "compteur de boucle",
     }
 }
 
@@ -585,6 +639,8 @@ fn context_english(context: TypeContext) -> &'static str {
         TypeContext::Assignment => "this assignment",
         TypeContext::Argument => "this argument",
         TypeContext::Return => "this return",
+        TypeContext::LoopRange => "this loop range value",
+        TypeContext::LoopStep => "this loop step",
     }
 }
 
@@ -594,6 +650,8 @@ fn context_french(context: TypeContext) -> &'static str {
         TypeContext::Assignment => "cette affectation",
         TypeContext::Argument => "cet argument",
         TypeContext::Return => "ce retour",
+        TypeContext::LoopRange => "cette valeur de plage de boucle",
+        TypeContext::LoopStep => "ce pas de boucle",
     }
 }
 

@@ -136,6 +136,7 @@ pub enum Stmt {
     While(WhileStmt),
     For(Box<ForStmt>),
     DoWhile(DoWhileStmt),
+    SimplifiedLoop(Box<SimplifiedLoopStmt>),
     Break(BreakStmt),
     Continue(ContinueStmt),
 }
@@ -186,6 +187,30 @@ pub enum ForInitializer {
 pub struct DoWhileStmt {
     pub body: Block,
     pub condition: Expr,
+    pub span: Span,
+}
+
+/// `boucle (de 0 a 4) { ... }` / `loop (from 0 to 4) { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimplifiedLoopStmt {
+    /// Explicit counter declaration; `None` means the implicit
+    /// `compter`/`counter` binding.
+    pub counter: Option<LoopCounterDecl>,
+    pub start: Expr,
+    pub end: Expr,
+    pub step: Option<Expr>,
+    pub body: Block,
+    /// Span of the `boucle`/`loop` keyword.
+    pub loop_span: Span,
+    pub span: Span,
+}
+
+/// Explicit counter declaration in a simplified-loop header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopCounterDecl {
+    pub ty: TypeRef,
+    pub name: String,
+    pub name_span: Span,
     pub span: Span,
 }
 

@@ -98,7 +98,9 @@ Milestone numbers refer to the Master Development Specification v1.0.
   **ADR-026** (comparison semantics), **ADR-027** (logical operators) and
   **ADR-028** (loop lowering/definite returns), **ADR-029** (control-flow state
   analysis), **ADR-030** (rollback recovery), **ADR-031** (fixed arrays),
-  **ADR-032** (structures) and **ADR-033** (aggregate lowering/bounds) added.
+  **ADR-032** (structures), **ADR-033** (aggregate lowering/bounds),
+  **ADR-034** (case sensitivity/registry) and **ADR-035** (simplified range
+  iteration) added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
 
@@ -138,6 +140,24 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Tests at M07 local gate: **337**.
 
 ## [Unreleased]
+
+### Added — DO009 case sensitivity, registry and simplified iteration
+
+- Full case-sensitive vocabulary: keywords, type names, intrinsics,
+  identifiers, functions, structures, fields and Prelude exports. Canonical
+  pointer capitalization is preserved; identifiers are never normalized.
+- `E-P0112` localized incorrect-keyword-capitalization suggestions in
+  keyword-required positions, without rejecting keyword-like identifiers.
+- Centralized classified vocabulary registry covering reserved keywords,
+  contextual words/identifiers, primitive types, intrinsics, Prelude functions,
+  reserved future features and proposed vocabulary.
+- Native `boucle`/`loop` range iteration with inclusive endpoints, automatic
+  direction, positive custom steps, automatic or explicit integer counters,
+  exactly-once range evaluation, read-only lexical counters and overflow-safe
+  boundary termination.
+- New diagnostics `E-T0038`…`E-T0042` and runtime `E-R0011`.
+- Bilingual simplified-loop and simplified student-management examples.
+- Tests at DO009 local gate: **372**.
 
 ### Added
 

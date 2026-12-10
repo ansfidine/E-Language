@@ -103,7 +103,21 @@ run_success tests/native/sanitizer_aggregates.e \
 '22
 2
 ' sanitizer-aggregates
+run_success tests/native/sanitizer_simplified_loops.e \
+'2147483645
+2147483646
+2147483647
+5
+3
+1
+0
+1
+3
+4
+0
+' sanitizer-simplified-loops
 run_runtime_error tests/native/sanitizer_bounds.e E-R0010 sanitizer-bounds
+run_runtime_error tests/native/sanitizer_loop_step.e E-R0011 sanitizer-loop-step
 
 run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
 run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow

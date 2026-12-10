@@ -25,6 +25,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_NEGATION_OVERFLOW: return "débordement lors de la négation entière";
         case EC_R_INVALID_CONVERSION: return "conversion hors limites ou valeur non finie";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "indice de tableau hors bornes";
+        case EC_R_INVALID_LOOP_STEP: return "pas de boucle invalide (doit être strictement positif)";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -39,6 +40,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_NEGATION_OVERFLOW: return "integer negation overflow";
         case EC_R_INVALID_CONVERSION: return "conversion out of range or non-finite value";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "array index out of bounds";
+        case EC_R_INVALID_LOOP_STEP: return "invalid loop step (must be strictly positive)";
         default: return "unknown runtime error";
 "#
         }
@@ -105,7 +107,8 @@ enum {
     EC_R_MIN_REM_NEG_ONE,
     EC_R_NEGATION_OVERFLOW,
     EC_R_INVALID_CONVERSION,
-    EC_R_INDEX_OUT_OF_BOUNDS
+    EC_R_INDEX_OUT_OF_BOUNDS,
+    EC_R_INVALID_LOOP_STEP
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -120,6 +123,7 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_NEGATION_OVERFLOW: return "E-R0008";
         case EC_R_INVALID_CONVERSION: return "E-R0009";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "E-R0010";
+        case EC_R_INVALID_LOOP_STEP: return "E-R0011";
         default: return "E-R9999";
     }
 }
@@ -142,6 +146,39 @@ EC_RUNTIME_FN size_t ec_check_index(int64_t index, size_t length,
     }
     return (size_t)index;
 }
+
+#define EC_DEFINE_STEP_CHECK(SUFFIX, TYPE) \
+EC_RUNTIME_FN TYPE ec_check_step_##SUFFIX(TYPE step, const char *file, int line) { \
+    if (step <= 0) { \
+        ec_runtime_fail(EC_R_INVALID_LOOP_STEP, file, line); \
+    } \
+    return step; \
+}
+
+EC_RUNTIME_FN uint8_t ec_check_step_u8(uint8_t step, const char *file, int line) {
+    if (step == 0u) {
+        ec_runtime_fail(EC_R_INVALID_LOOP_STEP, file, line);
+    }
+    return step;
+}
+
+EC_DEFINE_STEP_CHECK(i16, int16_t)
+EC_DEFINE_STEP_CHECK(i32, int32_t)
+EC_DEFINE_STEP_CHECK(i64, int64_t)
+
+#define EC_DEFINE_STEP_FITS(SUFFIX, TYPE, UTYPE) \
+EC_RUNTIME_FN bool ec_step_fits_##SUFFIX(TYPE current, TYPE limit, TYPE step, \
+                                         bool ascending) { \
+    if (ascending) { \
+        return (UTYPE)step <= (UTYPE)((UTYPE)limit - (UTYPE)current); \
+    } \
+    return (UTYPE)step <= (UTYPE)((UTYPE)current - (UTYPE)limit); \
+}
+
+EC_DEFINE_STEP_FITS(u8, uint8_t, uint8_t)
+EC_DEFINE_STEP_FITS(i16, int16_t, uint16_t)
+EC_DEFINE_STEP_FITS(i32, int32_t, uint32_t)
+EC_DEFINE_STEP_FITS(i64, int64_t, uint64_t)
 
 #define EC_HAS_BUILTIN_OVERFLOW 0
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(EC_FORCE_PORTABLE_ARITH)

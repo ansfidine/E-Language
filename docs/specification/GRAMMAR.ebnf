@@ -4,14 +4,16 @@
    Status: DRAFT for M01 review. Only rules marked APPROVED are frozen.
    Rules marked PENDING must not be implemented.
 
-   M07 implementation note: the parser and type checker implement declarations,
+   M07/DO009 implementation note: the parser and type checker implement declarations,
    statements, pointer types/intrinsics, primitive/pointer/array/structure types,
    arithmetic (+ - * / %), unary + -, function calls, explicit conversions,
    comparisons, logical operators, control flow, fixed-size arrays, nominal
-   structures, positional initializer lists, indexing and member access.
+   structures, positional initializer lists, indexing and member access,
+   case-sensitive vocabulary, simplified range iteration (`boucle`/`loop`) and
+   checked step/range lowering.
    Bitwise operators, constants, read, file writing, null, unions, enums, aliases,
    pointer arithmetic and aggregate function boundaries are rejected explicitly.
-   Runtime overflow and bounds checks and code generation are M05/M07.
+   Runtime overflow, bounds and step checks and code generation are M05/M07/DO009.
 
    Basic programs require no include and `lib.eh` is optional (ADR-018). The
    ELib Prelude is automatically available. Quoted include paths and module
@@ -103,9 +105,15 @@ statement           = declaration
                     | while_statement
                     | for_statement
                     | do_while_statement
+                    | simplified_loop_statement
                     | break_statement
                     | continue_statement
                     | block ;
+
+(* Simplified-loop header words `de/from`, `a/to` and `pas/step` are
+   contextual: they are recognized only in this production and remain ordinary
+   identifiers elsewhere. `a` MUST remain usable as a variable. `compter` and
+   `counter` are contextual identifiers for the implicit counter. *)
 
 (* PENDING statement forms:
      choisir/cas/defaut (switch), lire (OQ-08), fixe/const (OQ-07),
@@ -154,6 +162,14 @@ assignment_no_semicolon
 do_while_statement  = ( "faire" | "do" ), block,
                       ( "tantque" | "while" ),
                       "(", expression, ")", ";" ;                (* M06 *)
+
+simplified_loop_statement
+                    = ( "boucle" | "loop" ), "(",
+                      [ ( "definir" | "define" ), type, identifier ],
+                      ( "de" | "from" ), expression,
+                      ( "a" | "to" ), expression,
+                      [ ( "pas" | "step" ), expression ],
+                      ")", block ;                               (* DO009 *)
 
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)

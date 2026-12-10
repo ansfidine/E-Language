@@ -1,8 +1,8 @@
 # Bilingual Keyword and Vocabulary Registry — v0.3
 
 **Status:** DO009 §30–§31 audit. Case sensitivity is approved and enforced.
-Simplified-loop vocabulary is approved and reserved; execution grammar is
-implemented in Phase E (ADR-035) and is not part of this correction commit.
+Simplified-loop vocabulary and execution contract are approved and implemented
+(ADR-035).
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` — one
 centralized `REGISTRY` table. There is no second keyword dictionary.
 **Lexical matching:** exact, case-sensitive string equality in the active
@@ -138,13 +138,13 @@ contract is confirmed and implemented in ADR-035.
 
 | French | English | Token / identity | Class | Scope | Status | Milestone | Identifier conflicts |
 |---|---|---|---|---|---|---|---|
-| `boucle` | `loop` | `TokenKind::Loop` | reserved keyword | loop header | reserved (grammar pending Phase E) | DO009 | `Boucle`/`Loop` remain ordinary identifiers. |
-| `de` | `from` | loop-start marker | contextual keyword | loop header | approved pending grammar | DO009 | Ordinary identifier outside a loop header. |
-| `a` | `to` | loop-end marker | contextual keyword | loop header | approved pending grammar | DO009 | **Must remain an ordinary identifier**, including `integer a`. |
-| `pas` | `step` | step marker | contextual keyword | loop header | approved pending grammar | DO009 | Ordinary identifier outside a loop header. |
-| `compter` | `counter` | implicit loop counter | contextual identifier | automatic loop body | approved pending grammar | DO009 | Ordinary identifier outside automatic loops; implicitly shadowed inside. |
+| `boucle` | `loop` | `TokenKind::Loop` | reserved keyword | loop header | implemented | DO009 | `Boucle`/`Loop` remain ordinary identifiers. |
+| `de` | `from` | loop-start marker | contextual keyword | loop header | implemented | DO009 | Ordinary identifier outside a loop header. |
+| `a` | `to` | loop-end marker | contextual keyword | loop header | implemented | DO009 | **Must remain an ordinary identifier**, including `integer a`. |
+| `pas` | `step` | step marker | contextual keyword | loop header | implemented | DO009 | Ordinary identifier outside a loop header. |
+| `compter` | `counter` | implicit loop counter | contextual identifier | automatic loop body | implemented | DO009 | Ordinary identifier outside automatic loops; implicitly shadowed inside. |
 
-Collision policy (to be tested with the Phase E implementation):
+Collision policy (implemented and tested):
 
 - ordinary `counter`/`compter` identifiers are allowed outside automatic loops;
 - the implicit counter shadows an enclosing ordinary identifier;

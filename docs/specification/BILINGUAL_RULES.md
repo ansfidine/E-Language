@@ -2,9 +2,9 @@
 
 **Status:** Approved architecture (ADR-003, Master Specification §5).
 **Implementation status:** lexer token parity, parser/AST parity, M04.1
-symbol-resolution parity, M04.2 type/acceptance parity and DO009
-case-sensitive registry parity are implemented and test-enforced for the
-supported subset.
+symbol-resolution parity, M04.2 type/acceptance parity and DO009 case-sensitive
+registry/iteration parity are implemented and test-enforced for the supported
+subset.
 
 ## 1. The parity contract
 

@@ -120,21 +120,6 @@ macro_rules! reserved {
     };
 }
 
-macro_rules! reserved_pending_token {
-    ($fr:expr, $en:expr, $kind:expr, $milestone:expr, $conflicts:expr) => {
-        Keyword {
-            french: $fr,
-            english: $en,
-            token: Some($kind),
-            class: KeywordClass::Reserved,
-            scope: KeywordScope::Global,
-            status: KeywordStatus::Reserved,
-            milestone: $milestone,
-            conflicts: $conflicts,
-        }
-    };
-}
-
 macro_rules! reserved_future {
     ($fr:expr, $en:expr, $kind:expr, $milestone:expr, $conflicts:expr) => {
         Keyword {
@@ -483,12 +468,12 @@ pub const REGISTRY: &[Keyword] = &[
         "reserved for constants"
     ),
     // --- Simplified loop vocabulary (DO009) ------------------------------
-    reserved_pending_token!(
+    reserved!(
         "boucle",
         "loop",
         TokenKind::Loop,
         "DO009",
-        "`Boucle`/`Loop` remain ordinary identifiers; grammar awaits Phase E"
+        "`Boucle`/`Loop` remain ordinary identifiers"
     ),
     contextual!(
         "de",

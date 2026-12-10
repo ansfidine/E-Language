@@ -1437,6 +1437,267 @@ fn incorrect_keyword_capitalization_is_rejected_with_a_suggestion() {
 }
 
 #[test]
+fn simplified_loop_reference_examples_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let mut outputs = Vec::new();
+    for relative in [
+        "examples/en/simplified_loops.e",
+        "examples/fr/simplified_loops.e",
+    ] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run simplified loop example");
+        assert!(
+            output.status.success(),
+            "{relative} stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        outputs.push(String::from_utf8_lossy(&output.stdout).to_string());
+    }
+    assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(
+        outputs[0],
+        "ascending\n0\n1\n2\n3\n4\n\
+         descending\n5\n4\n3\n2\n1\n\
+         step\n0\n2\n4\n6\n8\n10\n\
+         explicit\n1\n2\n3\n\
+         nested\n1\n2\n3\n2\n4\n6\n"
+    );
+}
+
+#[test]
+fn simplified_loop_boundaries_and_non_divisible_ranges() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-boundaries",
+        r#"@lang en;
+function main() {
+    loop (from 2147483645 to 2147483647) { display counter; }
+    loop (from -2147483646 to -2147483648) { display counter; }
+    loop (from 7 to 7) { display counter; }
+    loop (from 2147483640 to 2147483647 step 5) { display counter; }
+    loop (from 0 to 10 step 3) { display counter; }
+    loop (define byte b from 250 to 255 step 2) { display b; }
+    loop (define byte b from 5 to 1 step 2) { display b; }
+    loop (define long l from 9223372036854775805 to 9223372036854775807) { display l; }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(
+        &output,
+        "2147483645\n2147483646\n2147483647\n\
+         -2147483646\n-2147483647\n-2147483648\n\
+         7\n\
+         2147483640\n2147483645\n\
+         0\n3\n6\n9\n\
+         250\n252\n254\n\
+         5\n3\n1\n\
+         9223372036854775805\n9223372036854775806\n9223372036854775807\n",
+    );
+}
+
+#[test]
+fn simplified_loop_break_continue_and_return_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-control",
+        r#"@lang en;
+function integer find(integer limit) {
+    loop (from 0 to limit) {
+        if (counter == 2) { return multiplication(counter, 10); }
+    }
+    return -1;
+}
+function main() {
+    loop (from 0 to 5) {
+        if (counter == 2) { continue; }
+        display counter;
+    }
+    loop (from 0 to 5) {
+        if (counter == 3) { break; }
+        display counter;
+    }
+    loop (from 0 to 6 step 2) {
+        if (counter == 4) { continue; }
+        display counter;
+    }
+    display find(5);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n3\n4\n5\n0\n1\n2\n0\n2\n6\n20\n");
+}
+
+#[test]
+fn simplified_loop_range_expressions_are_evaluated_once_in_order() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-once",
+        r#"@lang en;
+function integer bump(Pointer<integer> value) {
+    PointerValue(value) = PointerValue(value) + 1;
+    return PointerValue(value);
+}
+function main() {
+    define integer count = 0;
+    define Pointer<integer> pointer = PointerAddress(count);
+    loop (from bump(pointer) to bump(pointer) step bump(pointer)) {
+        display counter;
+        define integer ignored = bump(pointer);
+    }
+    display count;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "1\n4\n");
+}
+
+#[test]
+fn simplified_loop_non_positive_runtime_steps_fail_with_e_r0011() {
+    if !ensure_native() {
+        return;
+    }
+    for (label, step) in [("zero", "0"), ("negative", "-1")] {
+        let source = format!(
+            "@lang en;\nfunction main() {{ define integer stepValue = {step}; loop (from 0 to 3 step stepValue) {{ display counter; }} return 0; }}\n"
+        );
+        let output = run_source(&format!("loop-step-{label}"), &source);
+        assert!(!output.status.success(), "{label} step succeeded");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("E-R0011"), "{stderr}");
+    }
+}
+
+#[test]
+fn simplified_loop_student_management_examples_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = ec()
+        .arg("run")
+        .arg(fixture("examples/en/student_management_simplified.e"))
+        .output()
+        .expect("run English simplified student management");
+    assert!(
+        english.status.success(),
+        "{}",
+        String::from_utf8_lossy(&english.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&english.stdout),
+        "Steve\nPassed\nMaria\nPassed\nAlex\nFailed\nTotal passed:\n2\n"
+    );
+
+    let french = ec()
+        .arg("run")
+        .arg(fixture("examples/fr/student_management_simplified.e"))
+        .output()
+        .expect("run French simplified student management");
+    assert!(
+        french.status.success(),
+        "{}",
+        String::from_utf8_lossy(&french.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&french.stdout),
+        "Steve\nAdmis\nMaria\nAdmis\nAlex\nNon admis\nTotal admis :\n2\n"
+    );
+}
+
+#[test]
+fn traditional_and_simplified_loops_coexist() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-coexist",
+        r#"@lang en;
+function main() {
+    for (define integer i = 0; i < 3; i = i + 1) { display i; }
+    loop (from 0 to 2) { display counter; }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n2\n0\n1\n2\n");
+}
+
+#[test]
+fn simplified_loop_counter_scope_and_shadowing() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-scope",
+        r#"@lang en;
+function main() {
+    define integer counter = 99;
+    loop (from 0 to 1) { display counter; }
+    display counter;
+    loop (define integer i from 1 to 2) {
+        display i;
+        loop (from 3 to 4) { display counter; }
+        display i;
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n99\n1\n3\n4\n1\n2\n3\n4\n2\n");
+}
+
+#[test]
+fn contextual_loop_words_remain_ordinary_identifiers() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "loop-context-en",
+        r#"@lang en;
+function main() {
+    define integer from = 1;
+    define integer to = 3;
+    define integer step = 1;
+    loop (from 0 to to step step) { display counter; }
+    loop (from from to to) { display counter; }
+    display from + to + step;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "0\n1\n2\n3\n1\n2\n3\n5\n");
+
+    let french = run_source(
+        "loop-context-fr",
+        r#"@lang fr;
+fonction principal() {
+    definir entier de = 1;
+    definir entier a = 3;
+    definir entier pas = 1;
+    boucle (de 0 a a pas pas) { afficher compter; }
+    boucle (de de a a) { afficher compter; }
+    afficher de + a + pas;
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "0\n1\n2\n3\n1\n2\n3\n5\n");
+}
+
+#[test]
 fn case_sensitive_structure_fields_and_function_names_execute() {
     if !ensure_native() {
         return;
@@ -1461,4 +1722,27 @@ function main() {
 "#,
     );
     assert_stdout(&output, "20\n10\n3\n");
+}
+
+#[test]
+fn simplified_loop_debug_and_release_are_equivalent() {
+    if !ensure_native() {
+        return;
+    }
+    let source = fixture("examples/en/simplified_loops.e");
+    let debug = ec()
+        .arg("run")
+        .arg(&source)
+        .arg("--debug")
+        .output()
+        .expect("debug");
+    let release = ec()
+        .arg("run")
+        .arg(&source)
+        .arg("--release")
+        .output()
+        .expect("release");
+    assert!(debug.status.success());
+    assert!(release.status.success());
+    assert_eq!(debug.stdout, release.stdout);
 }

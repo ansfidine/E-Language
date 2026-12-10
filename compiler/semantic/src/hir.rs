@@ -79,6 +79,7 @@ pub enum HirStmt {
     While(HirWhile),
     For(Box<HirFor>),
     DoWhile(HirDoWhile),
+    SimplifiedLoop(HirSimplifiedLoop),
     Break(HirBreak),
     Continue(HirContinue),
 }
@@ -130,6 +131,21 @@ pub enum HirForInitializer {
 pub struct HirDoWhile {
     pub body: HirBlock,
     pub condition: HirExpr,
+    pub span: Span,
+}
+
+/// Typed simplified range loop (`boucle` / `loop`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirSimplifiedLoop {
+    pub counter: SymbolId,
+    pub counter_name: String,
+    pub counter_ty: TypeId,
+    pub implicit_counter: bool,
+    pub start: HirExpr,
+    pub end: HirExpr,
+    pub step: Option<HirExpr>,
+    pub body: HirBlock,
+    pub loop_span: Span,
     pub span: Span,
 }
 

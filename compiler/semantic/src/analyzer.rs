@@ -22,7 +22,7 @@ use crate::flow::{block_can_complete, block_guarantees_return, statement_can_com
 use crate::hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
-    HirInitializer, HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
+    HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
 };
 use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
@@ -628,6 +628,9 @@ impl Analyzer {
             ast::Stmt::DoWhile(statement) => {
                 HirStmt::DoWhile(self.analyze_do_while(statement, scope, return_type))
             }
+            ast::Stmt::SimplifiedLoop(statement) => {
+                HirStmt::SimplifiedLoop(self.analyze_simplified_loop(statement, scope, return_type))
+            }
             ast::Stmt::Break(statement) => {
                 if self.loop_depth == 0 {
                     self.report(
@@ -1048,6 +1051,114 @@ impl Analyzer {
         }
     }
 
+    fn analyze_simplified_loop(
+        &mut self,
+        statement: &ast::SimplifiedLoopStmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirSimplifiedLoop {
+        let counter_ty = match &statement.counter {
+            None => self.types.primitive(Primitive::Integer),
+            Some(counter) => {
+                let declared = self.lower_type(&counter.ty);
+                if self.types.is_error(declared) {
+                    self.types.error()
+                } else if !self.types.is_integer(declared) {
+                    self.report(
+                        SemanticMessage::InvalidLoopCounterType {
+                            found: self.type_name(declared),
+                        },
+                        counter.ty.span,
+                    );
+                    self.types.error()
+                } else {
+                    declared
+                }
+            }
+        };
+
+        // Range expressions are evaluated once, in source order, in the
+        // enclosing scope. The counter is not visible here.
+        let start = self.check_expr(&statement.start, scope, Some(counter_ty));
+        let start = self.coerce(
+            start,
+            counter_ty,
+            TypeContext::LoopRange,
+            statement.start.span(),
+        );
+        let end = self.check_expr(&statement.end, scope, Some(counter_ty));
+        let end = self.coerce(
+            end,
+            counter_ty,
+            TypeContext::LoopRange,
+            statement.end.span(),
+        );
+        let step = statement.step.as_ref().map(|step| {
+            let checked = self.check_expr(step, scope, Some(counter_ty));
+            if !self.types.is_error(checked.ty) && !self.types.is_integer(checked.ty) {
+                let found = self.type_name(checked.ty);
+                self.report(SemanticMessage::InvalidLoopStepType { found }, step.span());
+                return self.error_expr(step.span());
+            }
+            let checked = self.coerce(checked, counter_ty, TypeContext::LoopStep, step.span());
+            if let Some(ConstValue::Int(value)) = self.const_value(&checked) {
+                if value <= 0 {
+                    self.report(
+                        SemanticMessage::InvalidLoopStepValue {
+                            found: value.to_string(),
+                        },
+                        step.span(),
+                    );
+                }
+            }
+            checked
+        });
+
+        let (counter_name, counter_span, implicit_counter) = match &statement.counter {
+            Some(counter) => (counter.name.clone(), counter.name_span, false),
+            None => (
+                match self.language() {
+                    LanguageMode::French => "compter".to_string(),
+                    LanguageMode::English => "counter".to_string(),
+                },
+                statement.loop_span,
+                true,
+            ),
+        };
+
+        // The counter shares the body block scope so a declaration with the
+        // same name is a duplicate declaration, and so it disappears after the
+        // loop. Nested loops create nested body scopes and naturally shadow.
+        let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+        let counter = self.declare_symbol(
+            body_scope,
+            &counter_name,
+            SymbolKind::LoopCounter,
+            counter_span,
+            Some(counter_ty),
+        );
+        let before = self.pointer_origins.clone();
+        self.loop_depth += 1;
+        let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
+        self.loop_depth -= 1;
+        if let Some(exit) = self.pointer_loop_exit(&body, None, &before, true) {
+            self.pointer_origins = exit;
+        }
+
+        HirSimplifiedLoop {
+            counter,
+            counter_name,
+            counter_ty,
+            implicit_counter,
+            start,
+            end,
+            step,
+            body,
+            loop_span: statement.loop_span,
+            span: statement.span,
+        }
+    }
+
     fn analyze_for(
         &mut self,
         statement: &ast::ForStmt,
@@ -1126,6 +1237,12 @@ impl Analyzer {
                     Some(symbol) => (Some(symbol.kind), symbol.type_id),
                     None => (None, None),
                 };
+                if matches!(kind, Some(SymbolKind::LoopCounter)) {
+                    self.report(
+                        SemanticMessage::LoopCounterReadOnly { name: name.clone() },
+                        *span,
+                    );
+                }
                 let ty = if matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
                     self.report(SemanticMessage::InvalidAssignmentTarget, *span);
                     self.types.error()
@@ -2053,6 +2170,13 @@ impl Analyzer {
                     Some(symbol) => (symbol.kind, symbol.type_id),
                     None => (SymbolKind::Variable, None),
                 };
+                if kind == SymbolKind::LoopCounter {
+                    self.report(
+                        SemanticMessage::LoopCounterAddress { name: name.clone() },
+                        *operand_span,
+                    );
+                    return self.error_expr(span);
+                }
                 if !matches!(kind, SymbolKind::Variable | SymbolKind::Parameter) {
                     self.report(
                         SemanticMessage::InvalidPointerOperation {
@@ -2357,6 +2481,11 @@ impl Analyzer {
             HirStmt::DoWhile(statement) => {
                 *state = self.loop_pointer_exit(&statement.body, None, state);
             }
+            HirStmt::SimplifiedLoop(statement) => {
+                if let Some(exit) = self.pointer_loop_exit(&statement.body, None, state, true) {
+                    *state = exit;
+                }
+            }
             HirStmt::Return(_) | HirStmt::Break(_) | HirStmt::Continue(_) | HirStmt::Display(_) => {
             }
         }
@@ -2578,6 +2707,10 @@ impl Analyzer {
                 }
             }
             HirStmt::DoWhile(statement) => PointerOutcomes {
+                normal: self.pointer_loop_exit(&statement.body, None, state, true),
+                ..PointerOutcomes::default()
+            },
+            HirStmt::SimplifiedLoop(statement) => PointerOutcomes {
                 normal: self.pointer_loop_exit(&statement.body, None, state, true),
                 ..PointerOutcomes::default()
             },
@@ -3306,6 +3439,7 @@ fn statement_span(statement: &HirStmt) -> Span {
         HirStmt::While(statement) => statement.span,
         HirStmt::For(statement) => statement.span,
         HirStmt::DoWhile(statement) => statement.span,
+        HirStmt::SimplifiedLoop(statement) => statement.span,
         HirStmt::Break(statement) => statement.span,
         HirStmt::Continue(statement) => statement.span,
     }

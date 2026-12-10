@@ -241,6 +241,30 @@ M05 policy (tested):
   the nearest enclosing loop.
 - Invalid comparison/logical operands use `E-T0022`/`E-T0023`.
 
+## 9.4 Simplified iteration typing (DO009)
+
+- `boucle`/`loop` introduces a scoped read-only counter: `compter`/`counter`
+  implicitly, or an explicit `definir`/`define` declaration.
+- Explicit counter types are `byte`, `short`, `integer` and `long`; the implicit
+  counter is `integer`. Character, floating, pointer and aggregate counters are
+  rejected (`E-T0038`).
+- Start, end and step expressions are checked against the counter type and
+  evaluated once in source order; the counter is not visible in those
+  expressions.
+- Steps are integer magnitudes. Zero/negative constants are rejected
+  (`E-T0040`); non-constant non-positive values abort at runtime (`E-R0011`).
+  Floating-point ranges are not implemented.
+- Counters are read-only: assignment and address-taking produce
+  `E-T0041`/`E-T0042`.
+- The counter shares the body block scope, so redeclaration is `E-S0001`;
+  nested loops shadow and restore correctly, and no counter remains visible
+  after the loop.
+- Control-flow analysis is conservative for definite returns. Pointer
+  provenance uses the same fixed-point body/continue/break analysis as other
+  loops.
+- Advancement is overflow-safe: the generated C checks whether the positive
+  step fits inside the remaining unsigned distance before adding/subtracting.
+
 ## 10. Typed HIR
 
 Every expression carries a resolved `TypeId`; identifiers carry symbols; calls
@@ -256,10 +280,11 @@ range, arithmetic operands, constant overflow, division by zero, conversions,
 pointer operations, display types, return validation, calls and assignment
 targets. French/English messages share codes, spans, severities and exit status.
 
-M07 type diagnostics use `E-T0024`…`E-T0037` for array length/arity/index,
+M07/DO009 type diagnostics use `E-T0024`…`E-T0042` for array length/arity/index,
 structures, fields, aggregate layout/use, missing scalar initialization and
 member access. M05 runtime failures use `E-R0001`…`E-R0009`; M07 adds
-`E-R0010` for array-bounds failure. Runtime messages are localized and include
+`E-R0010` for array-bounds failure and `E-R0011` for an invalid runtime loop
+step. Runtime messages are localized and include
 the original EC file/line and exit status `1`. Native backend rejections use
 `E-C0001`…`E-C0008`. Compile-time and runtime diagnostics are explicitly
 distinguished.

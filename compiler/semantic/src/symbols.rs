@@ -47,6 +47,8 @@ pub enum SymbolKind {
     Parameter,
     Function,
     EntryPoint,
+    /// Implicit or explicit read-only simplified-loop counter.
+    LoopCounter,
 }
 
 /// A declared symbol with its declaration provenance.

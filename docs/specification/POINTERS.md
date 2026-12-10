@@ -133,6 +133,8 @@ functions:
 - Pointer arithmetic, pointer comparisons, casts and null pointers remain
   unsupported. Array indexing is checked separately and does not create a
   pointer.
+- Simplified-loop counters are read-only; taking their address is rejected with
+  `E-T0042` so the read-only contract cannot be bypassed (`ADR-035`).
 
 ## 5. Memory management (future)
 

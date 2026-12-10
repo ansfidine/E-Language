@@ -1,9 +1,9 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/m07-aggregates` from the DO008
-correction gate `74b4d96` on `feature/m06-control-flow` (M06 structured control
-flow based on the hardened `feature/compiler-semantic` M05 baseline `be3c276`)
+**Branch of record for this work:** `feature/do009-case-keywords` from M07
+`931157f` (DO008 aggregates; M06 corrections at `74b4d96`; M05 hardening
+baseline `be3c276`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -11,7 +11,8 @@ conversions, calls, Prelude, typed HIR) + DO006 corrections + M05 (C17 backend,
 checked runtime, native execution) + DO007 hardening + M06 (conditions,
 comparisons, logical operators, loops, break/continue, definite returns) +
 DO008 M06 corrections + M07 (fixed arrays, checked bounds, structures, nested
-aggregates, student-management example).
+aggregates, student-management example) + DO009 (case-sensitive vocabulary,
+centralized registry, simplified `boucle`/`loop` iteration).
 
 ## 1. Snapshot
 
@@ -23,18 +24,20 @@ aggregates, student-management example).
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
-| Bilingual lexer | Done (M02/M06 vocabulary, 42 keywords) | `ec-lexer`, 72 unit tests + 5 parity tests |
+| Bilingual lexer | Done (M02/M06/M07/DO009 vocabulary, 43 keywords) | `ec-lexer`, 76 unit tests + 5 parity tests; centralized classified registry |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 46 native tests |
-| Parser / AST (M03, M03.1, M04.2, M07) | **Implemented** | `ec-ast` + `ec-parser`; 38 unit tests + 7 bilingual AST parity tests; arithmetic/calls/conversions/aggregates |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (92 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns, arrays/structures |
-| C17 backend (M05/M06/M07) | **Implemented (supported subset)** | `ec-codegen` (23 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, aggregates, bounds checks, source mapping |
-| Native execution | **Implemented and tested locally** | 46 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, aggregates, runtime traps |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009) | **Implemented** | `ec-ast` + `ec-parser`; 44 unit tests + 8 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (102 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns, arrays/structures, simplified-loop counters/steps |
+| C17 backend (M05/M06/M07/DO009) | **Implemented (supported subset)** | `ec-codegen` (24 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, aggregates, bounds/step checks, simplified loops, source mapping |
+| Native execution | **Implemented and tested locally** | 59 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, aggregates, simplified iteration, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
+| Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
+| Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v0.3 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-033 | `docs/adr/` |
+| ADRs | ADR-001 … ADR-035 | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
@@ -43,13 +46,13 @@ Quality gates — all passing locally at the M07 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  337 tests PASS
+cargo test --workspace                                  372 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 1 CLI unit, 46 native execution, 23 codegen
-unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 38 parser unit,
-7 parser bilingual parity, 92 semantic unit, 5 type-table unit.
+Test detail: 38 CLI integration, 1 CLI unit, 59 native execution, 24 codegen
+unit, 10 diagnostics unit, 76 lexer unit, 5 lexer parity, 44 parser unit,
+8 parser bilingual parity, 102 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -224,6 +227,35 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 38 parser unit,
   preserves staging and the backup recovery path; commit cleanup failures warn
   without deleting artifacts.
 - **Tests:** 322 total at the correction gate.
+
+### DO009 — Case sensitivity, keyword registry and simplified iteration
+
+- **Case sensitivity (ADR-034):** exact matching for keywords, type names,
+  intrinsics, identifiers, functions, structures, fields and Prelude exports.
+  `define`/`Define`/`DEFINE` are distinct; pointer capitalization is preserved.
+- **Intelligent diagnostics:** `E-P0112` localized capitalization suggestions
+  in keyword-required positions without rejecting keyword-like identifiers;
+  unknown type variants add a suggestion to `E-T0028`.
+- **Centralized registry:** one classified `REGISTRY` table covering reserved
+  keywords, contextual words, contextual identifiers, primitive types,
+  intrinsics, Prelude functions, reserved future features and proposed
+  vocabulary (ADR-034, `KEYWORDS.md`).
+- **Simplified iteration (ADR-035):** native `boucle`/`loop` range loops with
+  inclusive endpoints, automatic direction, positive custom steps, automatic
+  `compter`/`counter` or explicit typed counters, exactly-once range
+  evaluation, read-only lexical counters, checked step errors and
+  overflow-safe boundary termination. Traditional loops remain unchanged.
+- **Contextual vocabulary:** `de`/`from`, `a`/`to` and `pas`/`step` remain
+  ordinary identifiers outside loop headers; `a` is explicitly tested as a
+  variable.
+- **Diagnostics:** `E-T0038`…`E-T0042` for counter/step/read-only/address
+  errors and runtime `E-R0011`.
+- **Examples:** bilingual simplified-loop and simplified student-management
+  references; traditional examples retained.
+- **Tests:** 372 total: 76 lexer, 5 lexer parity, 44 parser, 8 parser parity,
+  102 semantic, 24 codegen, 59 native, plus diagnostics/types/CLI suites.
+- **CI:** pending push of the DO009 branch; local fmt/clippy/test/build and
+  ASan/UBSan pass.
 
 ### M07 — Fixed arrays and structures
 
@@ -446,14 +478,14 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review of the DO008 M06 corrections and M07 aggregate slice.
-2. Commit the M07 work on `feature/m07-aggregates`, push, and verify CI on
-   Ubuntu, macOS and Windows.
+1. Owner/architect review of DO009 case sensitivity, the registry and the
+   simplified-iteration slice.
+2. Commit/push DO009 and verify CI on Ubuntu, macOS and Windows.
 3. Review and merge the stacked PRs in order after explicit authorization; no
    merge has been performed. Retarget each PR to `develop` after the preceding
    merge and re-run CI.
 4. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
-5. Obtain owner decisions for M07 deferrals: designated initializers,
+5. Obtain owner decisions for remaining M07 deferrals: designated initializers,
    aggregate parameter/return ABI, array copy/assignment, pointer fields/null
    initialization and dynamic arrays.
 6. Resolve remaining gated items: dynamic strings (OQ-01), null (OQ-17), include

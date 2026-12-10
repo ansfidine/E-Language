@@ -30,6 +30,7 @@ pub(crate) enum ExpectedWhat {
 #[derive(Debug, Clone)]
 pub(crate) enum ParserMessage {
     Expected { what: ExpectedWhat, found: String },
+    ExpectedLoopWord { expected: String, found: String },
     UnsupportedControlFlow { keyword: String },
     UnsupportedStructure { keyword: String },
     UnsupportedConst,
@@ -47,7 +48,7 @@ impl ParserMessage {
     /// Stable, language-independent diagnostic code.
     pub(crate) fn code(&self) -> &'static str {
         match self {
-            Self::Expected { .. } => "E-P0001",
+            Self::Expected { .. } | Self::ExpectedLoopWord { .. } => "E-P0001",
             Self::UnsupportedControlFlow { .. } => "E-P0101",
             Self::UnsupportedStructure { .. } => "E-P0102",
             Self::UnsupportedConst => "E-P0103",
@@ -85,6 +86,9 @@ impl ParserMessage {
                 "expected {}, found {found}",
                 expected_english(*what)
             ),
+            Self::ExpectedLoopWord { expected, found } => {
+                format!("expected `{expected}` in the loop header, found {found}")
+            }
             Self::UnsupportedControlFlow { keyword } => format!(
                 "`{keyword}` is not supported in this control-flow subset (switch/case is deferred)"
             ),
@@ -126,6 +130,9 @@ impl ParserMessage {
             Self::Expected { what, found } => {
                 format!("attendu {}, trouvé {found}", expected_french(*what))
             }
+            Self::ExpectedLoopWord { expected, found } => format!(
+                "attendu `{expected}` dans l'en-tête de boucle, trouvé {found}"
+            ),
             Self::UnsupportedControlFlow { keyword } => format!(
                 "`{keyword}` n'est pas pris en charge dans ce sous-ensemble de flux de contrôle (choisir/cas est différé)"
             ),

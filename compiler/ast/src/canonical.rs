@@ -118,6 +118,7 @@ fn write_stmt(out: &mut String, statement: &Stmt) {
             out.push(')');
         }
         Stmt::For(statement) => write_for(out, statement),
+        Stmt::SimplifiedLoop(statement) => write_simplified_loop(out, statement),
         Stmt::DoWhile(statement) => {
             out.push_str("(do ");
             write_block(out, &statement.body);
@@ -169,6 +170,31 @@ fn write_for(out: &mut String, statement: &crate::ForStmt) {
     out.push(' ');
     if let Some(update) = &statement.update {
         write_assign(out, update);
+    } else {
+        out.push_str("(none)");
+    }
+    out.push(' ');
+    write_block(out, &statement.body);
+    out.push(')');
+}
+
+fn write_simplified_loop(out: &mut String, statement: &crate::SimplifiedLoopStmt) {
+    out.push_str("(range-loop ");
+    if let Some(counter) = &statement.counter {
+        out.push_str(&format!(
+            "(counter {} {}) ",
+            type_ref(&counter.ty),
+            counter.name
+        ));
+    } else {
+        out.push_str("(implicit-counter) ");
+    }
+    write_expr(out, &statement.start);
+    out.push(' ');
+    write_expr(out, &statement.end);
+    out.push(' ');
+    if let Some(step) = &statement.step {
+        write_expr(out, step);
     } else {
         out.push_str("(none)");
     }

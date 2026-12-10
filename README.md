@@ -23,12 +23,13 @@ concepts to learn.
 > typed pointers, arithmetic, comparisons, short-circuit logical operators,
 > conditionals, while/for/do loops, break/continue, recursion, conversions,
 > function calls, fixed-size arrays, nominal structures, nested aggregates,
-> checked array bounds and the integer ELib Prelude. Header-free programs require
-> no imports.
+> checked array bounds, checked simplified range iteration (`boucle`/`loop`) and
+> the integer ELib Prelude. Vocabulary is fully case-sensitive. Header-free
+> programs require no imports.
 >
 > Switch statements, dynamic arrays, unions/enums, pointer fields, dynamic
-> strings, file I/O, include resolution and general pointer operations remain
-> future milestones.
+> strings, file I/O, include resolution, floating-point ranges and general
+> pointer operations remain future milestones.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -161,8 +162,10 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [M06 control-flow record](docs/development/M06_CONTROL_FLOW.md) | Implemented conditions, comparisons, logical operators, loops and returns |
 | [DO008 integration plan](docs/development/INTEGRATION_PLAN_DO008.md) | M06 corrections and M07 aggregate implementation map |
 | [M07 aggregates record](docs/development/M07_AGGREGATES.md) | Fixed arrays, checked bounds, structures and student-management example |
+| [DO009 integration plan](docs/development/INTEGRATION_PLAN_DO009.md) | Case-sensitive vocabulary, registry and simplified-loop implementation map |
+| [M08 simplified iteration record](docs/development/M08_SIMPLIFIED_LOOPS.md) | `boucle`/`loop` grammar, scope, overflow safety and evidence |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…033) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…035) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -186,9 +189,10 @@ tests/             # Shared fixtures, native sanitizer programs
 Directories are added progressively — no empty placeholder crates.
 
 `examples/fr/` and `examples/en/` contain executable programs, including Hello
-World, types, functions, arithmetic/Prelude and bilingual student-management
-programs. `examples/reference/` keeps only future programs that still require
-unapproved features or imports.
+World, types, functions, arithmetic/Prelude, traditional loops, simplified
+iteration and bilingual student-management programs (including the simplified
+loop variant). `examples/reference/` keeps only future programs that still
+require unapproved features or imports.
 
 ## Building and using `ec`
 
@@ -237,9 +241,9 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 Not yet implemented: switch statements, bitwise/shift operators, dynamic
 arrays/VLAs, unions/enums/aliases, pointer fields, dynamic strings, file I/O,
-include/module resolution, pointer arithmetic/casts/null, aggregate
-parameters/returns, general pointer-lifetime analysis, overloads, generics,
-debugger and package manager. Direct return of a local/parameter address is
+include/module resolution, pointer arithmetic/casts/null, floating-point
+ranges, aggregate parameters/returns, general pointer-lifetime analysis,
+overloads, generics, debugger and package manager. Direct return of a local/parameter address is
 rejected; indirect pointer escape is not covered by a memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).
 

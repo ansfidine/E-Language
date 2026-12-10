@@ -1683,6 +1683,180 @@ fn field_names_remain_case_sensitive() {
         .any(|diagnostic| diagnostic.code == "E-P0112"));
 }
 
+// --- DO009 simplified iteration -------------------------------------------
+
+#[test]
+fn simplified_loop_counters_are_scoped_and_shadow_outer_bindings() {
+    let output = analyze_source(
+        r#"@lang en;
+function main() {
+    define integer counter = 99;
+    display counter;
+    loop (from 0 to 1) { display counter; }
+    display counter;
+    loop (define integer i from 1 to 2) {
+        display i;
+        loop (from 3 to 4) { display counter; }
+        display i;
+    }
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let outer = find_define(&function.body, "counter").expect("outer counter");
+    assert_eq!(
+        output
+            .symbols
+            .symbol(outer.symbol)
+            .map(|symbol| symbol.kind),
+        Some(crate::symbols::SymbolKind::Variable)
+    );
+    let loops: Vec<_> = function
+        .body
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            HirStmt::SimplifiedLoop(statement) => Some(statement),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loops.len(), 2);
+    assert!(loops[0].implicit_counter);
+    assert_eq!(loops[0].counter_name, "counter");
+    assert_eq!(
+        output
+            .symbols
+            .symbol(loops[0].counter)
+            .map(|symbol| symbol.kind),
+        Some(crate::symbols::SymbolKind::LoopCounter)
+    );
+    assert!(!loops[1].implicit_counter);
+    assert_eq!(loops[1].counter_name, "i");
+
+    // `counter` used in the inner loop's range expression resolves to the
+    // outer ordinary variable, not to a not-yet-declared inner counter.
+    let inner = loops[1]
+        .body
+        .statements
+        .iter()
+        .find_map(|statement| match statement {
+            HirStmt::SimplifiedLoop(statement) => Some(statement),
+            _ => None,
+        })
+        .expect("inner loop");
+    assert!(matches!(
+        inner.start.kind,
+        HirExprKind::IntegerLiteral { value: 3, .. }
+    ));
+}
+
+#[test]
+fn simplified_loop_counter_types_and_steps_are_validated() {
+    let cases = [
+        (
+            "@lang en;\nfunction main() { loop (define decimal d from 0 to 2) { display d; } return 0; }\n",
+            "E-T0038",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2 step 1.5) { display counter; } return 0; }\n",
+            "E-T0039",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2 step 0) { display counter; } return 0; }\n",
+            "E-T0040",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2 step -1) { display counter; } return 0; }\n",
+            "E-T0040",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2 step convert<integer>(0)) { display counter; } return 0; }\n",
+            "E-T0040",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2) { counter = 5; } return 0; }\n",
+            "E-T0041",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2) { define Pointer<integer> p = PointerAddress(counter); } return 0; }\n",
+            "E-T0042",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2) { define integer counter = 1; } return 0; }\n",
+            "E-S0001",
+        ),
+        (
+            "@lang en;\nfunction main() { loop (from 0 to 2) { display counter; } display counter; return 0; }\n",
+            "E-S0002",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn explicit_loop_counters_accept_every_integer_type() {
+    let output = analyze_source(
+        r#"@lang en;
+function main() {
+    loop (define byte b from 250 to 255 step 2) { display b; }
+    loop (define short s from -2 to 2) { display s; }
+    loop (define integer i from 0 to 2) { display i; }
+    loop (define long l from -2 to 2) { display l; }
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn simplified_loop_pointer_provenance_is_conservative() {
+    let carried = analyze_source(
+        r#"@lang en;
+function Pointer<integer> pick(integer n, Pointer<integer> external) {
+    define integer local = 1;
+    define Pointer<integer> result = external;
+    loop (from 0 to n) {
+        result = PointerAddress(local);
+        if (counter == 0) { continue; }
+        result = external;
+    }
+    return result;
+}
+"#,
+    );
+    assert_has_code(&carried, "E-T0010");
+
+    let safe = analyze_source(
+        r#"@lang en;
+function Pointer<integer> pick(integer n, Pointer<integer> external) {
+    define Pointer<integer> result = external;
+    loop (from 0 to n) { result = external; }
+    return result;
+}
+"#,
+    );
+    assert_clean(&safe);
+}
+
+#[test]
+fn simplified_loop_definite_returns_remain_conservative() {
+    let output = analyze_source(
+        r#"@lang en;
+function integer first(integer n) {
+    loop (from 0 to n) { return counter; }
+    return 99;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
 #[test]
 fn a_structure_may_use_a_keyword_capitalization_variant_as_its_name() {
     let output = analyze_source(

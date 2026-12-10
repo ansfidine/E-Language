@@ -285,6 +285,7 @@ Approved for the initial compiler line:
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | **Implemented (M06)** |
+| Simplified iteration | `boucle (de 0 a 4)` / `loop (from 0 to 4)`, optional explicit counter and `pas`/`step` | **Implemented (DO009)** |
 
 **M06 implementation status:** conditionals, else-if, while/for/do loops,
 break/continue, comparisons and logical operators are parsed, type-checked and
@@ -296,6 +297,40 @@ aggregates, positional initializer lists, aggregate default initialization,
 field/index access and checked bounds are parsed, typed and lowered to C17.
 Array assignment, array parameters/returns, structure parameters/returns,
 pointer fields and dynamic arrays remain deferred.
+
+**DO009 simplified iteration:** `boucle`/`loop` is a native range construct,
+not a library function or textual substitution. Endpoints are inclusive; the
+default step magnitude is one; direction is chosen from start/end; custom steps
+are strictly positive magnitudes. Range expressions are evaluated once in
+source order, counters are read-only with lexical loop scope, and advancement
+is overflow-safe at integer boundaries. Traditional `pour`/`for`,
+`tantque`/`while` and `faire`/`do` loops remain unchanged.
+
+```c
+boucle (de 0 a 4) { afficher compter; }
+boucle (definir entier i de 0 a 10 pas 2) { afficher i; }
+
+loop (from 0 to 4) { display counter; }
+loop (define integer i from 0 to 10 step 2) { display i; }
+```
+
+The automatic counter is `compter`/`counter`. The header words `de`/`from`,
+`a`/`to` and `pas`/`step` are contextual and remain ordinary identifiers
+elsewhere; `a` explicitly remains usable as a variable. Zero/negative constant
+steps are compile-time errors (`E-T0040`); non-constant non-positive steps abort
+at runtime with `E-R0011`. Counter assignment/address-taking is rejected
+(`E-T0041`/`E-T0042`).
+
+**M05 implementation status:** declarations, assignment, return, display and
+blocks are parsed, type-checked and lowered to native C17. File writing remains
+explicitly rejected (`E-P0109`). Pending rows (input, conditionals, loops) and
+`fixe`/`const` remain explicit `E-P` rejections.
+
+Display policy in M05: one newline per statement; booleans are `vrai`/`faux` in
+French and `true`/`false` in English; integers use portable `inttypes.h`
+formats; `decimal` uses `%.9g`, `double` uses `%.17g`; strings are written by
+explicit byte length; characters are encoded as UTF-8. No user string is used
+as a format string.
 
 ## 9. Expressions (implemented subset)
 
@@ -430,6 +465,9 @@ E source (.e) → Lexer → Parser → AST → Semantic analysis → Type checke
   must compile/run a C17 probe; they are never downloaded.
 - Structured control flow lowers to C17 with re-evaluated loop conditions,
   explicit continue labels for `for`/`do`, and guarded short-circuit blocks.
+- Simplified range loops lower to a checked `for (;;)` with a scoped counter,
+  a runtime direction flag, a continue label before advancement, and an
+  overflow-free step-fits check at the boundary.
 - The compiler automatically manages generated C header and linker
   dependencies for ordinary functionality (ADR-018); users do not import
   ordinary C headers manually.

@@ -325,3 +325,25 @@ fn aggregate_parameter_and_return_errors_are_reported_before_codegen() {
         .iter()
         .any(|diagnostic| diagnostic.code == "E-T0032"));
 }
+
+#[test]
+fn simplified_loops_lower_to_checked_range_iteration() {
+    let output = generated(
+        r#"@lang en;
+function main() {
+    loop (from 0 to 4) {
+        if (counter == 2) { continue; }
+        display counter;
+    }
+    return 0;
+}
+"#,
+    );
+    let c = output.c_source;
+    assert!(c.contains("ec_check_step_i32("));
+    assert!(c.contains("ec_step_fits_i32("));
+    assert!(c.contains("for (;;) {"));
+    assert!(c.contains("? (ec_v_"));
+    assert!(c.contains("goto ec_loop_continue_"));
+    assert!(c.contains("ec_loop_continue_"));
+}

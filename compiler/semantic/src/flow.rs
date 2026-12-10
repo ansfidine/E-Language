@@ -104,6 +104,7 @@ pub fn statement_flow(statement: &HirStmt) -> Flow {
             statement.update.as_ref().map(|_| ()),
         ),
         HirStmt::DoWhile(statement) => do_while_flow(statement),
+        HirStmt::SimplifiedLoop(statement) => simplified_loop_flow(statement),
         HirStmt::Define(_) | HirStmt::Assign(_) | HirStmt::Display(_) => Flow::normal(),
     }
 }
@@ -139,6 +140,20 @@ fn loop_flow(condition: Option<&HirExpr>, body: &HirBlock, _update: Option<()>) 
         breaks: false,
         continues: false,
         diverges: always_true && !body_flow.breaks,
+    }
+}
+
+fn simplified_loop_flow(statement: &crate::hir::HirSimplifiedLoop) -> Flow {
+    let body_flow = block_flow(&statement.body);
+    // Conservative: the loop can reach the next statement even when the body
+    // returns on every analyzed path. This avoids relying on C to prove that
+    // `for (;;)` cannot exit and keeps a required trailing return visible.
+    Flow {
+        normal: true,
+        returns: body_flow.returns,
+        breaks: false,
+        continues: false,
+        diverges: false,
     }
 }
 
