@@ -118,6 +118,17 @@ fn run_source(label: &str, source: &str) -> Output {
     ec().arg("run").arg(&path).output().expect("run ec")
 }
 
+fn run_source_with_profile(label: &str, source: &str, profile: &str) -> Output {
+    let temp = TempDir::new(label);
+    let path = temp.path().join("program.e");
+    fs::write(&path, source).expect("write source");
+    ec().arg("run")
+        .arg(&path)
+        .arg(profile)
+        .output()
+        .expect("run ec")
+}
+
 fn assert_stdout(output: &Output, expected: &str) {
     assert!(
         output.status.success(),
@@ -1098,9 +1109,7 @@ fn short_circuit_logical_operators_are_lazy_and_exactly_once() {
     if !ensure_native() {
         return;
     }
-    let skipped = run_source(
-        "short-circuit-skip",
-        "@lang en;\n\
+    let source = "@lang en;\n\
          function boolean explode() { define integer zero = 0; display 99; display 1 / zero; return true; }\n\
          function boolean tick() { display 7; return true; }\n\
          function main() {\n\
@@ -1110,9 +1119,12 @@ fn short_circuit_logical_operators_are_lazy_and_exactly_once() {
              display true || !explode();\n\
              display true and tick();\n\
              return 0;\n\
-         }\n",
-    );
+         }\n";
+    let skipped = run_source("short-circuit-skip", source);
     assert_stdout(&skipped, "false\ntrue\nfalse\ntrue\n7\ntrue\n");
+
+    let release = run_source_with_profile("short-circuit-release", source, "--release");
+    assert_stdout(&release, "false\ntrue\nfalse\ntrue\n7\ntrue\n");
 
     let evaluated = run_source(
         "short-circuit-evaluate",
