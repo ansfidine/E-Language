@@ -101,7 +101,7 @@ pub enum Stmt {
     Block(Block),
     Define(DefineStmt),
     Assign(AssignStmt),
-    Write(WriteStmt),
+    Display(DisplayStmt),
     Return(ReturnStmt),
 }
 
@@ -130,9 +130,9 @@ pub enum AssignTarget {
     PointerValue { operand: Box<Expr>, span: Span },
 }
 
-/// `ecrire x;` / `write x;`
+/// `afficher expr;` / `display expr;`
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WriteStmt {
+pub struct DisplayStmt {
     pub value: Expr,
     pub span: Span,
 }

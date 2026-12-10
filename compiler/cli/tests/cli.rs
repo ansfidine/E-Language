@@ -33,6 +33,7 @@ fn help_exits_zero_and_mentions_usage_and_diag_lang() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Usage"));
     assert!(stdout.contains("--diag-lang"));
+    assert!(stdout.contains("EC (Easy C)"));
 }
 
 #[test]
@@ -205,6 +206,31 @@ fn equivalent_parser_errors_share_code_and_exit_status() {
     assert_eq!(french.status.code(), english.status.code());
     assert!(String::from_utf8_lossy(&french.stderr).contains("E-P0001"));
     assert!(String::from_utf8_lossy(&english.stderr).contains("E-P0001"));
+}
+
+#[test]
+fn file_writing_is_rejected_with_localized_diagnostic() {
+    let french = ec()
+        .arg("check")
+        .arg(fixture("tests/parser/fixtures/invalid/file_write_fr.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(french.status.code(), Some(1));
+    let french_stderr = String::from_utf8_lossy(&french.stderr);
+    assert!(french_stderr.contains("E-P0109"));
+    assert!(french_stderr.contains("écriture de fichiers"));
+    assert!(french_stderr.contains("ecrire"));
+
+    let english = ec()
+        .arg("check")
+        .arg(fixture("tests/parser/fixtures/invalid/file_write_en.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(english.status.code(), Some(1));
+    let english_stderr = String::from_utf8_lossy(&english.stderr);
+    assert!(english_stderr.contains("E-P0109"));
+    assert!(english_stderr.contains("file writing"));
+    assert!(english_stderr.contains("write"));
 }
 
 #[test]

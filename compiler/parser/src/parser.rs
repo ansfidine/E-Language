@@ -2,7 +2,7 @@
 //!
 //! M03 scope (per Development Order 002):
 //! - program, include, function and entry-point declarations,
-//! - explicitly typed variables, assignment, output and return statements,
+//! - explicitly typed variables, assignment, display and return statements,
 //! - integer and string literals, identifiers, parenthesized expressions,
 //! - pointer types (`Pointer<T>`) and the approved pointer intrinsics,
 //! - source spans and syntax error recovery.
@@ -16,13 +16,19 @@
 //! splits it into two closing `>` tokens with adjusted spans (ADR-005, OQ-16).
 
 use ec_ast::{
-    AssignStmt, AssignTarget, Block, DefineStmt, Expr, FunctionDecl, IncludeDecl, Item, Param,
-    Program, ReturnStmt, Stmt, TypeKind, TypeRef, WriteStmt,
+    AssignStmt, AssignTarget, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, IncludeDecl,
+    Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
 
 use crate::messages::{describe_token, ExpectedWhat, ParserMessage};
+
+/// Maximum combined nesting depth for expressions, types and blocks.
+///
+/// The parser is recursive; this guard turns stack exhaustion into a stable
+/// localized diagnostic (`E-P0110`) instead of a crash.
+const MAX_NESTING_DEPTH: usize = 128;
 
 /// Result of parsing a token stream.
 #[derive(Debug)]
@@ -50,6 +56,7 @@ struct Parser<'s> {
     source: &'s str,
     tokens: Vec<Token>,
     index: usize,
+    depth: usize,
     language: LanguageMode,
     locale: Locale,
     items: Vec<Item>,
@@ -62,6 +69,7 @@ impl<'s> Parser<'s> {
             source,
             tokens,
             index: 0,
+            depth: 0,
             language,
             locale,
             items: Vec::new(),
@@ -148,6 +156,17 @@ impl<'s> Parser<'s> {
             self.language,
             self.peek().map(|token| &token.kind),
         )
+    }
+
+    /// Enter one nesting level or report `E-P0110` at the limit.
+    fn enter_nesting(&mut self) -> bool {
+        if self.depth >= MAX_NESTING_DEPTH {
+            let span = self.peek_span();
+            self.report(ParserMessage::NestingTooDeep, span);
+            return false;
+        }
+        self.depth += 1;
+        true
     }
 
     fn keyword_spelling(&self) -> String {
@@ -352,6 +371,15 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_block(&mut self) -> Option<Block> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_block_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_block_inner(&mut self) -> Option<Block> {
         let open = self.expect(TokenKind::OpenBrace, ExpectedWhat::OpenBrace)?;
         let mut statements = Vec::new();
         while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
@@ -376,11 +404,18 @@ impl<'s> Parser<'s> {
         let kind = self.peek().map(|token| token.kind.clone())?;
         match kind {
             TokenKind::Define => self.parse_define().map(Stmt::Define),
-            TokenKind::Write => self.parse_write().map(Stmt::Write),
+            TokenKind::Display => self.parse_display().map(Stmt::Display),
             TokenKind::Return => self.parse_return().map(Stmt::Return),
             TokenKind::OpenBrace => self.parse_block().map(Stmt::Block),
             TokenKind::Identifier | TokenKind::PointerValue => {
                 self.parse_assignment().map(Stmt::Assign)
+            }
+            TokenKind::Write => {
+                let keyword = self.keyword_spelling();
+                let span = self.peek_span();
+                self.report(ParserMessage::UnsupportedFileWrite { keyword }, span);
+                self.synchronize_statement();
+                None
             }
             TokenKind::Const => {
                 let span = self.peek_span();
@@ -464,19 +499,19 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn parse_write(&mut self) -> Option<WriteStmt> {
-        let result = self.parse_write_inner();
+    fn parse_display(&mut self) -> Option<DisplayStmt> {
+        let result = self.parse_display_inner();
         if result.is_none() {
             self.synchronize_statement();
         }
         result
     }
 
-    fn parse_write_inner(&mut self) -> Option<WriteStmt> {
+    fn parse_display_inner(&mut self) -> Option<DisplayStmt> {
         let start = self.bump()?.span;
         let value = self.parse_expr()?;
         let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
-        Some(WriteStmt {
+        Some(DisplayStmt {
             value,
             span: Span::new(start.start, semicolon.span.end),
         })
@@ -547,6 +582,15 @@ impl<'s> Parser<'s> {
     // --- Expressions ------------------------------------------------------
 
     fn parse_expr(&mut self) -> Option<Expr> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_expr_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_expr_inner(&mut self) -> Option<Expr> {
         let expression = self.parse_primary()?;
         while let Some(operator) = self.binary_operator_text() {
             let span = self.peek_span();
@@ -684,6 +728,15 @@ impl<'s> Parser<'s> {
     // --- Types ------------------------------------------------------------
 
     fn parse_type(&mut self) -> Option<TypeRef> {
+        if !self.enter_nesting() {
+            return None;
+        }
+        let result = self.parse_type_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_type_inner(&mut self) -> Option<TypeRef> {
         let Some(token) = self.peek().cloned() else {
             let found = describe_token(self.locale, self.language, None);
             let span = self.eof_span();
@@ -808,8 +861,8 @@ fonction principal(entier argumentC, texte argumentV[]) {
 
     PointeurValeur(ptr) = 20;
 
-    ecrire name;
-    ecrire age;
+    afficher name;
+    afficher age;
 
     returner 0;
 }
@@ -826,8 +879,8 @@ function main(integer argumentC, string argumentV[]) {
 
     PointerValue(ptr) = 20;
 
-    write name;
-    write age;
+    display name;
+    display age;
 
     return 0;
 }
@@ -971,7 +1024,8 @@ function main(integer argumentC, string argumentV[]) {
 
     #[test]
     fn unsupported_literals_are_rejected() {
-        let output = parse_source("@lang fr;\nfonction principal() { ecrire vrai; returner 0; }\n");
+        let output =
+            parse_source("@lang fr;\nfonction principal() { afficher vrai; returner 0; }\n");
         assert_eq!(codes(&output), vec!["E-P0105"]);
         assert!(output.diagnostics.as_slice()[0].message.contains("`vrai`"));
     }
@@ -1009,5 +1063,116 @@ function main(integer argumentC, string argumentV[]) {
         // The lexer reports E-L0001; the parser must not panic or duplicate it.
         assert!(output.diagnostics.is_empty());
         assert_eq!(output.program.items.len(), 1);
+    }
+
+    #[test]
+    fn display_statements_accept_integers_and_strings() {
+        let output =
+            parse_source("@lang en;\nfunction main() { display 19; display \"ok\"; return 0; }\n");
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(display (int 19))"));
+        assert!(canonical.contains("(display (str \"ok\"))"));
+    }
+
+    #[test]
+    fn display_statements_have_bilingual_parity() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { afficher 19; afficher \"ok\"; returner 0; }\n",
+        );
+        let english =
+            parse_source("@lang en;\nfunction main() { display 19; display \"ok\"; return 0; }\n");
+        assert!(french.diagnostics.is_empty());
+        assert!(english.diagnostics.is_empty());
+        assert_eq!(french.program.canonical(), english.program.canonical());
+    }
+
+    #[test]
+    fn nested_display_statements_parse() {
+        let output = parse_source("@lang en;\nfunction main() { { display 1; } return 0; }\n");
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert!(output
+            .program
+            .canonical()
+            .contains("(block (display (int 1)))"));
+    }
+
+    #[test]
+    fn file_writing_is_rejected_in_both_modes() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { ecrire(\"data.txt\", age); returner 0; }\n",
+        );
+        assert_eq!(codes(&french), vec!["E-P0109"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("`ecrire`"));
+
+        let english =
+            parse_source("@lang en;\nfunction main() { write(\"data.txt\", age); return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0109"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("`write`"));
+    }
+
+    #[test]
+    fn display_without_expression_is_rejected() {
+        let french = parse_source("@lang fr;\nfonction principal() { afficher; returner 0; }\n");
+        assert_eq!(codes(&french), vec!["E-P0001"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("attendu une expression"));
+
+        let english = parse_source("@lang en;\nfunction main() { display; return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0001"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("expected an expression"));
+    }
+
+    #[test]
+    fn missing_display_semicolon_is_reported_in_both_modes() {
+        let french = parse_source("@lang fr;\nfonction principal() { afficher 1\n returner 0; }\n");
+        assert_eq!(codes(&french), vec!["E-P0001"]);
+        assert!(french.diagnostics.as_slice()[0]
+            .message
+            .contains("attendu `;`"));
+
+        let english = parse_source("@lang en;\nfunction main() { display 1\n return 0; }\n");
+        assert_eq!(codes(&english), vec!["E-P0001"]);
+        assert!(english.diagnostics.as_slice()[0]
+            .message
+            .contains("expected `;`"));
+    }
+
+    #[test]
+    fn deeply_nested_expressions_report_a_nesting_limit() {
+        let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
+        let source =
+            format!("@lang en;\nfunction main() {{ define integer x = {nested}; return 0; }}\n");
+        let output = parse_source(&source);
+        assert!(codes(&output).contains(&"E-P0110"));
+    }
+
+    #[test]
+    fn deeply_nested_blocks_report_a_nesting_limit() {
+        let source = format!(
+            "@lang en;\nfunction main() {{\n{}{}\n    return 0;\n}}\n",
+            "{".repeat(300),
+            "}".repeat(300)
+        );
+        let output = parse_source(&source);
+        assert!(codes(&output).contains(&"E-P0110"));
+    }
+
+    #[test]
+    fn large_shallow_programs_parse_without_nesting_issues() {
+        let mut body = String::new();
+        for index in 0..1_000 {
+            body.push_str(&format!("    define integer v{index} = 1;\n"));
+        }
+        let source = format!("@lang en;\nfunction main() {{\n{body}    return 0;\n}}\n");
+        let output = parse_source(&source);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
     }
 }

@@ -5,6 +5,6 @@ fonction principal() {
     definir Pointeur<entier> p = PointeurAdresse(number);
     definir Pointeur<Pointeur<entier>> pp = p;
     PointeurValeur(p) = 200;
-    ecrire number;
+    afficher number;
     returner 0;
 }

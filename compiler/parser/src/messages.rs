@@ -34,10 +34,12 @@ pub(crate) enum ParserMessage {
     UnsupportedStructure { keyword: String },
     UnsupportedConst,
     UnsupportedRead,
+    UnsupportedFileWrite { keyword: String },
     UnsupportedLiteral { keyword: String },
     UnsupportedFloatLiteral,
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
+    NestingTooDeep,
 }
 
 impl ParserMessage {
@@ -49,10 +51,12 @@ impl ParserMessage {
             Self::UnsupportedStructure { .. } => "E-P0102",
             Self::UnsupportedConst => "E-P0103",
             Self::UnsupportedRead => "E-P0104",
+            Self::UnsupportedFileWrite { .. } => "E-P0109",
             Self::UnsupportedLiteral { .. } => "E-P0105",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedFloatLiteral => "E-P0107",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
+            Self::NestingTooDeep => "E-P0110",
         }
     }
 
@@ -91,6 +95,9 @@ impl ParserMessage {
             Self::UnsupportedRead => {
                 "`lire`/`read` statements are not supported yet (grammar pending)".to_string()
             }
+            Self::UnsupportedFileWrite { keyword } => format!(
+                "file writing with `{keyword}` is not supported yet (file I/O specification pending)"
+            ),
             Self::UnsupportedLiteral { keyword } => format!(
                 "the literal `{keyword}` is not supported yet (literal typing is pending)"
             ),
@@ -102,6 +109,9 @@ impl ParserMessage {
             ),
             Self::UnsupportedTopLevelDeclaration => {
                 "top-level declarations are not supported; declare variables inside a function (open question OQ-12)".to_string()
+            }
+            Self::NestingTooDeep => {
+                "nesting too deep: expression, type or block nesting exceeds the compiler limit".to_string()
             }
         }
     }
@@ -123,6 +133,9 @@ impl ParserMessage {
             Self::UnsupportedRead => {
                 "les instructions `lire`/`read` ne sont pas encore prises en charge (grammaire en attente)".to_string()
             }
+            Self::UnsupportedFileWrite { keyword } => format!(
+                "l'écriture de fichiers avec `{keyword}` n'est pas encore prise en charge (spécification d'E/S de fichiers en attente)"
+            ),
             Self::UnsupportedLiteral { keyword } => format!(
                 "le littéral `{keyword}` n'est pas encore pris en charge (typage des littéraux en attente)"
             ),
@@ -134,6 +147,9 @@ impl ParserMessage {
             ),
             Self::UnsupportedTopLevelDeclaration => {
                 "les déclarations au niveau racine ne sont pas prises en charge ; déclarez les variables dans une fonction (question ouverte OQ-12)".to_string()
+            }
+            Self::NestingTooDeep => {
+                "imbrication trop profonde : la limite du compilateur pour les expressions, types ou blocs est dépassée".to_string()
             }
         }
     }
@@ -354,5 +370,13 @@ mod tests {
             ParserMessage::UnsupportedTopLevelDeclaration.code(),
             "E-P0108"
         );
+        assert_eq!(
+            ParserMessage::UnsupportedFileWrite {
+                keyword: "write".to_string()
+            }
+            .code(),
+            "E-P0109"
+        );
+        assert_eq!(ParserMessage::NestingTooDeep.code(), "E-P0110");
     }
 }

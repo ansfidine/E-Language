@@ -9,8 +9,8 @@
 //! programs compare equal.
 
 use crate::{
-    AssignStmt, AssignTarget, Block, DefineStmt, Expr, FunctionDecl, Item, Param, Program,
-    ReturnStmt, Stmt, TypeKind, TypeRef, WriteStmt,
+    AssignStmt, AssignTarget, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl, Item, Param,
+    Program, ReturnStmt, Stmt, TypeKind, TypeRef,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -85,7 +85,7 @@ fn write_stmt(out: &mut String, statement: &Stmt) {
         Stmt::Block(block) => write_block(out, block),
         Stmt::Define(define) => write_define(out, define),
         Stmt::Assign(assign) => write_assign(out, assign),
-        Stmt::Write(write) => write_write(out, write),
+        Stmt::Display(display) => write_display(out, display),
         Stmt::Return(ret) => write_return(out, ret),
     }
 }
@@ -117,9 +117,9 @@ fn write_assign(out: &mut String, assign: &AssignStmt) {
     out.push(')');
 }
 
-fn write_write(out: &mut String, write: &WriteStmt) {
-    out.push_str("(write ");
-    write_expr(out, &write.value);
+fn write_display(out: &mut String, display: &DisplayStmt) {
+    out.push_str("(display ");
+    write_expr(out, &display.value);
     out.push(')');
 }
 

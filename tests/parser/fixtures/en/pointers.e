@@ -5,6 +5,6 @@ function main() {
     define Pointer<integer> p = PointerAddress(number);
     define Pointer<Pointer<integer>> pp = p;
     PointerValue(p) = 200;
-    write number;
+    display number;
     return 0;
 }

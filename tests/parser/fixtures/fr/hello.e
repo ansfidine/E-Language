@@ -9,8 +9,8 @@ fonction principal(entier argumentC, texte argumentV[]) {
 
     PointeurValeur(ptr) = 20;
 
-    ecrire name;
-    ecrire age;
+    afficher name;
+    afficher age;
 
     returner 0;
 }

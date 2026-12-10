@@ -1,4 +1,4 @@
-//! `ec` — the E Language (EC — Easy C) compiler command-line interface.
+//! `ec` — the E Language — EC (Easy C) compiler command-line interface.
 //!
 //! Current capability: `ec check <file>` performs lexical and syntax
 //! validation. Semantic analysis (symbols, types) arrives with M04; code
@@ -19,7 +19,7 @@ use ec_lexer::{decode_source, lex_with_options, LexOptions};
 use ec_parser::parse;
 
 const USAGE: &str = "\
-E Language (EC — Easy C) compiler — pre-alpha
+E Language — EC (Easy C) compiler — pre-alpha
 
 Usage:
   ec check <file> [--diag-lang fr|en]   Lexical and syntax check of a source file
