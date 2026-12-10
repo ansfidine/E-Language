@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "compiler/diagnostics",
     "compiler/lexer",
+    "compiler/ast",
+    "compiler/parser",
     "compiler/cli",
 ]
 

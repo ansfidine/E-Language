@@ -1,8 +1,9 @@
 //! `ec` — the E Language (EC — Easy C) compiler command-line interface.
 //!
-//! Current capability: `ec check <file>` performs lexical analysis only.
-//! Syntax (parser) and semantic checks arrive with later milestones; the CLI
-//! contract is documented in `docs/architecture/COMPILER_ARCHITECTURE.md`.
+//! Current capability: `ec check <file>` performs lexical and syntax
+//! validation. Semantic analysis (symbols, types) arrives with M04; code
+//! generation with M05. The CLI contract is documented in
+//! `docs/architecture/COMPILER_ARCHITECTURE.md`.
 //!
 //! Exit codes:
 //! - `0` success
@@ -15,12 +16,13 @@ use std::process::ExitCode;
 
 use ec_diagnostics::{render, Locale, SourceFile};
 use ec_lexer::{decode_source, lex_with_options, LexOptions};
+use ec_parser::parse;
 
 const USAGE: &str = "\
 E Language (EC — Easy C) compiler — pre-alpha
 
 Usage:
-  ec check <file> [--diag-lang fr|en]   Lexical check of a source file
+  ec check <file> [--diag-lang fr|en]   Lexical and syntax check of a source file
   ec --version                          Print the compiler version
   ec --help                             Show this help
 
@@ -28,6 +30,9 @@ Options:
   --diag-lang <fr|en>   Diagnostic language used when the `@lang` directive is
                         missing or invalid (default: en). A valid directive
                         always selects the source language for diagnostics.
+
+Notes:
+  Semantic analysis (symbols and types) is not implemented yet (M04).
 
 Exit codes:
   0  success
@@ -125,9 +130,19 @@ fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(1));
     }
 
+    let mode = output.mode;
+    let locale = output.diagnostic_locale;
+    let parsed = parse(source.text(), output.tokens, mode, locale);
+    for diagnostic in parsed.diagnostics.iter() {
+        eprint!("{}", render(&source, diagnostic));
+    }
+    if parsed.diagnostics.has_errors() {
+        return Ok(ExitCode::from(1));
+    }
+
     println!(
-        "checked `{path}` [{}]: no lexical errors",
-        output.mode.tag()
+        "checked `{path}` [{}]: no lexical or syntax errors",
+        mode.tag()
     );
     Ok(ExitCode::SUCCESS)
 }

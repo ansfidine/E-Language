@@ -1,0 +1,16 @@
+[package]
+name = "ec-ast"
+description = "Shared abstract syntax tree for the E Language compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+ec-diagnostics = { path = "../diagnostics" }
+ec-lexer = { path = "../lexer" }
+
+[lints]
+workspace = true

@@ -1,0 +1,358 @@
+//! Localized message catalog for parser (syntax) diagnostics.
+//!
+//! Same architecture as the lexical catalog: one engine, stable codes,
+//! localized text and notes, identical spans/severities/exit codes.
+
+use ec_diagnostics::{Diagnostic, Locale, Span};
+use ec_lexer::{keywords, LanguageMode, TokenKind};
+
+/// The category of token a production expected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedWhat {
+    Item,
+    FunctionName,
+    Type,
+    Identifier,
+    OpenParen,
+    CloseParen,
+    OpenBrace,
+    CloseBrace,
+    CloseBracket,
+    Semicolon,
+    Equals,
+    OpenAngle,
+    CloseAngle,
+    Expression,
+    Statement,
+}
+
+/// A parser diagnostic message before localization.
+#[derive(Debug, Clone)]
+pub(crate) enum ParserMessage {
+    Expected { what: ExpectedWhat, found: String },
+    UnsupportedControlFlow { keyword: String },
+    UnsupportedStructure { keyword: String },
+    UnsupportedConst,
+    UnsupportedRead,
+    UnsupportedLiteral { keyword: String },
+    UnsupportedFloatLiteral,
+    UnsupportedBinaryOperator { operator: String },
+    UnsupportedTopLevelDeclaration,
+}
+
+impl ParserMessage {
+    /// Stable, language-independent diagnostic code.
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::Expected { .. } => "E-P0001",
+            Self::UnsupportedControlFlow { .. } => "E-P0101",
+            Self::UnsupportedStructure { .. } => "E-P0102",
+            Self::UnsupportedConst => "E-P0103",
+            Self::UnsupportedRead => "E-P0104",
+            Self::UnsupportedLiteral { .. } => "E-P0105",
+            Self::UnsupportedBinaryOperator { .. } => "E-P0106",
+            Self::UnsupportedFloatLiteral => "E-P0107",
+            Self::UnsupportedTopLevelDeclaration => "E-P0108",
+        }
+    }
+
+    /// Render the message in `locale`.
+    pub(crate) fn render(&self, locale: Locale) -> String {
+        match locale {
+            Locale::English => self.render_english(),
+            Locale::French => self.render_french(),
+        }
+    }
+
+    /// Build a diagnostic with a stable code and localized text.
+    pub(crate) fn to_diagnostic(
+        &self,
+        locale: Locale,
+        span: impl Into<Option<Span>>,
+    ) -> Diagnostic {
+        Diagnostic::error(self.code(), self.render(locale), span)
+    }
+
+    fn render_english(&self) -> String {
+        match self {
+            Self::Expected { what, found } => format!(
+                "expected {}, found {found}",
+                expected_english(*what)
+            ),
+            Self::UnsupportedControlFlow { keyword } => format!(
+                "`{keyword}` statements are not supported yet (control flow is planned for M06–M07)"
+            ),
+            Self::UnsupportedStructure { keyword } => format!(
+                "`{keyword}` declarations are not supported yet (data structures are planned for M09)"
+            ),
+            Self::UnsupportedConst => {
+                "constant declarations are not supported yet (grammar pending)".to_string()
+            }
+            Self::UnsupportedRead => {
+                "`lire`/`read` statements are not supported yet (grammar pending)".to_string()
+            }
+            Self::UnsupportedLiteral { keyword } => format!(
+                "the literal `{keyword}` is not supported yet (literal typing is pending)"
+            ),
+            Self::UnsupportedFloatLiteral => {
+                "floating-point literals are not supported yet (type decisions are pending)".to_string()
+            }
+            Self::UnsupportedBinaryOperator { operator } => format!(
+                "operator `{operator}` is not supported yet (expression precedence is pending approval)"
+            ),
+            Self::UnsupportedTopLevelDeclaration => {
+                "top-level declarations are not supported; declare variables inside a function (open question OQ-12)".to_string()
+            }
+        }
+    }
+
+    fn render_french(&self) -> String {
+        match self {
+            Self::Expected { what, found } => {
+                format!("attendu {}, trouvé {found}", expected_french(*what))
+            }
+            Self::UnsupportedControlFlow { keyword } => format!(
+                "les instructions `{keyword}` ne sont pas encore prises en charge (flux de contrôle prévu pour M06–M07)"
+            ),
+            Self::UnsupportedStructure { keyword } => format!(
+                "les déclarations `{keyword}` ne sont pas encore prises en charge (structures prévues pour M09)"
+            ),
+            Self::UnsupportedConst => {
+                "les déclarations de constantes ne sont pas encore prises en charge (grammaire en attente)".to_string()
+            }
+            Self::UnsupportedRead => {
+                "les instructions `lire`/`read` ne sont pas encore prises en charge (grammaire en attente)".to_string()
+            }
+            Self::UnsupportedLiteral { keyword } => format!(
+                "le littéral `{keyword}` n'est pas encore pris en charge (typage des littéraux en attente)"
+            ),
+            Self::UnsupportedFloatLiteral => {
+                "les littéraux flottants ne sont pas encore pris en charge (décisions de typage en attente)".to_string()
+            }
+            Self::UnsupportedBinaryOperator { operator } => format!(
+                "l'opérateur `{operator}` n'est pas encore pris en charge (priorité des expressions en attente d'approbation)"
+            ),
+            Self::UnsupportedTopLevelDeclaration => {
+                "les déclarations au niveau racine ne sont pas prises en charge ; déclarez les variables dans une fonction (question ouverte OQ-12)".to_string()
+            }
+        }
+    }
+}
+
+fn expected_english(what: ExpectedWhat) -> &'static str {
+    match what {
+        ExpectedWhat::Item => "an include directive or a function declaration",
+        ExpectedWhat::FunctionName => "a function name",
+        ExpectedWhat::Type => "a type",
+        ExpectedWhat::Identifier => "an identifier",
+        ExpectedWhat::OpenParen => "`(`",
+        ExpectedWhat::CloseParen => "`)`",
+        ExpectedWhat::OpenBrace => "`{`",
+        ExpectedWhat::CloseBrace => "`}`",
+        ExpectedWhat::CloseBracket => "`]`",
+        ExpectedWhat::Semicolon => "`;`",
+        ExpectedWhat::Equals => "`=`",
+        ExpectedWhat::OpenAngle => "`<`",
+        ExpectedWhat::CloseAngle => "`>`",
+        ExpectedWhat::Expression => "an expression",
+        ExpectedWhat::Statement => "a statement",
+    }
+}
+
+fn expected_french(what: ExpectedWhat) -> &'static str {
+    match what {
+        ExpectedWhat::Item => "une directive d'inclusion ou une déclaration de fonction",
+        ExpectedWhat::FunctionName => "un nom de fonction",
+        ExpectedWhat::Type => "un type",
+        ExpectedWhat::Identifier => "un identifiant",
+        ExpectedWhat::OpenParen => "`(`",
+        ExpectedWhat::CloseParen => "`)`",
+        ExpectedWhat::OpenBrace => "`{`",
+        ExpectedWhat::CloseBrace => "`}`",
+        ExpectedWhat::CloseBracket => "`]`",
+        ExpectedWhat::Semicolon => "`;`",
+        ExpectedWhat::Equals => "`=`",
+        ExpectedWhat::OpenAngle => "`<`",
+        ExpectedWhat::CloseAngle => "`>`",
+        ExpectedWhat::Expression => "une expression",
+        ExpectedWhat::Statement => "une instruction",
+    }
+}
+
+/// Describe a token for diagnostics, localized and mode-aware.
+pub(crate) fn describe_token(
+    locale: Locale,
+    language: LanguageMode,
+    kind: Option<&TokenKind>,
+) -> String {
+    let Some(kind) = kind else {
+        return match locale {
+            Locale::English => "end of file".to_string(),
+            Locale::French => "la fin du fichier".to_string(),
+        };
+    };
+
+    if let Some(symbol) = symbol_text(kind) {
+        return format!("`{symbol}`");
+    }
+
+    match kind {
+        TokenKind::Identifier => match locale {
+            Locale::English => "an identifier".to_string(),
+            Locale::French => "un identifiant".to_string(),
+        },
+        TokenKind::IntegerLiteral { .. } => match locale {
+            Locale::English => "an integer literal".to_string(),
+            Locale::French => "un littéral entier".to_string(),
+        },
+        TokenKind::FloatLiteral { .. } => match locale {
+            Locale::English => "a floating-point literal".to_string(),
+            Locale::French => "un littéral flottant".to_string(),
+        },
+        TokenKind::StringLiteral { .. } => match locale {
+            Locale::English => "a string literal".to_string(),
+            Locale::French => "une chaîne de caractères".to_string(),
+        },
+        TokenKind::CharacterLiteral { .. } => match locale {
+            Locale::English => "a character literal".to_string(),
+            Locale::French => "un caractère littéral".to_string(),
+        },
+        TokenKind::LanguageDirective(_) => match locale {
+            Locale::English => "a language directive".to_string(),
+            Locale::French => "une directive de langue".to_string(),
+        },
+        TokenKind::IncludeDirective { .. } => match locale {
+            Locale::English => "an include directive".to_string(),
+            Locale::French => "une directive d'inclusion".to_string(),
+        },
+        _ => {
+            if let Some(spelling) = keywords::spelling(language, kind) {
+                format!("`{spelling}`")
+            } else {
+                match locale {
+                    Locale::English => "a token".to_string(),
+                    Locale::French => "un jeton".to_string(),
+                }
+            }
+        }
+    }
+}
+
+fn symbol_text(kind: &TokenKind) -> Option<&'static str> {
+    match kind {
+        TokenKind::OpenBrace => Some("{"),
+        TokenKind::CloseBrace => Some("}"),
+        TokenKind::OpenParen => Some("("),
+        TokenKind::CloseParen => Some(")"),
+        TokenKind::OpenBracket => Some("["),
+        TokenKind::CloseBracket => Some("]"),
+        TokenKind::Semicolon => Some(";"),
+        TokenKind::Comma => Some(","),
+        TokenKind::Colon => Some(":"),
+        TokenKind::Dot => Some("."),
+        TokenKind::Assign => Some("="),
+        TokenKind::Equal => Some("=="),
+        TokenKind::NotEqual => Some("!="),
+        TokenKind::Less => Some("<"),
+        TokenKind::LessEqual => Some("<="),
+        TokenKind::Greater => Some(">"),
+        TokenKind::GreaterEqual => Some(">="),
+        TokenKind::Plus => Some("+"),
+        TokenKind::Minus => Some("-"),
+        TokenKind::Star => Some("*"),
+        TokenKind::Slash => Some("/"),
+        TokenKind::Percent => Some("%"),
+        TokenKind::AndAnd => Some("&&"),
+        TokenKind::OrOr => Some("||"),
+        TokenKind::Bang => Some("!"),
+        TokenKind::Amp => Some("&"),
+        TokenKind::Pipe => Some("|"),
+        TokenKind::Caret => Some("^"),
+        TokenKind::Tilde => Some("~"),
+        TokenKind::ShiftLeft => Some("<<"),
+        TokenKind::ShiftRight => Some(">>"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ec_diagnostics::Locale;
+    use ec_lexer::LanguageMode;
+
+    use super::{describe_token, ExpectedWhat, ParserMessage};
+
+    #[test]
+    fn expected_messages_are_localized() {
+        let message = ParserMessage::Expected {
+            what: ExpectedWhat::Semicolon,
+            found: "`}`".to_string(),
+        };
+        assert_eq!(message.render(Locale::English), "expected `;`, found `}`");
+        assert_eq!(message.render(Locale::French), "attendu `;`, trouvé `}`");
+    }
+
+    #[test]
+    fn unsupported_messages_are_localized() {
+        let message = ParserMessage::UnsupportedControlFlow {
+            keyword: "si".to_string(),
+        };
+        assert!(message.render(Locale::English).contains("not supported"));
+        assert!(message
+            .render(Locale::French)
+            .contains("ne sont pas encore prises en charge"));
+    }
+
+    #[test]
+    fn describe_token_uses_mode_spelling_for_keywords() {
+        let english = describe_token(
+            Locale::English,
+            LanguageMode::English,
+            Some(&ec_lexer::TokenKind::Function),
+        );
+        assert_eq!(english, "`function`");
+        let french = describe_token(
+            Locale::French,
+            LanguageMode::French,
+            Some(&ec_lexer::TokenKind::Function),
+        );
+        assert_eq!(french, "`fonction`");
+    }
+
+    #[test]
+    fn describe_token_labels_identifiers_and_eof() {
+        assert_eq!(
+            describe_token(Locale::English, LanguageMode::English, None),
+            "end of file"
+        );
+        assert_eq!(
+            describe_token(Locale::French, LanguageMode::French, None),
+            "la fin du fichier"
+        );
+        assert_eq!(
+            describe_token(
+                Locale::English,
+                LanguageMode::English,
+                Some(&ec_lexer::TokenKind::Identifier)
+            ),
+            "an identifier"
+        );
+    }
+
+    #[test]
+    fn codes_are_stable() {
+        assert_eq!(
+            ParserMessage::Expected {
+                what: ExpectedWhat::Type,
+                found: "x".to_string()
+            }
+            .code(),
+            "E-P0001"
+        );
+        assert_eq!(ParserMessage::UnsupportedConst.code(), "E-P0103");
+        assert_eq!(
+            ParserMessage::UnsupportedTopLevelDeclaration.code(),
+            "E-P0108"
+        );
+    }
+}

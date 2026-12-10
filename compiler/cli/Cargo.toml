@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 ec-diagnostics = { path = "../diagnostics" }
 ec-lexer = { path = "../lexer" }
+ec-parser = { path = "../parser" }
 
 [lints]
 workspace = true
