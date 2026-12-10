@@ -1,7 +1,8 @@
 # ADR-018: Standard Prelude, Library Architecture and Automatic Dependency Resolution
 
-- **Status:** **Approved architectural direction** — the detailed
-  implementation specifications listed in §6 remain pending
+- **Status:** **Approved** (Development Order 005) — four-layer library
+  architecture; M04.2 provides the minimal Prelude metadata/signature injection,
+  while bootstrap, header exports, third-party libraries and FFI remain pending.
 - **Date:** 2026-12-10
 - **Authority:** Development Order 004 §2–§4
 - **Supersedes:** —

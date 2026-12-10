@@ -1,6 +1,7 @@
 # ADR-014: Explicit and implicit conversions
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — explicit bilingual conversion syntax adopted
+  (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —
@@ -33,9 +34,8 @@ which are forbidden.
 - `long` → `double` (loss beyond 2^53)
 - Any pointer conversion
 
-The **syntax** for explicit conversion is not approved. No cast operator or
-keyword may be implemented until the owner approves one; this ADR only records
-the conversion policy.
+The explicit conversion syntax is **approved** and implemented in M04.2;
+traditional C-style casts are not an alternative public syntax.
 
 ### Forbidden implicitly
 
@@ -43,9 +43,7 @@ the conversion policy.
 - Conversions between `booleen`/`boolean` and numeric types.
 - Conversions between pointer types (except the future `nul` rule, `OQ-17`).
 
-## Proposed conversion syntax (not approved)
-
-The architect proposes a bilingual conversion form:
+## Approved conversion syntax
 
 ```c
 definir entier age = convertir<entier>(valeur);
@@ -55,26 +53,26 @@ definir entier age = convertir<entier>(valeur);
 define integer age = convert<integer>(value);
 ```
 
-This is an **architectural proposal only**:
+Approved rules:
 
-- `convertir` / `convert` must **not** be registered as keywords or implemented
-  before owner approval.
-- The generic-looking `<type>` syntax interacts with pointer-type parsing and the
-  `>>` disambiguation already used by `Pointer<T>`; the parser/type-checker
-  design must account for both.
-- Alternatives to compare: a C-style cast (`(entier) valeur`), a named
-  conversion function in ELib, or a postfix form. Each must be evaluated for
-  readability, ambiguity and C-transition value.
-- Conversion syntax is independent of the conversion **policy** in the table
-  above; the policy can be approved before the syntax.
+- `convertir` / `convert` are reserved conversion keywords with one canonical AST
+  form.
+- Floating-point-to-integer conversion truncates toward zero.
+- Out-of-range integer conversions are rejected.
+- NaN or infinity converted to an integer is rejected.
+- Pointer conversions are rejected until approved.
+- Booleans do not silently convert to numeric values.
+- The generic-looking `<type>` parser accounts for the `>>` disambiguation used
+  by `Pointer<T>`.
+- Conversion syntax is independent of the implicit-conversion policy above.
 
 ## Consequences
 
 - `define decimal d = 3.14;` is accepted because the literal is typed in
   context (ADR-013), not because `double` narrows implicitly.
 - No silent precision or range loss.
-- Until explicit conversion syntax exists, some valid programs cannot be
-  written; this is intentional and must be stated in the teaching material.
+- Explicit conversions are available through the approved syntax; invalid
+  conversions are rejected with localized diagnostics.
 
 ## Trade-offs and alternatives
 
@@ -84,7 +82,9 @@ This is an **architectural proposal only**:
 | All conversions explicit | Safest, but verbose for harmless widening |
 | `as`-style cast keyword | A candidate for approval; not yet decided |
 
-## Approval required
+## Implementation status (M04.2)
 
-Approve the widening table, the explicit-only list, and request the owner to
-choose a conversion syntax.
+The widening table, explicit-only list and approved `convertir<T>` / `convert<T>`
+syntax are implemented in the parser and type checker. Conversion diagnostics
+are localized and tested. Numeric semantics remain those of ADR-010/011/013;
+future pointer/string conversions require separate approval.

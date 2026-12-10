@@ -63,7 +63,8 @@ write("data.txt", age);
 
 ## Consequences
 
-- The keyword registry contains **38** approved entries: `afficher`/`display`
+- The keyword registry contains **39** approved entries at M04.2 (38 when this
+  ADR was written; the conversion keyword was added by ADR-014): `afficher`/`display`
   was added, while `ecrire`/`write` keeps its own `Write` token kind.
 - The AST uses a `DisplayStmt` node (`Stmt::Display`); no file-writing AST node
   exists until its grammar is approved.

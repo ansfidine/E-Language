@@ -1,6 +1,7 @@
 # ADR-015: Evaluation order and operator precedence
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — C17 precedence and deterministic evaluation order
+  (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —

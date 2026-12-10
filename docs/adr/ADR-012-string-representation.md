@@ -1,6 +1,7 @@
 # ADR-012: String representation — immutable UTF-8 for the initial release
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — immutable UTF-8 with explicit length (Development
+  Order 005); dynamic ownership details remain deferred
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —

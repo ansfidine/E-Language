@@ -1,8 +1,8 @@
 # Approval Package — ADR-009 through ADR-015
 
-**Status:** Prepared for owner decision (Development Order 004 §15).
-This document summarizes the architect recommendations; the ADRs themselves are
-authoritative.
+**Status:** **Resolved** — all recommendations were approved by the project owner
+in Development Order 005. This document is retained as the decision record for
+ADR-009 through ADR-015 and their implementation status.
 
 ## 1. Summary table
 
@@ -94,15 +94,15 @@ short-circuit `&&`/`||`; explicit preservation of EC semantics when lowering to
 C (no reliance on C's unspecified function-argument order; temporaries where
 needed). Owner confirmation requested.
 
-## 9. Decisions requested
+## 9. Approved decisions (Development Order 005)
 
-1. Approve ADR-009.
-2. Select ADR-010 overflow model (A recommended).
-3. Confirm ADR-011 special-value/division behavior.
-4. Approve ADR-012 string rules or identify required changes.
-5. Confirm ADR-013 defaults/boundary rule.
-6. Choose ADR-014 conversion syntax.
-7. Confirm ADR-015 evaluation semantics.
+1. ADR-009 approved.
+2. ADR-010 checked integer arithmetic selected (Option A).
+3. ADR-011 special-value/division behavior approved.
+4. ADR-012 immutable UTF-8 string rules approved; dynamic ownership deferred.
+5. ADR-013 context-typed literals/defaults/boundaries approved.
+6. ADR-014 `convertir<T>` / `convert<T>` conversion syntax approved.
+7. ADR-015 C17 precedence and deterministic evaluation semantics approved.
 
-Until these decisions are recorded, M04.2 type checking and all arithmetic/code
-generation remain gated.
+These decisions unblocked M04.2 type checking and the arithmetic/Prelude
+integration. Runtime checked arithmetic and C generation remain M05.

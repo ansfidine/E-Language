@@ -1,6 +1,6 @@
 # ADR-011: Floating-point representation
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — IEEE-754 binary32/binary64 (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —

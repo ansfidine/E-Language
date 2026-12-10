@@ -1,8 +1,8 @@
 # ADR-017: Bilingual Mathematical Functions and Arithmetic Operators
 
-- **Status:** **Approved naming and dual-syntax decision**; implementation
-  architecture **revised by Development Order 004** — named functions are
-  provided by **ELib Prelude**, not primarily as compiler intrinsics.
+- **Status:** **Approved** (Development Order 005); ELib Prelude is the primary
+  named-arithmetic architecture. M04.2 integrates Prelude signatures and the
+  bilingual aliases; native lowering/bootstrap is M05.
 - **Date:** 2026-12-10 (revised)
 - **Authority:** Development Order 003 §7; Development Order 004 §2, §3, §5
 - **Supersedes:** The previous recommendation that compiler-recognized
@@ -63,7 +63,8 @@ fonction entier addition(entier a, entier b) {
 
 ## Consequences
 
-- No keyword-registry change: the registry remains at 38 entries.
+- No keyword-registry change from this ADR: the registry remains at 39 entries
+  (38 before the independently approved conversion keyword from ADR-014).
 - Arithmetic remains unimplemented until the numeric semantics and Prelude
   bootstrap are approved; the parser still rejects binary operators and
   ordinary function calls.

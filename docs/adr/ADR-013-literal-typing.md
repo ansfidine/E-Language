@@ -1,6 +1,7 @@
 # ADR-013: Literal typing
 
-- **Status:** **Proposed** — requires owner approval
+- **Status:** **Approved** — context-typed literals with range checking
+  (Development Order 005)
 - **Date:** 2026-12-10
 - **Authority:** Development Order 002, §7
 - **Supersedes:** —
