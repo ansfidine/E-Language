@@ -30,10 +30,38 @@ Milestone numbers refer to the Master Development Specification v1.0.
   syntax diagnostics (`E-P` codes), pointer types/intrinsics, nested-pointer
   `>>` splitting, and bilingual AST-parity fixtures. `ec check` now validates
   lexical and syntax layers.
+- **M03.1 — Language syntax refinement (Order 003)**: console output and file
+  writing separated (`afficher`/`display` vs reserved `ecrire`/`write`,
+  ADR-016); EC (Easy C) identity synchronized; approved mathematical function
+  naming documented (ADR-017); ADR-009…015 revised; parser nesting guard
+  (`E-P0110`); future arithmetic reference programs added; M04 semantic plan.
+
+### Changed (M03.1)
+
+- Console output now uses `afficher` / `display`. `ecrire` / `write` are
+  reserved for file writing and rejected with `E-P0109` until file I/O is
+  specified; they are no longer console aliases.
+- Keyword registry updated from 37 to **38** entries (display added; file
+  writing retained as a distinct token).
+- AST `WriteStmt` / `Stmt::Write` replaced by `DisplayStmt` / `Stmt::Display`;
+  canonical AST renders `(display ...)`.
+- Examples and fixtures migrated to display; new future-reference arithmetic
+  programs live under `examples/reference/` and are explicitly not
+  parser-supported.
+- README identity updated to **E Language — EC (Easy C)**, reconciling the
+  architect's direct `main` commits without history rewrite.
+
+### Fixed (M03.1)
+
+- Parser stack-safety: combined nesting limit of 128 across expressions, types
+  and blocks reports localized `E-P0110` instead of risking stack exhaustion;
+  deep-nesting and large shallow-program tests added.
+- Keyword-collision audit: the new `display` keyword forced renaming a test
+  function previously named `display`, demonstrating the reserved-word effect.
 
 ### Changed (Development Order 002)
 
-- Project identity: primary name **E Language**, secondary name **EC — Easy C**,
+- Project identity: primary name **E Language**, secondary name **EC (Easy C)**,
   compiler command `ec`.
 - Official entry-point examples use `argumentC` / `argumentV` (documentation
   conventions, not keywords).
@@ -46,7 +74,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
   the `@lang` directive is missing or invalid.
 - Malformed UTF-8 is a source error (`E-L0004`, exit status 1), not an I/O
   error.
-- Keyword audit: exactly 37 approved entries registered; proposed and deferred
+- Keyword audit: 37 approved entries registered at the time (38 after M03.1); proposed and deferred
   vocabulary remains unregistered and test-enforced.
 
 ### Fixed (lexer audit)

@@ -140,6 +140,8 @@ casually.
 | `E-P0106` | Binary operator not supported yet (precedence pending) |
 | `E-P0107` | Floating-point literal not supported yet (typing pending) |
 | `E-P0108` | Top-level declaration not supported (OQ-12) |
+| `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
+| `E-P0110` | Nesting too deep (stack-safety guard) |
 
 ### 5.3 Rendering
 
@@ -191,6 +193,21 @@ as `Pointer<Pointer<integer>>` therefore require the **parser**, in type
 position, to split a `ShiftRight` into two closing `>` tokens (adjusting spans).
 This prevents ambiguity with shift operators and is part of the M03 parser
 design (`OQ-16`). A lexer regression test locks the token contract.
+
+### 5.7 Console output vs file writing
+
+Per ADR-016, `afficher`/`display` is the only console-output statement.
+`ecrire`/`write` are reserved for future file writing and are rejected with
+`E-P0109`; they must never print to the console. The parser AST has
+`DisplayStmt`/`Stmt::Display`; no file-writing AST node exists until the file I/O
+grammar is approved.
+
+### 5.8 Parser resource-safety guard
+
+The recursive-descent parser enforces a combined nesting limit of **128**
+levels across expressions, types and blocks. Exceeding it reports the localized
+`E-P0110` diagnostic instead of exhausting the stack. Large shallow programs are
+exercised separately; token and AST storage remain linear in input size.
 
 ## 6. Command-line interface (`ec`)
 
@@ -261,6 +278,7 @@ Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
 | CLI integration | `compiler/cli/tests/cli.rs` | Implemented |
 | Parser unit tests + canonical AST checks | `compiler/parser/src/parser.rs` | Implemented |
 | Parser bilingual fixtures (AST parity) | `compiler/parser/tests/bilingual_parity.rs` | Implemented |
+| Nesting-depth and large-program parser stress tests | `compiler/parser/src/parser.rs` | Implemented |
 | Semantic/codegen tests | planned `tests/` subdirectories | M04+ |
 | Golden C output + native execution | planned | M05+ |
 | Fuzzing / regression suites | planned | M26 |

@@ -110,6 +110,7 @@ approved. `ecrire` / `write` must never silently print to the console.
 | [Compiler architecture](docs/architecture/COMPILER_ARCHITECTURE.md) | Pipeline, crates, diagnostics, CLI |
 | [Roadmap](docs/development/ROADMAP.md) | Phases, milestones and releases |
 | [Project status](docs/development/PROJECT_STATUS.md) | Current state and open questions |
+| [M04 semantic plan](docs/development/M04_SEMANTIC_PLAN.md) | Planned symbol tables, scopes and type checking |
 | [ADRs](docs/adr/) | Architecture decision records |
 
 ## Repository layout
@@ -130,6 +131,10 @@ tests/             # Shared fixtures (bilingual parity, invalid programs)
 ```
 
 Directories are added progressively — no empty placeholder crates.
+
+`examples/reference/` contains **future reference programs** (for example
+arithmetic) that are not parser-supported yet. Current parser-supported examples
+live in `examples/fr/` and `examples/en/`.
 
 ## Building
 

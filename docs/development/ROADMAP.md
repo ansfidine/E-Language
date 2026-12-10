@@ -1,6 +1,6 @@
 # E Language Roadmap
 
-**Primary name:** E Language · **Secondary name:** EC — Easy C · **Compiler:** `ec`
+**Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
 **Status:** Milestone-based (no fixed deadlines), per Master Development
 Specification v1.0 §16. Release numbers and milestone boundaries may be
@@ -39,13 +39,14 @@ adjusted through project governance.
 
 **Deliverable:** v0.0.1 — pending owner/architect review.
 
-## Phase 1 — Compiler foundation (M02–M05)
+## Phase 1 — Compiler foundation (M02–M05, including M03.1)
 
 | Milestone | Content | Status |
 |---|---|---|
 | M02 | Source reader, directive detection, bilingual lexer, tokens, spans, lexical diagnostics | **Implemented** (plus Order 002 corrections: bilingual diagnostics, UTF-8 source errors, audit regressions) |
 | M03 | Parser, AST, syntax error recovery | **Implemented** (shared AST, bilingual canonical parity, explicit rejections) |
-| M04 | Semantic analysis: symbols, scopes, type checking | Planned |
+| M03.1 | Language syntax refinement: display/file-write separation, EC identity, math naming, ADR revisions, M04 plan | **Implemented** (Development Order 003) |
+| M04 | Semantic analysis: symbols, scopes, type checking | Planned (implementation plan ready) |
 | M05 | C17 code generation, GCC/Clang integration, `.eo` objects, native executables | Planned |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
@@ -138,7 +139,9 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of this foundation and the open questions in
+1. Owner/architect review of M03.1 and the ADR/overflow decisions in
    `PROJECT_STATUS.md`.
-2. Approve or amend ADR-009 lexical defaults and the type-system decisions.
-3. Begin M03: parser and AST.
+2. Approve or amend ADR-009 through ADR-017, especially the ADR-010 overflow
+   model and the ADR-017 arithmetic architecture.
+3. Review the M04 semantic-analysis plan (`docs/development/M04_SEMANTIC_PLAN.md`)
+   and begin M04 once the gating decisions are approved.

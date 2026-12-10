@@ -3,10 +3,11 @@
 **Status:** Draft for owner and architect review (Milestone M01).
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` (single source
 of truth for implemented keywords).
-**Approved registry scope (audited under Development Order 002):** exactly
-**37 approved entries** — 7 core + 10 data types + 3 literal keywords
-+ 5 conditional + 5 loop + 4 data-structure + 3 pointer keywords. A test
-enforces the count, and no proposed or deferred vocabulary is registered.
+**Approved registry scope (audited under Development Order 003):** exactly
+**38 approved entries** — 8 core (including console display and reserved file
+writing) + 10 data types + 3 literal keywords + 5 conditional + 5 loop
++ 4 data-structure + 3 pointer keywords. A test enforces the count, and no
+proposed or deferred vocabulary is registered.
 **Invariant:** every registered entry has exactly one French spelling and one
 English spelling, and both map to the same internal token kind. Tests enforce
 this (`cargo test -p ec-lexer`).
@@ -30,9 +31,14 @@ recognised by the lexer but rejected by the compiler until its milestone.
 | `principal` | `main` | EntryPoint | Entry point name |
 | `definir` | `define` | Define | Variable declarations |
 | `returner` | `return` | Return | Preserve the exact spelling **returner** |
-| `ecrire` | `write` | Write | Console output |
-| `lire` | `read` | Read | Grammar pending (`OQ-08`) |
+| `afficher` | `display` | Display | Console output (ADR-016) |
+| `ecrire` | `write` | Write | File writing, reserved; rejected until file I/O is specified (ADR-016) |
+| `lire` | `read` | Read | Input grammar pending (`OQ-08`) |
 | `fixe` | `const` | Const | Declaration grammar pending (`OQ-07`) |
+
+`afficher` / `display` and `ecrire` / `write` are **not aliases**. Console
+output uses `afficher`/`display`; `ecrire`/`write` must never silently print to
+the console.
 
 Entry-point parameter names `argumentC` (argument count) and `argumentV`
 (argument vector) are **documentation conventions, not keywords** (Development
@@ -112,6 +118,27 @@ analyzer exist; the reference syntax is frozen.
 | `Pointeur` | `Pointer` | Pointer type |
 | `PointeurAdresse` | `PointerAddress` | `&` |
 | `PointeurValeur` | `PointerValue` | `*` |
+
+## 7.1 Mathematical functions — approved naming (not keywords)
+
+Per ADR-017, the following function names are approved:
+
+| Operation | French | English |
+|---|---|---|
+| Addition | `addition(a, b)` | `addition(a, b)` |
+| Subtraction | `soustraction(a, b)` | `subtraction(a, b)` |
+| Multiplication | `multiplication(a, b)` | `multiplication(a, b)` |
+| Division | `division(a, b)` | `division(a, b)` |
+| Remainder | `modulo(a, b)` | `modulo(a, b)` |
+
+These are **standard-library functions or compiler-recognized intrinsics, not
+reserved keywords**, and they are not registered in the machine-readable
+registry yet. Traditional operators (`+ - * / %`) remain part of the language;
+both syntaxes must eventually share one arithmetic semantics.
+
+The previously proposed verb names (`additionner`, `soustraire`, `multiplier`,
+`diviser`, `add`, `subtract`, `multiply`, `divide`) are **superseded** and must
+not be registered as aliases. Detailed arithmetic semantics are pending.
 
 ## 8. Directives — Approved syntax
 

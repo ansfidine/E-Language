@@ -1,6 +1,6 @@
 # E Language Specification — v0.1 (draft)
 
-**Primary name:** E Language · **Secondary name:** EC — Easy C · **Compiler:** `ec`
+**Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
 **Status:** Draft for owner and architect review (Milestone M01).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
@@ -229,16 +229,19 @@ Approved for the initial compiler line:
 | Declaration | `definir entier x = 1;` / `define integer x = 1;` | Approved |
 | Assignment | `x = 2;` | Approved; expression grammar pending |
 | Return | `returner expr;` / `return expr;` | Approved |
-| Output | `ecrire expr;` / `write expr;` | Approved; output format pending (`OQ-11`) |
+| Output | `afficher expr;` / `display expr;` | Approved (ADR-016); formatting pending (`OQ-11`) |
+| File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `choisir`/`switch`, `cas`/`case`, `defaut`/`default` | Vocabulary approved; grammar pending (`OQ-15`) |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | Vocabulary approved; grammar pending (`OQ-15`) |
 
-**M03 implementation status:** declarations, assignment, return, output and
-blocks parse in both modes. The pending rows above (input, conditionals, loops)
-and the `fixe`/`const` declaration are **rejected explicitly** with `E-P`
-diagnostics; they are never silently parsed as something else.
+**M03 implementation status:** declarations, assignment, return, display
+(`afficher`/`display`) and blocks parse in both modes. File writing
+(`ecrire`/`write`) is reserved and **rejected explicitly** (`E-P0109`); it is
+never treated as console output. The pending rows above (input, conditionals,
+loops) and the `fixe`/`const` declaration are **rejected explicitly** with
+`E-P` diagnostics; they are never silently parsed as something else.
 
 ## 9. Expressions — PENDING precedence
 
@@ -258,6 +261,12 @@ literals, identifiers, pointer intrinsics (`PointerAddress`, `PointerValue`) and
 parenthesized expressions. Binary operators, floating literals and boolean/null
 literals are rejected explicitly until ADR-013/015 are approved; this is
 intentional and tested.
+
+**Mathematical functions (ADR-017):** the approved named functions (`addition`,
+`soustraction`/`subtraction`, `multiplication`, `division`, `modulo`) are not
+reserved keywords and are not implemented yet. They will be resolved by the
+semantic stage as standard-library functions or compiler intrinsics sharing one
+arithmetic semantics with the traditional operators.
 
 ## 10. Pointers
 
