@@ -16,6 +16,7 @@ path = "src/main.rs"
 ec-diagnostics = { path = "../diagnostics" }
 ec-lexer = { path = "../lexer" }
 ec-parser = { path = "../parser" }
+ec-semantic = { path = "../semantic" }
 
 [lints]
 workspace = true

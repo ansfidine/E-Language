@@ -74,6 +74,17 @@ fn pointer_fixtures_have_identical_ast() {
 }
 
 #[test]
+fn header_free_hello_has_no_include_and_identical_ast() {
+    let french = parse_file("fr/header_free_hello.e");
+    let english = parse_file("en/header_free_hello.e");
+    assert!(french.diagnostics.is_empty());
+    assert!(english.diagnostics.is_empty());
+    assert_eq!(french.program.canonical(), english.program.canonical());
+    assert!(!french.program.canonical().contains("(include"));
+    assert!(!english.program.canonical().contains("(include"));
+}
+
+#[test]
 fn invalid_pairs_have_equivalent_diagnostics() {
     let french = parse_file("invalid/missing_semicolon_fr.e");
     let english = parse_file("invalid/missing_semicolon_en.e");

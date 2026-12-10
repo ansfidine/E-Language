@@ -1,8 +1,8 @@
 //! `ec` — the E Language — EC (Easy C) compiler command-line interface.
 //!
-//! Current capability: `ec check <file>` performs lexical and syntax
-//! validation. Semantic analysis (symbols, types) arrives with M04; code
-//! generation with M05. The CLI contract is documented in
+//! Current capability: `ec check <file>` performs lexical, syntax and
+//! symbol-resolution validation. Type checking (M04.2) and code generation
+//! (M05) are not implemented. The CLI contract is documented in
 //! `docs/architecture/COMPILER_ARCHITECTURE.md`.
 //!
 //! Exit codes:
@@ -17,12 +17,13 @@ use std::process::ExitCode;
 use ec_diagnostics::{render, Locale, SourceFile};
 use ec_lexer::{decode_source, lex_with_options, LexOptions};
 use ec_parser::parse;
+use ec_semantic::analyze;
 
 const USAGE: &str = "\
 E Language — EC (Easy C) compiler — pre-alpha
 
 Usage:
-  ec check <file> [--diag-lang fr|en]   Lexical and syntax check of a source file
+  ec check <file> [--diag-lang fr|en]   Lexical, syntax and symbol-resolution check
   ec --version                          Print the compiler version
   ec --help                             Show this help
 
@@ -32,7 +33,8 @@ Options:
                         always selects the source language for diagnostics.
 
 Notes:
-  Semantic analysis (symbols and types) is not implemented yet (M04).
+  Semantic analysis currently covers symbol resolution and signatures.
+  Type checking (M04.2) and code generation (M05) are not implemented.
 
 Exit codes:
   0  success
@@ -140,8 +142,16 @@ fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(1));
     }
 
+    let semantic = analyze(&parsed.program, locale);
+    for diagnostic in semantic.diagnostics.iter() {
+        eprint!("{}", render(&source, diagnostic));
+    }
+    if semantic.diagnostics.has_errors() {
+        return Ok(ExitCode::from(1));
+    }
+
     println!(
-        "checked `{path}` [{}]: no lexical or syntax errors",
+        "checked `{path}` [{}]: no lexical, syntax or symbol-resolution errors",
         mode.tag()
     );
     Ok(ExitCode::SUCCESS)

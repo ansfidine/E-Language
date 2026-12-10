@@ -234,6 +234,42 @@ fn file_writing_is_rejected_with_localized_diagnostic() {
 }
 
 #[test]
+fn semantic_undefined_identifier_is_localized() {
+    let french = ec()
+        .arg("check")
+        .arg(fixture("tests/semantic/fixtures/invalid/undefined_fr.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(french.status.code(), Some(1));
+    let french_stderr = String::from_utf8_lossy(&french.stderr);
+    assert!(french_stderr.contains("E-S0002"));
+    assert!(french_stderr.contains("non défini"));
+
+    let english = ec()
+        .arg("check")
+        .arg(fixture("tests/semantic/fixtures/invalid/undefined_en.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(english.status.code(), Some(1));
+    let english_stderr = String::from_utf8_lossy(&english.stderr);
+    assert!(english_stderr.contains("E-S0002"));
+    assert!(english_stderr.contains("undefined identifier"));
+}
+
+#[test]
+fn semantic_duplicate_declaration_is_reported() {
+    let output = ec()
+        .arg("check")
+        .arg(fixture("tests/semantic/fixtures/invalid/duplicate_en.e"))
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-S0001"));
+    assert!(stderr.contains("duplicate variable"));
+}
+
+#[test]
 fn check_missing_file_exits_two() {
     let output = ec()
         .arg("check")
