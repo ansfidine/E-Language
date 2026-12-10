@@ -24,14 +24,14 @@ comparisons, logical operators, loops, break/continue, definite returns).
 | Bilingual lexer | Done (M02/M06 vocabulary, 42 keywords) | `ec-lexer`, 72 unit tests + 5 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 42 native tests |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 42 native tests |
 | Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
-| Types / semantic (M04.1/M04.2/DO006/M06) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (80 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns |
-| C17 backend (M05/M06) | **Implemented (supported subset)** | `ec-codegen` (20 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, short-circuit lowering, source mapping |
+| Types / semantic (M04.1/M04.2/DO006/M06) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (87 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns |
+| C17 backend (M05/M06) | **Implemented (supported subset)** | `ec-codegen` (21 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, short-circuit lowering, source mapping |
 | Native execution | **Implemented and tested locally** | 42 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, runtime traps |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v0.2 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-028 | `docs/adr/` |
+| ADRs | ADR-001 … ADR-030 | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
@@ -40,13 +40,13 @@ Quality gates — all passing locally at the final M05 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  315 tests PASS
+cargo test --workspace                                  322 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 42 native execution, 20 codegen unit,
-10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit, 6 parser
-bilingual parity, 82 semantic unit, 5 type-table unit.
+Test detail: 38 CLI integration, 1 CLI unit, 42 native execution, 21 codegen
+unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit,
+6 parser bilingual parity, 87 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -201,11 +201,26 @@ bilingual parity, 82 semantic unit, 5 type-table unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests at the M04.2 baseline:** 205 total (now 315); new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 322); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
   dependencies, toolchain, bootstrap, testing, non-goals).
+
+### DO008 — M06 correction gate (before M07)
+
+- **Conditional provenance:** branches capture/restore incoming state and merge
+  only reachable normal states; no-else merges with incoming.
+- **Loop provenance:** bounded fixed point over initializer/condition/body/update,
+  continue and break states; `for` follows body-then-update execution order;
+  32-iteration cap becomes `MayLocal`.
+- **Control-flow model:** shared `Flow` outcomes (`normal`, `returns`, `breaks`,
+  `continues`, `diverges`); definite returns and codegen reachability use the
+  same model. Unreachable source is typed and warned (`E-S0007`) but not emitted.
+- **Rollback recovery:** rollback errors are propagated; failed restoration
+  preserves staging and the backup recovery path; commit cleanup failures warn
+  without deleting artifacts.
+- **Tests:** 322 total at the correction gate.
 
 ### DO007 — M05 hardening (before M06)
 
@@ -256,7 +271,7 @@ bilingual parity, 82 semantic unit, 5 type-table unit.
   arithmetic retained.
 - **Examples:** native factorial, Fibonacci, recursion and bilingual control-flow
   examples.
-- **Tests:** 315 total; native, ASan/UBSan, debug/release and bilingual evidence.
+- **Tests (M06 baseline):** 315 total; native, ASan/UBSan, debug/release and bilingual evidence.
 - **CI:** hardening head `be3c276` run `48604628402` and M06 code head
   `ae544ef` run `48605742373` are green on Ubuntu, macOS and Windows.
 

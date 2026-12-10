@@ -524,10 +524,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             line,
             c_string_contents(self.source.name())
         ));
-        for statement in &block.statements {
-            self.lower_statement(statement)?;
-        }
-        Ok(())
+        self.lower_reachable_statements(&block.statements)
     }
 
     fn lower_block(&mut self, block: &HirBlock) -> Result<(), BackendError> {
@@ -538,10 +535,22 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             c_string_contents(self.source.name())
         ));
         self.push_line("{");
-        for statement in &block.statements {
-            self.lower_statement(statement)?;
-        }
+        self.lower_reachable_statements(&block.statements)?;
         self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_reachable_statements(&mut self, statements: &[HirStmt]) -> Result<(), BackendError> {
+        let mut reachable = true;
+        for statement in statements {
+            if !reachable {
+                break;
+            }
+            self.lower_statement(statement)?;
+            if !ec_semantic::statement_can_complete(statement) {
+                reachable = false;
+            }
+        }
         Ok(())
     }
 
@@ -604,9 +613,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             line,
             c_string_contents(self.source.name())
         ));
-        for statement in &block.statements {
-            self.lower_statement(statement)?;
-        }
+        self.lower_reachable_statements(&block.statements)?;
         Ok(())
     }
 
@@ -655,17 +662,16 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
     }
 
     fn lower_do_while(&mut self, statement: &ec_semantic::HirDoWhile) -> Result<(), BackendError> {
-        if block_always_returns(&statement.body)
-            && !block_contains_break_or_continue(&statement.body)
-        {
+        let body_flow = ec_semantic::block_flow(&statement.body);
+        if body_flow.returns && !body_flow.normal && !body_flow.breaks && !body_flow.continues {
             self.push_line("{");
             self.lower_block_contents(&statement.body)?;
             self.push_line("}");
             return Ok(());
         }
-        let exits_before_condition = block_always_exits_loop(&statement.body);
+        let exits_before_condition = !body_flow.normal && !body_flow.continues;
         self.push_line("for (;;) {");
-        let label = if block_contains_continue(&statement.body) {
+        let label = if body_flow.continues {
             Some(self.next_loop_label())
         } else {
             None
@@ -703,8 +709,9 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 HirForInitializer::Assign(assign) => self.lower_assign(assign)?,
             }
         }
+        let body_flow = ec_semantic::block_flow(&statement.body);
         self.push_line("for (;;) {");
-        let label = if block_contains_continue(&statement.body) {
+        let label = if body_flow.continues {
             Some(self.next_loop_label())
         } else {
             None
@@ -723,7 +730,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.push_line("{");
         self.lower_block_contents(&statement.body)?;
         self.push_line("}");
-        let exits_before_update = block_always_exits_loop(&statement.body);
+        let exits_before_update = !body_flow.normal && !body_flow.continues;
         if !exits_before_update {
             if let Some(label) = &label {
                 self.push_line(format!("{label}: ;"));
@@ -1169,159 +1176,6 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             value
         ));
         Ok(name)
-    }
-}
-
-fn block_always_exits_loop(block: &HirBlock) -> bool {
-    block
-        .statements
-        .last()
-        .map(statement_always_exits_loop)
-        .unwrap_or(false)
-}
-
-fn statement_always_exits_loop(statement: &HirStmt) -> bool {
-    match statement {
-        HirStmt::Break(_) | HirStmt::Return(_) => true,
-        HirStmt::Block(block) => block_always_exits_loop(block),
-        HirStmt::If(statement) => {
-            block_always_exits_loop(&statement.then_block)
-                && statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_always_exits_loop)
-                    .unwrap_or(false)
-        }
-        _ => false,
-    }
-}
-
-fn else_always_exits_loop(branch: &HirElseBranch) -> bool {
-    match branch {
-        HirElseBranch::Block(block) => block_always_exits_loop(block),
-        HirElseBranch::If(statement) => {
-            block_always_exits_loop(&statement.then_block)
-                && statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_always_exits_loop)
-                    .unwrap_or(false)
-        }
-    }
-}
-
-fn block_always_returns(block: &HirBlock) -> bool {
-    block
-        .statements
-        .last()
-        .map(statement_always_returns)
-        .unwrap_or(false)
-}
-
-fn statement_always_returns(statement: &HirStmt) -> bool {
-    match statement {
-        HirStmt::Return(_) => true,
-        HirStmt::Block(block) => block_always_returns(block),
-        HirStmt::If(statement) => {
-            block_always_returns(&statement.then_block)
-                && statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_always_returns)
-                    .unwrap_or(false)
-        }
-        HirStmt::DoWhile(statement) => block_always_returns(&statement.body),
-        _ => false,
-    }
-}
-
-fn else_always_returns(branch: &HirElseBranch) -> bool {
-    match branch {
-        HirElseBranch::Block(block) => block_always_returns(block),
-        HirElseBranch::If(statement) => statement_always_returns_if(statement),
-    }
-}
-
-fn statement_always_returns_if(statement: &HirIf) -> bool {
-    block_always_returns(&statement.then_block)
-        && statement
-            .else_branch
-            .as_ref()
-            .map(else_always_returns)
-            .unwrap_or(false)
-}
-
-fn block_contains_break_or_continue(block: &HirBlock) -> bool {
-    block
-        .statements
-        .iter()
-        .any(statement_contains_break_or_continue)
-}
-
-fn statement_contains_break_or_continue(statement: &HirStmt) -> bool {
-    match statement {
-        HirStmt::Break(_) | HirStmt::Continue(_) => true,
-        HirStmt::Block(block) => block_contains_break_or_continue(block),
-        HirStmt::If(statement) => {
-            block_contains_break_or_continue(&statement.then_block)
-                || statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_contains_break_or_continue)
-                    .unwrap_or(false)
-        }
-        HirStmt::While(_) | HirStmt::For(_) | HirStmt::DoWhile(_) => false,
-        _ => false,
-    }
-}
-
-fn else_contains_break_or_continue(branch: &HirElseBranch) -> bool {
-    match branch {
-        HirElseBranch::Block(block) => block_contains_break_or_continue(block),
-        HirElseBranch::If(statement) => {
-            block_contains_break_or_continue(&statement.then_block)
-                || statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_contains_break_or_continue)
-                    .unwrap_or(false)
-        }
-    }
-}
-
-fn block_contains_continue(block: &HirBlock) -> bool {
-    block.statements.iter().any(statement_contains_continue)
-}
-
-fn statement_contains_continue(statement: &HirStmt) -> bool {
-    match statement {
-        HirStmt::Continue(_) => true,
-        HirStmt::Block(block) => block_contains_continue(block),
-        HirStmt::If(statement) => {
-            block_contains_continue(&statement.then_block)
-                || statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_contains_continue)
-                    .unwrap_or(false)
-        }
-        // A continue inside a nested loop targets that loop, not this one.
-        HirStmt::While(_) | HirStmt::For(_) | HirStmt::DoWhile(_) => false,
-        _ => false,
-    }
-}
-
-fn else_contains_continue(branch: &HirElseBranch) -> bool {
-    match branch {
-        HirElseBranch::Block(block) => block_contains_continue(block),
-        HirElseBranch::If(statement) => {
-            block_contains_continue(&statement.then_block)
-                || statement
-                    .else_branch
-                    .as_ref()
-                    .map(else_contains_continue)
-                    .unwrap_or(false)
-        }
     }
 }
 

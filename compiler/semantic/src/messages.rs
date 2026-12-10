@@ -56,6 +56,7 @@ pub(crate) enum SemanticMessage {
     ShadowedDeclaration {
         name: String,
     },
+    UnreachableCode,
     InvalidVariableType {
         type_name: String,
     },
@@ -131,6 +132,7 @@ impl SemanticMessage {
             Self::EntryPointFirstParameterType | Self::EntryPointSecondParameterType => "E-S0004",
             Self::UnresolvedInclude { .. } => "E-S0005",
             Self::ShadowedDeclaration { .. } => "E-S0006",
+            Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
             Self::IncompatibleTypes { .. } => "E-T0002",
             Self::IncorrectArgumentCount { .. } => "E-T0005",
@@ -159,7 +161,9 @@ impl SemanticMessage {
     /// Severity; shadowing and unresolved includes are warnings.
     pub(crate) fn severity(&self) -> Severity {
         match self {
-            Self::UnresolvedInclude { .. } | Self::ShadowedDeclaration { .. } => Severity::Warning,
+            Self::UnresolvedInclude { .. }
+            | Self::ShadowedDeclaration { .. }
+            | Self::UnreachableCode => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -207,6 +211,7 @@ impl SemanticMessage {
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
             ),
+            Self::UnreachableCode => "unreachable statement".to_string(),
             Self::InvalidVariableType { type_name } => {
                 format!("type `{type_name}` cannot be used for a variable")
             }
@@ -305,6 +310,7 @@ impl SemanticMessage {
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"
             ),
+            Self::UnreachableCode => "instruction inatteignable".to_string(),
             Self::InvalidVariableType { type_name } => {
                 format!("le type `{type_name}` ne peut pas être utilisé pour une variable")
             }

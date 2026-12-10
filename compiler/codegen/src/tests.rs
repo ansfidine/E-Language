@@ -272,3 +272,11 @@ fn control_flow_generation_is_deterministic() {
     let second = generated(source);
     assert_eq!(first.c_source, second.c_source);
 }
+
+#[test]
+fn unreachable_source_statements_are_not_emitted() {
+    let output = generated(
+        "@lang en;\nfunction integer example() { return 10; display \"Unreachable\"; }\nfunction main() { display example(); return 0; }\n",
+    );
+    assert!(!output.c_source.contains("Unreachable"));
+}

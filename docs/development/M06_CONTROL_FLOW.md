@@ -51,4 +51,6 @@
   parity, 82 semantic, 5 type-table).
 - CI: hardening `be3c276` run `48604628402`; M06 `ae544ef` run `48605742373`;
   both green on Ubuntu, macOS and Windows.
+- DO008 correction gate: 322 tests; conditional/loop provenance, shared
+  control-flow outcomes and rollback recovery added (ADR-029/030).
 - Examples: `examples/{en,fr}/factorial.e`, `fibonacci.e`, `control_flow.e`.

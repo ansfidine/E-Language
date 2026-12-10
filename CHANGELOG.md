@@ -96,9 +96,25 @@ Milestone numbers refer to the Master Development Specification v1.0.
   escaping), **ADR-023** (artifact publication/source protection),
   **ADR-024** (pointer lifetime policy), **ADR-025** (control-flow grammar),
   **ADR-026** (comparison semantics), **ADR-027** (logical operators) and
-  **ADR-028** (loop lowering/definite returns) added.
+  **ADR-028** (loop lowering/definite returns), **ADR-029** (control-flow state
+  analysis) and **ADR-030** (rollback recovery) added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
+
+### Corrected — Development Order 008 (M06 correction gate)
+
+- Conditional pointer provenance now captures, restores and merges only
+  reachable branch states; `if` without `else` merges with incoming state.
+- Loop provenance uses a bounded fixed point including continue/break states and
+  body-before-update order for `for`; non-convergence becomes `MayLocal`.
+- Structured control-flow outcomes (`normal`, `returns`, `breaks`, `continues`,
+  `diverges`) now drive definite-return analysis and unreachable-code suppression;
+  unreachable source remains typed and warns `E-S0007` but is not emitted.
+- Publication rollback propagates restoration failures, preserves backups and
+  staging, reports recovery paths, and never deletes the only recovery artifact.
+- Fault-injection tests cover failed C publication, failed executable publication,
+  failed restoration, commit cleanup failure and direct rollback failure.
+- Tests at correction gate: **322**.
 
 ## [Unreleased]
 

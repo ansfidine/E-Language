@@ -7,6 +7,7 @@
 //! typed HIR. Runtime checks, include resolution and C generation are deferred.
 
 mod analyzer;
+mod flow;
 mod hir;
 mod messages;
 mod prelude;
@@ -17,6 +18,10 @@ mod tests;
 
 pub use analyzer::{
     analyze, analyze_with_options, analyze_without_prelude, SemanticOptions, SemanticOutput,
+};
+pub use flow::{
+    block_can_complete, block_flow, block_guarantees_return, condition_always_true,
+    statement_can_complete, statement_flow, Flow,
 };
 pub use hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,

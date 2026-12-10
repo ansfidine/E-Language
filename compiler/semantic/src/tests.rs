@@ -1164,9 +1164,14 @@ fn definite_return_analysis_handles_branches_and_conservative_loops() {
     );
     assert_has_code(&one, "E-T0014");
 
-    let while_loop =
-        analyze_source("@lang en;\nfunction integer value() { while (true) { return 1; } }\n");
+    let while_loop = analyze_source(
+        "@lang en;\nfunction integer value() { define boolean keep_going = false; while (keep_going) { return 1; } }\n",
+    );
     assert_has_code(&while_loop, "E-T0014");
+
+    let infinite_returning_loop =
+        analyze_source("@lang en;\nfunction integer value() { while (true) { return 1; } }\n");
+    assert_clean(&infinite_returning_loop);
 
     let do_loop =
         analyze_source("@lang en;\nfunction integer value() { do { return 1; } while (false); }\n");
@@ -1220,4 +1225,165 @@ fn do_while_definite_return_is_rejected_when_break_can_escape() {
     let returning =
         analyze_source("@lang en;\nfunction integer value() { do { return 1; } while (false); }\n");
     assert_clean(&returning);
+}
+
+#[test]
+fn conditional_pointer_provenance_merges_reachable_branches() {
+    let candidate = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> choosePointer(boolean condition, Pointer<integer> external) {\n\
+             define integer local = 19;\n\
+             define Pointer<integer> ptr = external;\n\
+             if (condition) { ptr = PointerAddress(local); } else { ptr = external; }\n\
+             return ptr;\n\
+         }\n",
+    );
+    assert_has_code(&candidate, "E-T0010");
+
+    let no_else = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> choosePointer(boolean condition, Pointer<integer> external) {\n\
+             define integer local = 19;\n\
+             define Pointer<integer> ptr = external;\n\
+             if (condition) { ptr = PointerAddress(local); }\n\
+             return ptr;\n\
+         }\n",
+    );
+    assert_has_code(&no_else, "E-T0010");
+
+    let both_external = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> choosePointer(boolean condition, Pointer<integer> a, Pointer<integer> b) {\n\
+             define Pointer<integer> ptr = a;\n\
+             if (condition) { ptr = a; } else { ptr = b; }\n\
+             return ptr;\n\
+         }\n",
+    );
+    assert_clean(&both_external);
+
+    let returning_branch = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> choosePointer(boolean condition, Pointer<integer> external) {\n\
+             define integer local = 19;\n\
+             define Pointer<integer> ptr = external;\n\
+             if (condition) { ptr = PointerAddress(local); return ptr; } else { ptr = external; }\n\
+             return ptr;\n\
+         }\n",
+    );
+    assert_has_code(&returning_branch, "E-T0010");
+
+    let french = analyze_source(
+        "@lang fr;\n\
+         fonction Pointeur<entier> selectionner(booleen condition, Pointeur<entier> externe) {\n\
+             definir entier local = 19;\n\
+             definir Pointeur<entier> ptr = externe;\n\
+             si (condition) { ptr = PointeurAdresse(local); } sinon { ptr = externe; }\n\
+             returner ptr;\n\
+         }\n",
+    );
+    assert_has_code(&french, "E-T0010");
+}
+
+#[test]
+fn else_if_and_nested_conditions_merge_pointer_provenance() {
+    let else_if = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> pick(integer mode, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             if (mode == 0) { result = external; } else if (mode == 1) { result = PointerAddress(local); } else { result = external; }\n\
+             return result;\n\
+         }\n",
+    );
+    assert_has_code(&else_if, "E-T0010");
+
+    let nested = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> pick(boolean a, boolean b, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             if (a) { if (b) { result = PointerAddress(local); } else { result = external; } } else { result = external; }\n\
+             return result;\n\
+         }\n",
+    );
+    assert_has_code(&nested, "E-T0010");
+}
+
+#[test]
+fn loop_provenance_uses_execution_order_and_reaches_a_fixed_point() {
+    let carried = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> carried(integer count, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             for (define integer i = 0; i < count; i = i + 1) {\n\
+                 define Pointer<integer> copy = result;\n\
+                 result = PointerAddress(local);\n\
+                 if (i == 0) { continue; }\n\
+                 result = copy;\n\
+             }\n\
+             return result;\n\
+         }\n",
+    );
+    assert_has_code(&carried, "E-T0010");
+
+    let update_local = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> update(integer count, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             for (define integer i = 0; i < count; i = i + 1) { result = external; }\n\
+             return result;\n\
+         }\n",
+    );
+    assert_clean(&update_local);
+
+    let while_loop = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> loop(integer count, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             while (count > 0) { result = PointerAddress(local); count = count - 1; }\n\
+             return result;\n\
+         }\n",
+    );
+    assert_has_code(&while_loop, "E-T0010");
+
+    let do_loop = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> loop(integer count, Pointer<integer> external) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> result = external;\n\
+             do { result = PointerAddress(local); count = count - 1; } while (count > 0);\n\
+             return result;\n\
+         }\n",
+    );
+    assert_has_code(&do_loop, "E-T0010");
+}
+
+#[test]
+fn unreachable_source_is_analyzed_but_warned() {
+    let output = analyze_source(
+        "@lang en;\nfunction integer example() { return 10; display \"Unreachable\"; }\n",
+    );
+    assert!(!output.diagnostics.has_errors(), "{:?}", output.diagnostics);
+    assert_has_code(&output, "E-S0007");
+}
+
+#[test]
+fn break_continue_and_nested_loop_states_are_merged_conservatively() {
+    let break_state = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(boolean condition, Pointer<integer> external) { define integer local = 1; define Pointer<integer> result = external; while (true) { result = PointerAddress(local); break; } return result; }\n",
+    );
+    assert_has_code(&break_state, "E-T0010");
+
+    let continue_state = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(boolean condition, Pointer<integer> external) { define integer local = 1; define Pointer<integer> result = external; while (true) { result = PointerAddress(local); if (condition) { continue; } break; } return result; }\n",
+    );
+    assert_has_code(&continue_state, "E-T0010");
+
+    let nested = analyze_source(
+        "@lang en;\nfunction Pointer<integer> pick(integer count, Pointer<integer> external) { define integer local = 1; define Pointer<integer> result = external; for (define integer i = 0; i < count; i = i + 1) { while (true) { result = PointerAddress(local); break; } } return result; }\n",
+    );
+    assert_has_code(&nested, "E-T0010");
 }
