@@ -1,8 +1,8 @@
-# E Language
+# E Language — EC (Easy C)
 
 **Easy to learn. Ready for C.**
 
-E Language (*E* for *Easy*) is an open-source, compiled, bilingual programming
+E Language (*E* for *Easy*), also known as **EC (Easy C)**, is an open-source, compiled, bilingual programming
 language inspired by C. It lets students learn real programming fundamentals —
 static typing, memory, pointers, compilation and linking — in French or in
 English, and then move to C with almost no new concepts to learn.
