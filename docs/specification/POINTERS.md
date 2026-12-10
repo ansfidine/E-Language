@@ -1,0 +1,146 @@
+# E Language Pointers — v0.1 (draft)
+
+**Status:** Approved syntax and intrinsic semantics (ADR-005). Implementation
+is scheduled after the initial compiler milestone; full pointer support may be
+implemented after the first end-to-end compiler milestone per the Master
+Specification §6.
+
+Pointers are a **fundamental feature**. E simplifies pointer *syntax* without
+removing the concept of memory addresses.
+
+## 1. Vocabulary (approved)
+
+| French | English | C equivalent |
+|---|---|---|
+| `Pointeur<T>` | `Pointer<T>` | `T *` |
+| `PointeurAdresse(x)` | `PointerAddress(x)` | `&x` |
+| `PointeurValeur(p)` | `PointerValue(p)` | `*p` |
+
+Traditional C notation (`*`, `&`, `T*`) is **outside the approved initial
+syntax**. It must not be implemented as an alternative spelling.
+
+## 2. Reference program
+
+French:
+
+```c
+@lang fr;
+
+definir entier nombre = 100;
+
+definir Pointeur<entier> ptr = PointeurAdresse(nombre);
+
+PointeurValeur(ptr) = 200;
+
+ecrire nombre;
+```
+
+English:
+
+```c
+@lang en;
+
+define integer number = 100;
+
+define Pointer<integer> ptr = PointerAddress(number);
+
+PointerValue(ptr) = 200;
+
+write number;
+```
+
+Expected output:
+
+```text
+200
+```
+
+Equivalent C:
+
+```c
+int nombre = 100;
+int *ptr = &nombre;
+
+*ptr = 200;
+
+printf("%d\n", nombre);
+```
+
+The example doubles as an aliasing test: reading `nombre` after writing through
+the pointer must observe `200`.
+
+## 3. Intrinsic semantics
+
+### 3.1 `PointerAddress(x)` / `PointeurAdresse(x)`
+
+- **Type:** `Pointer<T>` where `x` has type `T`.
+- **Operand requirement:** `x` must be a **modifiable lvalue** (a storage
+  location whose address can be taken). In the initial implementation this
+  means a variable identifier; expanding to fields/elements is pending.
+- **Effect:** yields the address of `x`; no copy is made.
+- **Errors:** passing a literal or a temporary value is a type error.
+- **C lowering:** `&x`.
+
+### 3.2 `PointerValue(p)` / `PointeurValeur(p)`
+
+- **Type:** `T` where `p` has type `Pointer<T>`.
+- **Result kind:** an **lvalue** — it may be read and assigned to:
+
+```c
+PointeurValeur(ptr) = 20;   // write through the pointer
+definir entier n = PointeurValeur(ptr);   // read through the pointer
+```
+
+- **Errors:** applying it to a non-pointer is a type error.
+- **Null pointers:** dereferencing `nul` is undefined behavior; the compiler
+  should emit an educational diagnostic where it can be detected statically
+  (planned).
+- **C lowering:** `*p`.
+
+### 3.3 Builtin status
+
+`PointeurAdresse` and `PointeurValeur` are **compiler intrinsics**, not user
+functions:
+
+- They are typed by the compiler, not by the standard library.
+- User redefinition of these names is an error (planned, M04).
+- They must not be lowered as ordinary function calls.
+
+## 4. Type composition
+
+- Pointers nest in the type grammar: `Pointeur<Pointeur<entier>>`.
+- Parsing note: `Pointeur<...>` uses `<` and `>`, which also appear as
+  comparison operators. The parser must disambiguate in type position; the
+  strategy is part of M03/M09 work (`OQ-16`). The lexer correctly emits
+  `Less`/`Greater` tokens today.
+- Pointer arithmetic, pointer comparison, casting, `void` pointers and
+  `const`/`fixe` pointers are **PENDING** (`OQ-16`, `OQ-07`). Do not implement
+  them early.
+
+## 5. Memory management (future)
+
+Manual memory management arrives in Phase 4 (Master Specification §10) with
+proposed intrinsics such as `MemoireAllouer` / `MemoryAllocate`. That vocabulary
+is **proposed**, not approved (`OQ-22`). No garbage collector is planned.
+
+Educational diagnostics planned for Phase 4:
+
+- null dereference (where statically detectable),
+- uninitialized pointers,
+- double free, use after free,
+- memory leaks (tooling-assisted),
+- invalid pointer arithmetic,
+- out-of-bounds access (tooling-assisted),
+- dangling pointers.
+
+**Do not claim complete memory safety unless formally demonstrated.**
+
+## 6. Implementation status
+
+| Component | Status |
+|---|---|
+| Lexer: `Pointeur`, `PointeurAdresse`, `PointeurValeur` tokens | Implemented, parity-tested |
+| Parser: typed pointer declarations and intrinsic calls | Planned (M03) |
+| Semantic analysis: lvalue and pointer type rules | Planned (M04) |
+| Code generation: `&` / `*` lowering | Planned (M05/M09) |
+| Pointer arithmetic, casts, const | Not approved |

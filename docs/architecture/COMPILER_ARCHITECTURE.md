@@ -1,0 +1,230 @@
+# Compiler Architecture — v0.1
+
+**Status:** Describes the implemented foundation (M00–M02 partial) and the
+approved architecture for the remaining stages.
+
+## 1. Principles
+
+- Native execution through C17 (ADR-001): no VM, no bytecode engine, no
+  mandatory garbage collector.
+- One front end, one AST, one semantics for French and English (ADR-003).
+- Human-readable generated C so students can compare E and C.
+- The front end is platform independent; only the final C toolchain differs per
+  platform.
+- Static analysis first: lexical, syntactic, semantic and type errors are
+  reported before any C is generated.
+- Diagnostics are structured, stable-coded and actionable.
+
+## 2. Pipeline
+
+```text
+E source (.e)
+   │
+   ▼
+[1] Source reader + language directive          ── implemented
+   │
+   ▼
+[2] Bilingual lexer (shared, two dictionaries)  ── implemented
+   │
+   ▼
+[3] Parser → AST                                 ── planned M03
+   │
+   ▼
+[4] Semantic analysis (symbols, scopes)          ── planned M04
+   │
+   ▼
+[5] Type checker                                 ── planned M04
+   │
+   ▼
+[6] C17 code generator                           ── planned M05
+   │
+   ▼
+[7] GCC / Clang invocation                       ── planned M05
+   │
+   ▼
+[8] Linker → native executable                   ── planned M05
+```
+
+The compiler must never be a keyword-replacement engine: stages 3–5 perform
+real analysis.
+
+## 3. Repository and crates
+
+| Path | Package | Role | Status |
+|---|---|---|---|
+| `compiler/diagnostics` | `ec-diagnostics` | Spans, source files, diagnostics, rendering | Implemented |
+| `compiler/lexer` | `ec-lexer` | Bilingual lexer, keyword registry, literal handling | Implemented |
+| `compiler/cli` | `ec-cli` (binary `ec`) | Command-line interface | Skeleton implemented |
+| `compiler/parser` | planned | Recursive-descent parser | M03 |
+| `compiler/ast` | planned | AST definitions and visitors | M03 |
+| `compiler/semantic` | planned | Symbol tables, scopes, resolution | M04 |
+| `compiler/types` | planned | Type checker | M04 |
+| `compiler/codegen` | planned | C17 backend | M05 |
+
+Directories and crates are added progressively; no empty placeholder crates are
+committed.
+
+## 4. Data model (implemented)
+
+| Type | Crate | Meaning |
+|---|---|---|
+| `Span` | `ec-diagnostics` | Half-open byte range `start..end` in UTF-8 source |
+| `SourceFile` | `ec-diagnostics` | Name + text + line index; `line_col` maps bytes to 1-based line/column (columns count characters) |
+| `Diagnostic` | `ec-diagnostics` | Severity, stable code, message, optional span, notes |
+| `Diagnostics` | `ec-diagnostics` | Ordered bag with `has_errors()` / `error_count()` |
+| `LanguageMode` | `ec-lexer` | `French` / `English` |
+| `TokenKind` | `ec-lexer` | Mode-independent token universe; keyword variants shared by both modes |
+| `Token` | `ec-lexer` | `TokenKind` + `Span` |
+| `LexOutput` | `ec-lexer` | Detected mode, tokens, diagnostics |
+
+Design notes:
+
+- Byte offsets always fall on UTF-8 boundaries (the lexer advances whole
+  characters).
+- Keyword spelling is resolved only in the lexer; downstream stages must never
+  branch on language mode.
+- `LexOutput.mode` is the directive-selected mode. On a missing/malformed
+  directive the lexer reports an error and falls back to English **for recovery
+  only**.
+
+## 5. Diagnostics
+
+### 5.1 Code namespaces
+
+| Prefix | Stage | Example |
+|---|---|---|
+| `E-L` | Lexer | `E-L0001` |
+| `E-P` | Parser | `E-P0001` (reserved) |
+| `E-S` | Semantic analysis | `E-S0001` (reserved) |
+| `E-T` | Type checker | `E-T0001` (reserved) |
+| `E-C` | Code generation | `E-C0001` (reserved) |
+| `E-R` | Runtime / linking | `E-R0001` (reserved) |
+| `E-I` | Internal compiler | `E-I0001` (reserved) |
+
+Codes are stable public contract. Gaps are allowed; codes are never renumbered
+casually.
+
+### 5.2 Implemented lexical codes
+
+| Code | Meaning |
+|---|---|
+| `E-L0001` | Missing language directive |
+| `E-L0002` | Malformed language directive |
+| `E-L0003` | Unsupported language tag |
+| `E-L0005` | Misplaced/duplicate language directive |
+| `E-L0100` | Unexpected character |
+| `E-L0101` | Unterminated block comment |
+| `E-L0102` | Unexpected `@` |
+| `E-L0110` | Wrong include keyword for the active mode |
+| `E-L0111` | Missing `<` after include keyword |
+| `E-L0112` | Unterminated include path (missing `>`) |
+| `E-L0113` | Empty include path |
+| `E-L0201` | Unterminated string literal (end of file) |
+| `E-L0202` | Unterminated string literal (end of line) |
+| `E-L0203` | Unknown escape sequence |
+| `E-L0204` | Empty character literal |
+| `E-L0205` | Character literal with more than one character |
+| `E-L0206` | Unterminated character literal |
+
+### 5.3 Rendering
+
+Plain text, no colors, CI friendly:
+
+```text
+error[E-L0001]: missing language directive: every source file must begin with `@lang fr;` or `@lang en;`
+ --> examples/invalid.e:2:1
+  |
+2 | fonction principal() {
+  | ^
+```
+
+Severities: `error`, `warning`, `note`. Notes are rendered as `= note:` lines.
+
+### 5.4 Recovery philosophy
+
+- Report the problem, recover locally, continue.
+- Never silently ignore invalid characters, unknown keywords or unsupported
+  syntax.
+- Recovery must not turn an invalid program into an accepted program: the
+  compiler still exits with a source-error status.
+
+## 6. Command-line interface (`ec`)
+
+Current commands:
+
+```bash
+ec --version        # print version
+ec --help           # usage
+ec check <file>     # lexical check only (parser/semantic checks arrive M03/M04)
+```
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Source errors (diagnostics with severity `error`) |
+| `2` | Usage or I/O error |
+
+Planned commands (Master Specification §15, not yet implemented): `ec build`,
+`ec run`, `ec translate --to c|fr|en`, `ec format`, `ec test`, build flags
+(`-o`, `--keep-c`, `--release`, `--debug`).
+
+### External tool invocation policy
+
+When the C backend lands:
+
+- Invoke `cc`/`gcc`/`clang` with `std::process::Command` and argument arrays.
+- Never build shell command strings; never interpolate user-controlled paths
+  into a shell.
+- Report the exact command line in verbose mode.
+- Treat compiler/toolchain failures as `E-R` diagnostics with captured stderr.
+
+## 7. Dependency policy
+
+- The compiler uses only the Rust standard library through M02.
+- New crates require an ADR, owner approval, licence review and security
+  review.
+- Rationale: supply-chain safety, reproducible educational builds, and code
+  that students can read.
+
+## 8. Build, test and CI
+
+Local quality gates:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace
+```
+
+CI (`.github/workflows/ci.yml`) runs the same gates on Ubuntu, macOS and
+Windows for pushes and pull requests to `main` and `develop`.
+
+Workspace lints: `unsafe_code = "forbid"`, `missing_debug_implementations`,
+`clippy::all` (denied in CI).
+
+## 9. Testing strategy
+
+| Level | Location | Status |
+|---|---|---|
+| Unit tests (lexer internals) | `compiler/lexer/src/lexer.rs` | Implemented |
+| Keyword registry invariants | `compiler/lexer/src/keywords.rs` | Implemented |
+| Diagnostics rendering / source mapping | `compiler/diagnostics/src/` | Implemented |
+| Bilingual fixtures (token parity) | `compiler/lexer/tests/bilingual_parity.rs` | Implemented |
+| CLI integration | `compiler/cli/tests/cli.rs` | Implemented |
+| Parser/semantic/codegen tests | planned `tests/` subdirectories | M03+ |
+| Golden C output + native execution | planned | M05+ |
+| Fuzzing / regression suites | planned | M26 |
+
+Every compiler feature must have French and English positive and negative tests
+plus expected diagnostics (Master Specification §17).
+
+## 10. Security architecture notes
+
+- No shell interpolation anywhere.
+- Generated C must escape string literals and identifiers; never paste raw
+  source into C identifiers or comments unescaped.
+- Include paths and project paths are validated before file operations.
+- No credentials in the repository; CI has no secrets for this stage.

@@ -1,0 +1,131 @@
+(* =====================================================================
+   E Language — Grammar (draft v0.1)
+   ---------------------------------------------------------------------
+   Status: DRAFT for M01 review. Only rules marked APPROVED are frozen.
+   Rules marked PENDING must not be implemented.
+
+   Terminals are written as "fr" | "en" pairs: the active language mode
+   supplies exactly one spelling. The directive selects the mode.
+
+   Machine-readable token kinds: compiler/lexer/src/token.rs
+   Keyword registry:               compiler/lexer/src/keywords.rs
+   ===================================================================== *)
+
+(* ------------------------------ Program ------------------------------ *)
+
+program             = language_directive, { top_level_item } ;
+
+language_directive  = "@lang", ( "fr" | "en" ), ";" ;          (* APPROVED *)
+                        (* MUST be the first token of the file. *)
+
+top_level_item      = include_directive
+                    | function_definition ;
+
+(* PENDING (OQ-12): whether `declaration` is allowed at top level.
+   The pointer reference program in the Master Specification shows
+   top-level `definir` statements; the hello reference program wraps
+   declarations inside `principal`. Do not implement top-level
+   declarations until decided. *)
+
+include_directive   = "#", ( "inclure" | "include" ), "<", include_path, ">" ;
+                                                              (* APPROVED *)
+
+include_path        = path_char, { path_char } ;              (* PENDING OQ-13 *)
+path_char           = ? any character except ">" and newline, non-empty after trim ? ;
+
+(* ------------------------------ Types -------------------------------- *)
+
+type                = primitive_type | pointer_type ;
+
+primitive_type      = "entier"    | "integer"
+                    | "decimal"   | "double"
+                    | "caractere" | "character"
+                    | "texte"     | "string"
+                    | "booleen"   | "boolean"
+                    | "vide"      | "void"
+                    | "octet"     | "byte"
+                    | "court"     | "short"
+                    | "long" ;                                (* APPROVED names *)
+
+pointer_type        = ( "Pointeur" | "Pointer" ), "<", type, ">" ;
+                                                              (* APPROVED *)
+
+(* --------------------------- Functions ------------------------------- *)
+
+function_definition = ( "fonction" | "function" ),
+                      ( identifier | ( "principal" | "main" ) ),
+                      "(", [ parameter_list ], ")", block ;
+
+parameter_list      = parameter, { ",", parameter } ;
+
+parameter           = type, identifier, [ "[", "]" ] ;        (* APPROVED *)
+
+(* Entry-point-specific rules (APPROVED):
+   - `principal` / `main` may take 0 parameters, `vide`/`void`, or two
+     parameters (argument count, argument array). The return type is an
+     implicit integer.
+   - Untyped entry-point parameters are PENDING (OQ-06). *)
+
+(* --------------------------- Statements ------------------------------ *)
+
+block               = "{", { statement }, "}" ;
+
+statement           = declaration
+                    | assignment
+                    | return_statement
+                    | write_statement
+                    | block ;
+
+(* PENDING statement forms (vocabulary approved, grammar pending):
+     si/sinon (OQ-15), choisir/cas/defaut (OQ-15),
+     pour, tantque, faire, arreter, suivant (OQ-15),
+     lire (OQ-08), fixe/const declaration (OQ-07),
+     structure/enumeration/union/alias (OQ-14). *)
+
+declaration         = ( "definir" | "define" ), type, identifier,
+                      "=", expression, ";" ;                  (* APPROVED *)
+
+assignment          = assignable, "=", expression, ";" ;
+
+assignable          = identifier
+                    | pointer_value_expression ;
+
+return_statement    = ( "returner" | "return" ), [ expression ], ";" ;
+
+write_statement     = ( "ecrire" | "write" ), expression, ";" ;
+
+(* --------------------------- Expressions ----------------------------- *)
+
+expression          = ? PENDING: operator precedence and complete expression
+                        grammar are not approved yet (OQ-09).
+                        Symbols are tokenized (see LANGUAGE_SPEC §4.6).
+                        Do not implement precedence until approved. ? ;
+
+pointer_address_expression
+                    = ( "PointeurAdresse" | "PointerAddress" ),
+                      "(", expression, ")" ;                  (* APPROVED *)
+
+pointer_value_expression
+                    = ( "PointeurValeur" | "PointerValue" ),
+                      "(", expression, ")" ;                  (* APPROVED *)
+(* `pointer_value_expression` is an lvalue: it may be assigned to. *)
+
+(* ------------------------------ Lexical ------------------------------ *)
+
+identifier           = ident_start, { ident_continue } ;
+ident_start          = letter | "_" ;
+ident_continue       = letter | digit | "_" ;
+                                                              (* APPROVED; ADR-009 *)
+
+integer_literal      = digit, { digit } ;                     (* APPROVED *)
+float_literal        = digit, { digit }, ".", digit, { digit } ;  (* APPROVED *)
+string_literal       = '"', { string_char | escape }, '"' ;
+character_literal    = "'", ( character | escape ), "'" ;
+
+escape               = "\", ( "n" | "t" | "r" | "\" | '"' | "'" | "0" ) ;
+                                                              (* PROPOSED; ADR-009 *)
+
+line_comment         = "//", { ? any character except newline ? } ;
+block_comment        = "/*", { ? any character ? }, "*/" ;    (* PROPOSED; ADR-009 *)
+
+(* `block_comment` does not nest; an unterminated block comment is an error. *)
