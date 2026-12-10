@@ -1,23 +1,24 @@
 //! Recursive-descent parser for E Language.
 //!
-//! M03 scope (per Development Order 002):
+//! Implemented scope:
 //! - program, include, function and entry-point declarations,
-//! - explicitly typed variables, assignment, display and return statements,
-//! - integer and string literals, identifiers, parenthesized expressions,
+//! - typed variables, assignment, display, return, conditionals and loops,
+//! - arithmetic, relational, equality and logical expressions,
+//! - break/continue, integer/float/boolean/character/string literals,
 //! - pointer types (`Pointer<T>`) and the approved pointer intrinsics,
 //! - source spans and syntax error recovery.
 //!
-//! Unsupported features are rejected explicitly with dedicated localized
-//! diagnostics, never silently accepted. Binary operators are rejected because
-//! expression precedence is only proposed (ADR-015) and not yet approved.
+//! Switch, bitwise operators, structures and other deferred forms are rejected
+//! explicitly with dedicated localized diagnostics, never silently accepted.
 //!
 //! Nested pointer types such as `Pointer<Pointer<integer>>` end with `>>`,
 //! which the lexer emits as one `ShiftRight` token. In type position the parser
 //! splits it into two closing `>` tokens with adjusted spans (ADR-005, OQ-16).
 
 use ec_ast::{
-    AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, Expr, FunctionDecl,
-    IncludeDecl, Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp,
+    AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt, DisplayStmt,
+    DoWhileStmt, ElseBranch, Expr, ForInitializer, ForStmt, FunctionDecl, IfStmt, IncludeDecl,
+    Item, Param, Program, ReturnStmt, Stmt, TypeKind, TypeRef, UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
@@ -407,6 +408,14 @@ impl<'s> Parser<'s> {
             TokenKind::Display => self.parse_display().map(Stmt::Display),
             TokenKind::Return => self.parse_return().map(Stmt::Return),
             TokenKind::OpenBrace => self.parse_block().map(Stmt::Block),
+            TokenKind::If => self.parse_if().map(Stmt::If),
+            TokenKind::While => self.parse_while().map(Stmt::While),
+            TokenKind::For => self
+                .parse_for()
+                .map(|statement| Stmt::For(Box::new(statement))),
+            TokenKind::Do => self.parse_do_while().map(Stmt::DoWhile),
+            TokenKind::Break => self.parse_break().map(Stmt::Break),
+            TokenKind::Continue => self.parse_continue().map(Stmt::Continue),
             TokenKind::Identifier | TokenKind::PointerValue => {
                 self.parse_assignment().map(Stmt::Assign)
             }
@@ -429,16 +438,7 @@ impl<'s> Parser<'s> {
                 self.synchronize_statement();
                 None
             }
-            TokenKind::If
-            | TokenKind::Else
-            | TokenKind::Switch
-            | TokenKind::Case
-            | TokenKind::Default
-            | TokenKind::For
-            | TokenKind::While
-            | TokenKind::Do
-            | TokenKind::Break
-            | TokenKind::Continue => {
+            TokenKind::Else | TokenKind::Switch | TokenKind::Case | TokenKind::Default => {
                 let keyword = self.keyword_spelling();
                 let span = self.peek_span();
                 self.report(ParserMessage::UnsupportedControlFlow { keyword }, span);
@@ -549,32 +549,174 @@ impl<'s> Parser<'s> {
 
     fn parse_assignment_inner(&mut self) -> Option<AssignStmt> {
         let start = self.peek_span();
-        let target = match self.peek()?.kind.clone() {
-            TokenKind::Identifier => {
-                let token = self.bump()?;
-                AssignTarget::Variable {
-                    name: self.text(token.span).to_string(),
-                    span: token.span,
-                }
-            }
-            TokenKind::PointerValue => {
-                let keyword = self.bump()?;
-                self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
-                let operand = self.parse_expr()?;
-                let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
-                AssignTarget::PointerValue {
-                    operand: Box::new(operand),
-                    span: Span::new(keyword.span.start, close.span.end),
-                }
-            }
-            _ => return None,
-        };
+        let target = self.parse_assign_target()?;
         self.expect(TokenKind::Assign, ExpectedWhat::Equals)?;
         let value = self.parse_expr()?;
         let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
         Some(AssignStmt {
             target,
             value,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    /// Parse an assignment in a `for` update clause, where the terminator is
+    /// `)` rather than `;`.
+    fn parse_assignment_no_semicolon(&mut self) -> Option<AssignStmt> {
+        let start = self.peek_span();
+        let target = self.parse_assign_target()?;
+        self.expect(TokenKind::Assign, ExpectedWhat::Equals)?;
+        let value = self.parse_expr()?;
+        let end = value.span().end;
+        Some(AssignStmt {
+            target,
+            value,
+            span: Span::new(start.start, end),
+        })
+    }
+
+    fn parse_assign_target(&mut self) -> Option<AssignTarget> {
+        match self.peek()?.kind.clone() {
+            TokenKind::Identifier => {
+                let token = self.bump()?;
+                Some(AssignTarget::Variable {
+                    name: self.text(token.span).to_string(),
+                    span: token.span,
+                })
+            }
+            TokenKind::PointerValue => {
+                let keyword = self.bump()?;
+                self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+                let operand = self.parse_expr()?;
+                let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+                Some(AssignTarget::PointerValue {
+                    operand: Box::new(operand),
+                    span: Span::new(keyword.span.start, close.span.end),
+                })
+            }
+            _ => {
+                self.expected(ExpectedWhat::Statement);
+                None
+            }
+        }
+    }
+
+    fn parse_if(&mut self) -> Option<IfStmt> {
+        let start = self.bump()?.span;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let condition = self.parse_expr()?;
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let then_block = self.parse_block()?;
+        let else_branch = if self.check(&TokenKind::Else) {
+            self.bump();
+            if self.check(&TokenKind::If) {
+                Some(ElseBranch::If(Box::new(self.parse_if()?)))
+            } else {
+                Some(ElseBranch::Block(self.parse_block()?))
+            }
+        } else {
+            None
+        };
+        let end = match &else_branch {
+            Some(ElseBranch::Block(block)) => block.span.end,
+            Some(ElseBranch::If(statement)) => statement.span.end,
+            None => then_block.span.end,
+        };
+        Some(IfStmt {
+            condition,
+            then_block,
+            else_branch,
+            span: Span::new(start.start, end),
+        })
+    }
+
+    fn parse_while(&mut self) -> Option<WhileStmt> {
+        let start = self.bump()?.span;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let condition = self.parse_expr()?;
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let body = self.parse_block()?;
+        let span = Span::new(start.start, body.span.end);
+        Some(WhileStmt {
+            condition,
+            body,
+            span,
+        })
+    }
+
+    fn parse_do_while(&mut self) -> Option<DoWhileStmt> {
+        let start = self.bump()?.span;
+        let body = self.parse_block()?;
+        self.expect(TokenKind::While, ExpectedWhat::Statement)?;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let condition = self.parse_expr()?;
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(DoWhileStmt {
+            body,
+            condition,
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    fn parse_for(&mut self) -> Option<ForStmt> {
+        let start = self.bump()?.span;
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+
+        let initializer = if self.check(&TokenKind::Semicolon) {
+            self.bump();
+            None
+        } else {
+            match self.peek().map(|token| token.kind.clone()) {
+                Some(TokenKind::Define) => Some(ForInitializer::Define(self.parse_define_inner()?)),
+                Some(TokenKind::Identifier) | Some(TokenKind::PointerValue) => {
+                    Some(ForInitializer::Assign(self.parse_assignment_inner()?))
+                }
+                _ => {
+                    self.expected(ExpectedWhat::Statement);
+                    return None;
+                }
+            }
+        };
+
+        let condition = if self.check(&TokenKind::Semicolon) {
+            self.bump();
+            None
+        } else {
+            let condition = self.parse_expr()?;
+            self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+            Some(condition)
+        };
+
+        let update = if self.check(&TokenKind::CloseParen) {
+            None
+        } else {
+            Some(self.parse_assignment_no_semicolon()?)
+        };
+        self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        let body = self.parse_block()?;
+        let span = Span::new(start.start, body.span.end);
+        Some(ForStmt {
+            initializer,
+            condition,
+            update,
+            body,
+            span,
+        })
+    }
+
+    fn parse_break(&mut self) -> Option<BreakStmt> {
+        let start = self.bump()?.span;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(BreakStmt {
+            span: Span::new(start.start, semicolon.span.end),
+        })
+    }
+
+    fn parse_continue(&mut self) -> Option<ContinueStmt> {
+        let start = self.bump()?.span;
+        let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+        Some(ContinueStmt {
             span: Span::new(start.start, semicolon.span.end),
         })
     }
@@ -591,14 +733,74 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_expr_inner(&mut self) -> Option<Expr> {
-        let expression = self.parse_additive()?;
-        while let Some(operator) = self.unsupported_binary_operator() {
+        let expression = self.parse_logical_or()?;
+        while let Some(operator) = self.unsupported_bitwise_operator() {
             let span = self.peek_span();
             self.report(ParserMessage::UnsupportedBinaryOperator { operator }, span);
             self.bump();
-            let _ = self.parse_additive();
+            let _ = self.parse_logical_or();
         }
         Some(expression)
+    }
+
+    fn binary_chain(
+        &mut self,
+        next: fn(&mut Self) -> Option<Expr>,
+        operators: &[(TokenKind, BinaryOp)],
+    ) -> Option<Expr> {
+        let mut left = next(self)?;
+        while let Some(op) = self
+            .peek()
+            .and_then(|token| operators.iter().find(|(kind, _)| &token.kind == kind))
+            .map(|(_, op)| *op)
+        {
+            self.bump();
+            let right = next(self)?;
+            let span = left.span().merge(right.span());
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_logical_or(&mut self) -> Option<Expr> {
+        self.binary_chain(
+            Self::parse_logical_and,
+            &[(TokenKind::OrOr, BinaryOp::LogicalOr)],
+        )
+    }
+
+    fn parse_logical_and(&mut self) -> Option<Expr> {
+        self.binary_chain(
+            Self::parse_equality,
+            &[(TokenKind::AndAnd, BinaryOp::LogicalAnd)],
+        )
+    }
+
+    fn parse_equality(&mut self) -> Option<Expr> {
+        self.binary_chain(
+            Self::parse_relational,
+            &[
+                (TokenKind::Equal, BinaryOp::Equal),
+                (TokenKind::NotEqual, BinaryOp::NotEqual),
+            ],
+        )
+    }
+
+    fn parse_relational(&mut self) -> Option<Expr> {
+        self.binary_chain(
+            Self::parse_additive,
+            &[
+                (TokenKind::Less, BinaryOp::Less),
+                (TokenKind::LessEqual, BinaryOp::LessEqual),
+                (TokenKind::Greater, BinaryOp::Greater),
+                (TokenKind::GreaterEqual, BinaryOp::GreaterEqual),
+            ],
+        )
     }
 
     fn parse_additive(&mut self) -> Option<Expr> {
@@ -666,7 +868,17 @@ impl<'s> Parser<'s> {
                     span,
                 })
             }
-            Some(TokenKind::Bang) | Some(TokenKind::Tilde) => {
+            Some(TokenKind::Bang) => {
+                let start = self.bump()?.span;
+                let operand = self.parse_unary()?;
+                let span = Span::new(start.start, operand.span().end);
+                Some(Expr::Unary {
+                    op: UnaryOp::Not,
+                    operand: Box::new(operand),
+                    span,
+                })
+            }
+            Some(TokenKind::Tilde) => {
                 let operator = self.text(self.peek_span()).to_string();
                 let span = self.peek_span();
                 self.report(ParserMessage::UnsupportedBinaryOperator { operator }, span);
@@ -678,19 +890,11 @@ impl<'s> Parser<'s> {
         }
     }
 
-    fn unsupported_binary_operator(&self) -> Option<String> {
+    fn unsupported_bitwise_operator(&self) -> Option<String> {
         let token = self.peek()?;
         let is_operator = matches!(
             &token.kind,
-            TokenKind::Equal
-                | TokenKind::NotEqual
-                | TokenKind::Less
-                | TokenKind::LessEqual
-                | TokenKind::Greater
-                | TokenKind::GreaterEqual
-                | TokenKind::AndAnd
-                | TokenKind::OrOr
-                | TokenKind::Amp
+            TokenKind::Amp
                 | TokenKind::Pipe
                 | TokenKind::Caret
                 | TokenKind::ShiftLeft
@@ -1125,29 +1329,52 @@ function main(integer argumentC, string argumentV[]) {
     }
 
     #[test]
-    fn unsupported_control_flow_is_rejected_with_localized_keyword() {
-        let french =
-            parse_source("@lang fr;\nfonction principal() { si (vrai) { } returner 0; }\n");
-        assert!(codes(&french).contains(&"E-P0101"));
-        assert!(french
-            .diagnostics
-            .iter()
-            .any(|d| d.message.contains("`si`")));
-
-        let english = parse_source("@lang en;\nfunction main() { if (true) { } return 0; }\n");
-        assert!(codes(&english).contains(&"E-P0101"));
-        assert!(english
-            .diagnostics
-            .iter()
-            .any(|d| d.message.contains("`if`")));
+    fn control_flow_parses_in_both_modes() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() {\n    definir entier i = 0;\n    si (i == 0) { afficher i; } sinon si (i < 0) { afficher 1; } sinon { afficher 2; }\n    tantque (i < 3) { i = i + 1; si (i == 1) { suivant; } si (i == 2) { arreter; } }\n    pour (definir entier j = 0; j < 2; j = j + 1) { afficher j; }\n    faire { i = i + 1; } tantque (i < 4);\n    returner 0;\n}\n",
+        );
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        let english = parse_source(
+            "@lang en;\nfunction main() {\n    define integer i = 0;\n    if (i == 0) { display i; } else if (i < 0) { display 1; } else { display 2; }\n    while (i < 3) { i = i + 1; if (i == 1) { continue; } if (i == 2) { break; } }\n    for (define integer j = 0; j < 2; j = j + 1) { display j; }\n    do { i = i + 1; } while (i < 4);\n    return 0;\n}\n",
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert_eq!(french.program.canonical(), english.program.canonical());
+        assert!(english.program.canonical().contains("(if "));
+        assert!(english.program.canonical().contains("(while "));
+        assert!(english.program.canonical().contains("(for "));
+        assert!(english.program.canonical().contains("(do "));
+        assert!(english.program.canonical().contains("(continue)"));
+        assert!(english.program.canonical().contains("(break)"));
     }
 
     #[test]
-    fn unsupported_binary_operators_are_rejected() {
-        let output =
-            parse_source("@lang en;\nfunction main() { define integer x = 1 == 2; return 0; }\n");
-        assert_eq!(codes(&output), vec!["E-P0106"]);
-        assert!(output.diagnostics.as_slice()[0].message.contains("`==`"));
+    fn comparison_and_logical_precedence_is_canonical_and_bilingual() {
+        let english = parse_source(
+            "@lang en;\nfunction main() { define boolean x = 1 + 2 * 3 < 4 and not false or true; return 0; }\n",
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert_eq!(
+            english.program.canonical(),
+            "(program (function main (params) (returns none) (block (define boolean x (or (and (lt (add (int 1) (mul (int 2) (int 3))) (int 4)) (not (bool false))) (bool true))) (return (int 0)))))"
+        );
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { definir booleen x = 1 + 2 * 3 < 4 et non faux ou vrai; returner 0; }\n",
+        );
+        assert_eq!(english.program.canonical(), french.program.canonical());
+        let symbolic = parse_source(
+            "@lang en;\nfunction main() { define boolean x = 1 + 2 * 3 < 4 && !false || true; return 0; }\n",
+        );
+        assert_eq!(english.program.canonical(), symbolic.program.canonical());
+    }
+
+    #[test]
+    fn unsupported_bitwise_operators_are_rejected() {
+        for operator in ["&", "|", "^", "<<", ">>"] {
+            let output = parse_source(&format!(
+                "@lang en;\nfunction main() {{ define integer x = 1 {operator} 2; return 0; }}\n"
+            ));
+            assert!(codes(&output).contains(&"E-P0106"), "{operator}");
+        }
     }
 
     #[test]
@@ -1335,5 +1562,57 @@ function main(integer argumentC, string argumentV[]) {
         let source = format!("@lang en;\nfunction main() {{\n{body}    return 0;\n}}\n");
         let output = parse_source(&source);
         assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    }
+}
+
+#[cfg(test)]
+mod robustness_tests {
+    use super::{parse, ParseOutput};
+
+    fn parse_lenient(source: &str) -> ParseOutput {
+        let lexed = ec_lexer::lex_str(source);
+        parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
+    }
+
+    #[test]
+    fn malformed_control_flow_reports_diagnostics_without_panicking() {
+        for body in [
+            "if { display 1; }",
+            "if (true display 1; }",
+            "while (true { display 1; }",
+            "for (; ; { display 1; }",
+            "do { display 1; } (true);",
+            "else { display 1; }",
+        ] {
+            let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
+            let output = parse_lenient(&source);
+            assert!(!output.diagnostics.is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn deeply_nested_control_flow_hits_the_nesting_guard() {
+        let mut body = String::from("display 1;");
+        for _ in 0..200 {
+            body = format!("if (true) {{ {body} }}");
+        }
+        let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
+        let output = parse_lenient(&source);
+        assert!(output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-P0110"));
+    }
+
+    #[test]
+    fn large_statement_lists_parse_without_error() {
+        let mut body = String::new();
+        for index in 0..500 {
+            body.push_str(&format!("define integer value{index} = {index};\n"));
+        }
+        let source = format!("@lang en;\nfunction main() {{\n{body}return 0;\n}}\n");
+        let output = parse_lenient(&source);
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        assert_eq!(output.program.canonical().matches("(define").count(), 500);
     }
 }

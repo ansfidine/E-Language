@@ -2,7 +2,7 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.2 — M05 native subset implemented (pre-alpha).
+**Status:** Draft v0.3 — M05 hardening + M06 structured control flow implemented (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -248,8 +248,13 @@ Approved for the initial compiler line:
 | File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
-| Conditionals | `si`/`if`, `sinon`/`else`, `choisir`/`switch`, `cas`/`case`, `defaut`/`default` | Vocabulary approved; grammar pending (`OQ-15`) |
-| Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | Vocabulary approved; grammar pending (`OQ-15`) |
+| Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
+| Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | **Implemented (M06)** |
+
+**M06 implementation status:** conditionals, else-if, while/for/do loops,
+break/continue, comparisons and logical operators are parsed, type-checked and
+lowered to native C17. Conditions require `boolean`; numeric truthiness is
+rejected. Curly braces are mandatory. `switch`/`case` remain deferred.
 
 **M05 implementation status:** declarations, assignment, return, display and
 blocks are parsed, type-checked and lowered to native C17. File writing remains
@@ -269,8 +274,11 @@ The following expression forms are implemented and type-checked in both modes:
 - integer, floating-point, boolean, character and string literals;
 - identifiers and parenthesized expressions;
 - unary `+` and `-`;
-- binary `+ - * / %` with C17 precedence (unary, then `* / %`, then `+ -`) and
-  left associativity;
+- binary arithmetic `+ - * / %` with C17 precedence and left associativity;
+- comparisons `== != < <= > >=` yielding `boolean` (numeric, boolean equality
+  and character code-point comparisons);
+- logical `et`/`and`/`&&`, `ou`/`or`/`||`, `non`/`not`/`!` with short-circuit
+  evaluation; operands must be boolean;
 - ordinary function calls with argument count/type validation;
 - explicit conversions `convertir<T>(expr)` / `convert<T>(expr)`;
 - pointer intrinsics (`PointeurAdresse`/`PointerAddress`,
@@ -289,8 +297,10 @@ through C17 helpers and terminates with a localized `E-R` diagnostic.
 Integer division truncates toward zero; the remainder sign follows the dividend.
 Floating-point division by zero follows IEEE-754 (ADR-011), not the integer rule.
 
-Comparisons, logical operators, bitwise operators, member access, indexing and
-assignment expressions are **not implemented**; they are rejected explicitly.
+Bitwise operators, shifts, member access, indexing and assignment expressions
+are **not implemented**; they are rejected explicitly. `switch`/`case` remain
+deferred. Chained comparison intent is not supported; `a < b < c` is rejected
+by type checking.
 
 **Conversion policy (ADR-014):** value-preserving implicit widening only; explicit
 conversion for narrowing, float→integer (truncates toward zero, validates the
@@ -370,7 +380,10 @@ E source (.e) → Lexer → Parser → AST → Semantic analysis → Type checke
 - No mandatory virtual machine, bytecode engine or garbage collector.
 - Generated C must be human-readable.
 - Native compiler toolchain: GCC or Clang targeting C17 on Unix; Microsoft `cl`
-  targeting C17 on Windows. Compilers are detected, never downloaded.
+  targeting C17 on Windows. Compilers are detected and auto-detected compilers
+  must compile/run a C17 probe; they are never downloaded.
+- Structured control flow lowers to C17 with re-evaluated loop conditions,
+  explicit continue labels for `for`/`do`, and guarded short-circuit blocks.
 - The compiler automatically manages generated C header and linker
   dependencies for ordinary functionality (ADR-018); users do not import
   ordinary C headers manually.

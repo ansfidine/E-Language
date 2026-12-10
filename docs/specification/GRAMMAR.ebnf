@@ -85,12 +85,16 @@ statement           = declaration
                     | assignment
                     | return_statement
                     | display_statement
+                    | if_statement
+                    | while_statement
+                    | for_statement
+                    | do_while_statement
+                    | break_statement
+                    | continue_statement
                     | block ;
 
-(* PENDING statement forms (vocabulary approved, grammar pending):
-     si/sinon (OQ-15), choisir/cas/defaut (OQ-15),
-     pour, tantque, faire, arreter, suivant (OQ-15),
-     lire (OQ-08), fixe/const declaration (OQ-07),
+(* PENDING statement forms:
+     choisir/cas/defaut (switch), lire (OQ-08), fixe/const (OQ-07),
      structure/enumeration/union/alias (OQ-14). *)
 
 declaration         = ( "definir" | "define" ), type, identifier,
@@ -105,6 +109,32 @@ return_statement    = ( "returner" | "return" ), [ expression ], ";" ;
 
 display_statement   = ( "afficher" | "display" ), expression, ";" ;  (* APPROVED, ADR-016 *)
 
+if_statement        = ( "si" | "if" ), "(", expression, ")",
+                      block,
+                      [ ( "sinon" | "else" ),
+                        ( if_statement | block ) ] ;             (* M06, ADR-025 *)
+
+while_statement     = ( "tantque" | "while" ), "(", expression, ")",
+                      block ;                                    (* M06 *)
+
+for_statement       = ( "pour" | "for" ), "(",
+                      [ for_initializer ], ";",
+                      [ expression ], ";",
+                      [ assignment_no_semicolon ],
+                      ")", block ;                               (* M06 *)
+
+for_initializer     = declaration | assignment ;
+
+assignment_no_semicolon
+                    = assignable, "=", expression ;
+
+do_while_statement  = ( "faire" | "do" ), block,
+                      ( "tantque" | "while" ),
+                      "(", expression, ")", ";" ;                (* M06 *)
+
+break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
+continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
+
 (* RESERVED — NOT IMPLEMENTED (ADR-016):
    ecrire/write are reserved for file writing. File creation, overwrite/append,
    handles, encoding, resource management, error handling, closing and return
@@ -113,13 +143,27 @@ display_statement   = ( "afficher" | "display" ), expression, ";" ;  (* APPROVED
 
 (* --------------------------- Expressions ----------------------------- *)
 
-expression          = additive ;
+expression          = logical_or ;
+
+logical_or          = logical_and,
+                      { ( "ou" | "or" | "||" ), logical_and } ;
+
+logical_and         = equality,
+                      { ( "et" | "and" | "&&" ), equality } ;
+
+equality            = relational,
+                      { ( "==" | "!=" ), relational } ;
+
+relational          = additive,
+                      { ( "<" | "<=" | ">" | ">=" ), additive } ;
 
 additive            = multiplicative, { ( "+" | "-" ), multiplicative } ;
 
 multiplicative      = unary, { ( "*" | "/" | "%" ), unary } ;
 
-unary               = [ "+" | "-" ], primary ;
+unary               = [ "+" | "-" ] , unary
+                    | ( "non" | "not" | "!" ), unary
+                    | primary ;
 
 primary             = integer_literal
                     | float_literal
@@ -138,8 +182,10 @@ conversion_expression
                     = ( "convertir" | "convert" ), "<", type, ">",
                       "(", expression, ")" ;                    (* APPROVED, ADR-014 *)
 
-(* Comparisons, logical/bitwise operators, member access and indexing are not
-   implemented; the parser rejects them explicitly (E-P0106). *)
+(* Bitwise operators, shifts, member access and indexing are not implemented;
+   the parser rejects them explicitly (E-P0106). Chained comparisons are not
+   given special semantics; `a < b < c` is type-checked as `(a < b) < c` and
+   rejected. *)
 
 pointer_address_expression
                     = ( "PointeurAdresse" | "PointerAddress" ),

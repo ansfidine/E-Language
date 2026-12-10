@@ -103,6 +103,73 @@ pub enum Stmt {
     Assign(AssignStmt),
     Display(DisplayStmt),
     Return(ReturnStmt),
+    If(IfStmt),
+    While(WhileStmt),
+    For(Box<ForStmt>),
+    DoWhile(DoWhileStmt),
+    Break(BreakStmt),
+    Continue(ContinueStmt),
+}
+
+/// `si (condition) { ... } sinon { ... }` / `if (...) { ... } else { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IfStmt {
+    pub condition: Expr,
+    pub then_block: Block,
+    pub else_branch: Option<ElseBranch>,
+    pub span: Span,
+}
+
+/// The optional `else` arm. `else if` is represented recursively.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ElseBranch {
+    Block(Block),
+    If(Box<IfStmt>),
+}
+
+/// `tantque (condition) { ... }` / `while (...) { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WhileStmt {
+    pub condition: Expr,
+    pub body: Block,
+    pub span: Span,
+}
+
+/// `pour (init; condition; update) { ... }` / `for (...) { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForStmt {
+    pub initializer: Option<ForInitializer>,
+    pub condition: Option<Expr>,
+    pub update: Option<AssignStmt>,
+    pub body: Block,
+    pub span: Span,
+}
+
+/// A `for` initializer: declaration or assignment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForInitializer {
+    Define(DefineStmt),
+    Assign(AssignStmt),
+}
+
+/// `faire { ... } tantque (condition);` / `do { ... } while (...);`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoWhileStmt {
+    pub body: Block,
+    pub condition: Expr,
+    pub span: Span,
+}
+
+/// `arreter;` / `break;`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreakStmt {
+    pub span: Span,
+}
+
+/// `suivant;` / `continue;`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContinueStmt {
+    pub span: Span,
 }
 
 /// `definir entier age = 19;` / `define integer age = 19;`
@@ -152,6 +219,14 @@ pub enum BinaryOp {
     Multiply,
     Divide,
     Remainder,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    LogicalAnd,
+    LogicalOr,
 }
 
 /// Arithmetic unary operator.
@@ -159,6 +234,7 @@ pub enum BinaryOp {
 pub enum UnaryOp {
     Plus,
     Negate,
+    Not,
 }
 
 /// An expression.

@@ -17,6 +17,13 @@ pub(crate) enum TypeContext {
     Return,
 }
 
+/// Loop-control statement kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoopControl {
+    Break,
+    Continue,
+}
+
 /// Specific invalid pointer operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerProblem {
@@ -49,6 +56,7 @@ pub(crate) enum SemanticMessage {
     ShadowedDeclaration {
         name: String,
     },
+    UnreachableCode,
     InvalidVariableType {
         type_name: String,
     },
@@ -98,6 +106,20 @@ pub(crate) enum SemanticMessage {
     },
     InvalidAssignmentTarget,
     InvalidCharacter,
+    InvalidCondition {
+        found: String,
+    },
+    LoopControlOutsideLoop {
+        control: LoopControl,
+    },
+    InvalidComparisonOperands {
+        left: String,
+        right: String,
+        operator: String,
+    },
+    InvalidLogicalOperand {
+        found: String,
+    },
 }
 
 impl SemanticMessage {
@@ -110,6 +132,7 @@ impl SemanticMessage {
             Self::EntryPointFirstParameterType | Self::EntryPointSecondParameterType => "E-S0004",
             Self::UnresolvedInclude { .. } => "E-S0005",
             Self::ShadowedDeclaration { .. } => "E-S0006",
+            Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
             Self::IncompatibleTypes { .. } => "E-T0002",
             Self::IncorrectArgumentCount { .. } => "E-T0005",
@@ -128,13 +151,19 @@ impl SemanticMessage {
             Self::FunctionUsedAsValue { .. } => "E-T0017",
             Self::InvalidAssignmentTarget => "E-T0018",
             Self::InvalidCharacter => "E-T0019",
+            Self::InvalidCondition { .. } => "E-T0020",
+            Self::LoopControlOutsideLoop { .. } => "E-T0021",
+            Self::InvalidComparisonOperands { .. } => "E-T0022",
+            Self::InvalidLogicalOperand { .. } => "E-T0023",
         }
     }
 
     /// Severity; shadowing and unresolved includes are warnings.
     pub(crate) fn severity(&self) -> Severity {
         match self {
-            Self::UnresolvedInclude { .. } | Self::ShadowedDeclaration { .. } => Severity::Warning,
+            Self::UnresolvedInclude { .. }
+            | Self::ShadowedDeclaration { .. }
+            | Self::UnreachableCode => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -182,6 +211,7 @@ impl SemanticMessage {
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
             ),
+            Self::UnreachableCode => "unreachable statement".to_string(),
             Self::InvalidVariableType { type_name } => {
                 format!("type `{type_name}` cannot be used for a variable")
             }
@@ -237,6 +267,24 @@ impl SemanticMessage {
             }
             Self::InvalidAssignmentTarget => "this expression is not assignable".to_string(),
             Self::InvalidCharacter => "invalid character value".to_string(),
+            Self::InvalidCondition { found } => format!(
+                "a condition must have type `boolean`, found `{found}`; numeric truthiness is not supported"
+            ),
+            Self::LoopControlOutsideLoop { control } => format!(
+                "`{}` is only allowed inside a loop",
+                match control {
+                    LoopControl::Break => "break/arreter",
+                    LoopControl::Continue => "continue/suivant",
+                }
+            ),
+            Self::InvalidComparisonOperands {
+                left,
+                right,
+                operator,
+            } => format!("cannot compare `{left}` and `{right}` with `{operator}`"),
+            Self::InvalidLogicalOperand { found } => format!(
+                "logical operators require `boolean` operands, found `{found}`"
+            ),
         }
     }
 
@@ -262,6 +310,7 @@ impl SemanticMessage {
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"
             ),
+            Self::UnreachableCode => "instruction inatteignable".to_string(),
             Self::InvalidVariableType { type_name } => {
                 format!("le type `{type_name}` ne peut pas être utilisé pour une variable")
             }
@@ -321,6 +370,24 @@ impl SemanticMessage {
             }
             Self::InvalidAssignmentTarget => "cette expression n'est pas assignable".to_string(),
             Self::InvalidCharacter => "valeur de caractère invalide".to_string(),
+            Self::InvalidCondition { found } => format!(
+                "une condition doit être de type `booleen`, trouvé `{found}` ; la vérité numérique implicite n'est pas prise en charge"
+            ),
+            Self::LoopControlOutsideLoop { control } => format!(
+                "`{}` n'est autorisé qu'à l'intérieur d'une boucle",
+                match control {
+                    LoopControl::Break => "arreter/break",
+                    LoopControl::Continue => "suivant/continue",
+                }
+            ),
+            Self::InvalidComparisonOperands {
+                left,
+                right,
+                operator,
+            } => format!("comparaison impossible entre `{left}` et `{right}` avec `{operator}`"),
+            Self::InvalidLogicalOperand { found } => format!(
+                "les opérateurs logiques exigent des opérandes `booleen`, trouvé `{found}`"
+            ),
         }
     }
 }

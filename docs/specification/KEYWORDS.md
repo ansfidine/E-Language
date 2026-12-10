@@ -3,11 +3,11 @@
 **Status:** Draft for owner and architect review (Milestone M01).
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` (single source
 of truth for implemented keywords).
-**Approved registry scope (audited under Development Order 005):** exactly
-**39 approved entries** — 8 core (including console display and reserved file
-writing) + 1 conversion keyword + 10 data types + 3 literal keywords
-+ 5 conditional + 5 loop + 4 data-structure + 3 pointer keywords. A test
-enforces the count, and no proposed or deferred vocabulary is registered.
+**Approved registry scope (DO007):** exactly **42 approved entries** — 8 core
+(including console display and reserved file writing) + 1 conversion keyword
++ 10 data types + 3 literal keywords + 5 conditional + 5 loop + 3 logical
++ 4 data-structure + 3 pointer keywords. A test enforces the count, and no
+proposed or deferred vocabulary is registered.
 **Invariant:** every registered entry has exactly one French spelling and one
 English spelling, and both map to the same internal token kind. Tests enforce
 this (`cargo test -p ec-lexer`).
@@ -79,29 +79,33 @@ The English integer keyword is `integer`, **not** `int`. `int`, `float`,
 `nul` / `null` is the null pointer literal; exact typing is pending
 (`OQ-17`).
 
-## 4. Conditional statements — Approved vocabulary
+## 4. Conditional statements — `si`/`if` implemented
 
-Grammar pending (`OQ-15`); not parseable until M06–M07.
+`si`/`if`, optional `sinon`/`else` and `sinon si`/`else if` are implemented
+(ADR-025). Curly braces are mandatory. `choisir`/`switch`, `cas`/`case` and
+`defaut`/`default` remain deferred and are rejected.
 
-| French | English |
-|---|---|
-| `si` | `if` |
-| `sinon` | `else` |
-| `choisir` | `switch` |
-| `cas` | `case` |
-| `defaut` | `default` |
+| French | English | Status |
+|---|---|---|
+| `si` | `if` | Implemented (M06) |
+| `sinon` | `else` | Implemented (M06) |
+| `choisir` | `switch` | Deferred |
+| `cas` | `case` | Deferred |
+| `defaut` | `default` | Deferred |
 
-## 5. Loops — Approved vocabulary
+## 5. Loops — implemented
 
-Grammar pending (`OQ-15`).
+`tantque`/`while`, `pour`/`for`, `faire`/`do ... tantque`/`while`,
+`arreter`/`break` and `suivant`/`continue` are implemented (ADR-025/028).
+Break/continue target the nearest enclosing loop.
 
-| French | English |
-|---|---|
-| `pour` | `for` |
-| `tantque` | `while` |
-| `faire` | `do` |
-| `arreter` | `break` |
-| `suivant` | `continue` |
+| French | English | Status |
+|---|---|---|
+| `pour` | `for` | Implemented (M06) |
+| `tantque` | `while` | Implemented (M06) |
+| `faire` | `do` | Implemented (M06) |
+| `arreter` | `break` | Implemented (M06) |
+| `suivant` | `continue` | Implemented (M06) |
 
 ## 6. Data structures — Approved vocabulary
 
@@ -162,9 +166,9 @@ keyword of the inactive mode is an error (`E-L0110`), not an identifier.
 
 | Concept | French | English | Notes |
 |---|---|---|---|
-| Logical and | `et` | `and` | Textual operators require final approval (`OQ-05`); symbols `&&` are approved |
+| Logical and | `et` | `and` | Approved DO007; maps to `&&` |
 | Logical or | `ou` | `or` | Same as above (`||`) |
-| Logical not | `non` | `not` | Same as above (`!`) |
+| Logical not | `non` | `not` | Approved DO007; maps to `!` |
 
 These words currently lex as identifiers. Implementing them without approval
 would change program meaning; do not register them early.

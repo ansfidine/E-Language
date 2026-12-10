@@ -225,3 +225,58 @@ fn primitive_mapping_matches_the_specification() {
     assert_eq!(crate::primitive_c_type(Primitive::String), "ec_string");
     assert_eq!(crate::primitive_c_type(Primitive::Void), "void");
 }
+
+#[test]
+fn control_flow_lowers_to_structured_c17() {
+    let output = generated(
+        "@lang en;\n\
+         function integer fact(integer n) { define integer r = 1; for (define integer i = 2; i <= n; i = i + 1) { if (i == 3) { continue; } r = r * i; } return r; }\n\
+         function main() { define integer i = 0; while (i < 2) { i = i + 1; } do { i = i - 1; } while (i > 0); display fact(4); return 0; }\n",
+    );
+    assert!(output.c_source.contains("for (;;) {"));
+    assert!(output.c_source.contains("if (ec_t_"));
+    assert!(output.c_source.contains("ec_loop_continue_0: ;"));
+    assert!(output.c_source.contains("goto ec_loop_continue_0;"));
+    assert!(!output.c_source.contains("while (1)"));
+}
+
+#[test]
+fn short_circuit_right_operand_is_lowered_inside_a_guard() {
+    let output = generated(
+        "@lang en;\n\
+         function boolean boom() { define integer zero = 0; display 1 / zero; return true; }\n\
+         function main() { display false and boom(); display true or boom(); return 0; }\n",
+    );
+    let false_guard = output
+        .c_source
+        .find("if (ec_t_")
+        .expect("short-circuit guard");
+    let boom_call = output.c_source[false_guard..]
+        .find("ec_fn_boom_")
+        .expect("right operand call");
+    assert!(boom_call > 0, "right operand was lowered before the guard");
+    assert!(output.c_source.contains("if (!ec_t_"));
+}
+
+#[test]
+fn comparison_conditions_do_not_emit_redundant_equality_parentheses() {
+    let output = generated("@lang en;\nfunction main() { if (1 == 1) { display 1; } return 0; }\n");
+    assert!(!output.c_source.contains("if ((ec_t_"));
+    assert!(output.c_source.contains("if (ec_t_"));
+}
+
+#[test]
+fn control_flow_generation_is_deterministic() {
+    let source = "@lang en;\nfunction main() { define integer i = 0; for (; i < 2; i = i + 1) { if (i == 1) { continue; } display i; } return 0; }\n";
+    let first = generated(source);
+    let second = generated(source);
+    assert_eq!(first.c_source, second.c_source);
+}
+
+#[test]
+fn unreachable_source_statements_are_not_emitted() {
+    let output = generated(
+        "@lang en;\nfunction integer example() { return 10; display \"Unreachable\"; }\nfunction main() { display example(); return 0; }\n",
+    );
+    assert!(!output.c_source.contains("Unreachable"));
+}

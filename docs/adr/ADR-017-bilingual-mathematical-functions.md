@@ -63,7 +63,9 @@ fonction entier addition(entier a, entier b) {
 
 ## Consequences
 
-- No keyword-registry change from this ADR: the registry remains at 39 entries
+- No keyword-registry change from this ADR: the registry remained at 39 entries
+  at DO005 time; M06/DO007 later adds the three textual logical operators,
+  bringing it to 42.
   (38 before the independently approved conversion keyword from ADR-014).
 - Arithmetic remains unimplemented until the numeric semantics and Prelude
   bootstrap are approved; the parser still rejects binary operators and

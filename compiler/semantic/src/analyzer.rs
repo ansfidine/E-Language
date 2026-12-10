@@ -16,11 +16,13 @@ use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::LanguageMode;
 use ec_types::{FunctionSignature, Primitive, TypeId, TypeKind, TypeTable};
 
+use crate::flow::{block_can_complete, block_guarantees_return, statement_can_complete};
 use crate::hir::{
-    HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirExprKind, HirFunction, HirInclude,
-    HirParam, HirProgram, HirReturn, HirStmt,
+    HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
+    HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
+    HirParam, HirProgram, HirReturn, HirStmt, HirWhile,
 };
-use crate::messages::{PointerProblem, SemanticMessage, TypeContext};
+use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
 
@@ -86,6 +88,8 @@ enum PointerOrigin {
     Caller,
     /// Provenance is unknown (for example a pointer-returning call).
     Unknown,
+    /// At least one control-flow path may contain a local address.
+    MayLocal,
 }
 
 struct FunctionHeader<'a> {
@@ -107,6 +111,7 @@ struct Analyzer {
     prelude_scope: ScopeId,
     program_scope: ScopeId,
     pointer_origins: HashMap<SymbolId, PointerOrigin>,
+    loop_depth: usize,
 }
 
 impl Analyzer {
@@ -130,6 +135,7 @@ impl Analyzer {
             prelude_scope,
             program_scope,
             pointer_origins: HashMap::new(),
+            loop_depth: 0,
         }
     }
 
@@ -294,6 +300,7 @@ impl Analyzer {
     }
 
     fn analyze_function_body(&mut self, header: FunctionHeader<'_>) -> HirFunction {
+        self.loop_depth = 0;
         let function_scope = self
             .symbols
             .new_scope(self.program_scope, ScopeKind::Function);
@@ -377,11 +384,20 @@ impl Analyzer {
         for statement in &block.statements {
             statements.push(self.analyze_statement(statement, scope, return_type));
         }
-        HirBlock {
+        let hir = HirBlock {
             scope,
             statements,
             span: block.span,
+        };
+        let mut reachable = true;
+        for statement in &hir.statements {
+            if !reachable {
+                self.report(SemanticMessage::UnreachableCode, statement_span(statement));
+            } else if !statement_can_complete(statement) {
+                reachable = false;
+            }
         }
+        hir
     }
 
     fn analyze_statement(
@@ -395,89 +411,42 @@ impl Analyzer {
                 let child = self.symbols.new_scope(scope, ScopeKind::Block);
                 HirStmt::Block(self.analyze_block_in_scope(block, child, return_type))
             }
-            ast::Stmt::Define(define) => {
-                let declared = self.lower_type(&define.ty);
-                let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
-                // The initializer is checked before the new name is declared, so
-                // `define integer x = x + 1;` cannot read the variable being
-                // defined. If an outer declaration exists, it is the one resolved
-                // by the initializer (ADR-020).
-                let value = self.check_expr(&define.value, scope, Some(ty));
-                let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
-                let symbol = self.declare_symbol(
-                    scope,
-                    &define.name,
-                    SymbolKind::Variable,
-                    define.name_span,
-                    Some(ty),
-                );
-                self.maybe_warn_shadow(scope, &define.name, define.name_span);
-                if self.types.is_pointer(ty) {
-                    let origin = self.pointer_origin_of(&value);
-                    self.check_pointer_target_lifetime(symbol, origin, define.value.span());
-                    self.pointer_origins.insert(symbol, origin);
+            ast::Stmt::Define(define) => HirStmt::Define(self.analyze_define(define, scope)),
+            ast::Stmt::Assign(assign) => HirStmt::Assign(self.analyze_assign(assign, scope)),
+            ast::Stmt::If(statement) => HirStmt::If(self.analyze_if(statement, scope, return_type)),
+            ast::Stmt::While(statement) => {
+                HirStmt::While(self.analyze_while(statement, scope, return_type))
+            }
+            ast::Stmt::For(statement) => {
+                HirStmt::For(Box::new(self.analyze_for(statement, scope, return_type)))
+            }
+            ast::Stmt::DoWhile(statement) => {
+                HirStmt::DoWhile(self.analyze_do_while(statement, scope, return_type))
+            }
+            ast::Stmt::Break(statement) => {
+                if self.loop_depth == 0 {
+                    self.report(
+                        SemanticMessage::LoopControlOutsideLoop {
+                            control: LoopControl::Break,
+                        },
+                        statement.span,
+                    );
                 }
-                HirStmt::Define(HirDefine {
-                    symbol,
-                    name: define.name.clone(),
-                    ty,
-                    ty_span: define.ty.span,
-                    value,
-                    span: define.span,
+                HirStmt::Break(HirBreak {
+                    span: statement.span,
                 })
             }
-            ast::Stmt::Assign(assign) => {
-                let (target, target_ty) = self.check_assign_target(&assign.target, scope);
-                let value = self.check_expr(&assign.value, scope, Some(target_ty));
-                let value = self.coerce(
-                    value,
-                    target_ty,
-                    TypeContext::Assignment,
-                    assign.value.span(),
-                );
-                if self.types.is_pointer(target_ty) {
-                    let origin = self.pointer_origin_of(&value);
-                    match &target {
-                        HirAssignTarget::Variable {
-                            symbol: Some(symbol),
-                            ..
-                        } => {
-                            self.check_pointer_target_lifetime(
-                                *symbol,
-                                origin,
-                                assign.value.span(),
-                            );
-                            self.pointer_origins.insert(*symbol, origin);
-                        }
-                        HirAssignTarget::PointerValue { operand, .. } => {
-                            if let Some(symbol) = self.pointer_pointee_symbol(operand) {
-                                if self
-                                    .symbols
-                                    .symbol(symbol)
-                                    .map(|symbol| {
-                                        symbol
-                                            .type_id
-                                            .map(|ty| self.types.is_pointer(ty))
-                                            .unwrap_or(false)
-                                    })
-                                    .unwrap_or(false)
-                                {
-                                    self.check_pointer_target_lifetime(
-                                        symbol,
-                                        origin,
-                                        assign.value.span(),
-                                    );
-                                    self.pointer_origins.insert(symbol, origin);
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
+            ast::Stmt::Continue(statement) => {
+                if self.loop_depth == 0 {
+                    self.report(
+                        SemanticMessage::LoopControlOutsideLoop {
+                            control: LoopControl::Continue,
+                        },
+                        statement.span,
+                    );
                 }
-                HirStmt::Assign(HirAssign {
-                    target,
-                    value,
-                    span: assign.span,
+                HirStmt::Continue(HirContinue {
+                    span: statement.span,
                 })
             }
             ast::Stmt::Display(display) => {
@@ -514,8 +483,10 @@ impl Analyzer {
                 if self.types.is_pointer(return_type) {
                     if let Some(expression) = &value {
                         let provenance = self.pointer_origin_of(expression);
-                        let escapes = matches!(provenance, PointerOrigin::Local(_))
-                            || self.escapes_local_address(expression);
+                        let escapes = matches!(
+                            provenance,
+                            PointerOrigin::Local(_) | PointerOrigin::MayLocal
+                        ) || self.escapes_local_address(expression);
                         if escapes {
                             self.report(
                                 SemanticMessage::InvalidPointerOperation {
@@ -531,6 +502,235 @@ impl Analyzer {
                     span: ret.span,
                 })
             }
+        }
+    }
+
+    fn analyze_define(&mut self, define: &ast::DefineStmt, scope: ScopeId) -> HirDefine {
+        let declared = self.lower_type(&define.ty);
+        let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+        // The initializer is checked before the new name is declared, so
+        // `define integer x = x + 1;` cannot read the variable being defined.
+        // If an outer declaration exists, it is resolved instead (ADR-020).
+        let value = self.check_expr(&define.value, scope, Some(ty));
+        let value = self.coerce(value, ty, TypeContext::Initializer, define.value.span());
+        let symbol = self.declare_symbol(
+            scope,
+            &define.name,
+            SymbolKind::Variable,
+            define.name_span,
+            Some(ty),
+        );
+        self.maybe_warn_shadow(scope, &define.name, define.name_span);
+        if self.types.is_pointer(ty) {
+            let origin = self.pointer_origin_of(&value);
+            self.check_pointer_target_lifetime(symbol, origin, define.value.span());
+            self.pointer_origins.insert(symbol, origin);
+        }
+        HirDefine {
+            symbol,
+            name: define.name.clone(),
+            ty,
+            ty_span: define.ty.span,
+            value,
+            span: define.span,
+        }
+    }
+
+    fn analyze_assign(&mut self, assign: &ast::AssignStmt, scope: ScopeId) -> HirAssign {
+        let (target, target_ty) = self.check_assign_target(&assign.target, scope);
+        let value = self.check_expr(&assign.value, scope, Some(target_ty));
+        let value = self.coerce(
+            value,
+            target_ty,
+            TypeContext::Assignment,
+            assign.value.span(),
+        );
+        if self.types.is_pointer(target_ty) {
+            let origin = self.pointer_origin_of(&value);
+            match &target {
+                HirAssignTarget::Variable {
+                    symbol: Some(symbol),
+                    ..
+                } => {
+                    self.check_pointer_target_lifetime(*symbol, origin, assign.value.span());
+                    self.pointer_origins.insert(*symbol, origin);
+                }
+                HirAssignTarget::PointerValue { operand, .. } => {
+                    if let Some(symbol) = self.pointer_pointee_symbol(operand) {
+                        if self
+                            .symbols
+                            .symbol(symbol)
+                            .map(|symbol| {
+                                symbol
+                                    .type_id
+                                    .map(|ty| self.types.is_pointer(ty))
+                                    .unwrap_or(false)
+                            })
+                            .unwrap_or(false)
+                        {
+                            self.check_pointer_target_lifetime(symbol, origin, assign.value.span());
+                            self.pointer_origins.insert(symbol, origin);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        HirAssign {
+            target,
+            value,
+            span: assign.span,
+        }
+    }
+
+    fn check_condition(&mut self, condition: &ast::Expr, scope: ScopeId, span: Span) -> HirExpr {
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let value = self.check_expr(condition, scope, Some(boolean));
+        if !self.types.is_error(value.ty) && self.types.kind(value.ty) != Some(TypeKind::Boolean) {
+            let found = self.type_name(value.ty);
+            self.report(SemanticMessage::InvalidCondition { found }, span);
+        }
+        value
+    }
+
+    fn analyze_if(
+        &mut self,
+        statement: &ast::IfStmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirIf {
+        let condition =
+            self.check_condition(&statement.condition, scope, statement.condition.span());
+        let incoming = self.pointer_origins.clone();
+
+        let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+        let then_block =
+            self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
+        let then_completes = block_can_complete(&then_block);
+        let mut then_state = incoming.clone();
+        self.apply_pointer_block(&then_block, &mut then_state, false);
+
+        self.pointer_origins = incoming.clone();
+        let (else_branch, else_completes, else_state) = match &statement.else_branch {
+            None => (None, true, incoming.clone()),
+            Some(ast::ElseBranch::Block(block)) => {
+                let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                let hir = self.analyze_block_in_scope(block, else_scope, return_type);
+                let completes = block_can_complete(&hir);
+                let mut state = incoming.clone();
+                self.apply_pointer_block(&hir, &mut state, false);
+                (Some(HirElseBranch::Block(hir)), completes, state)
+            }
+            Some(ast::ElseBranch::If(nested)) => {
+                let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                let hir = self.analyze_if(nested, else_scope, return_type);
+                let completes = block_can_complete(&HirBlock {
+                    scope: else_scope,
+                    statements: vec![HirStmt::If(hir.clone())],
+                    span: hir.span,
+                });
+                let mut state = incoming.clone();
+                self.apply_pointer_statement(&HirStmt::If(hir.clone()), &mut state, 0, false);
+                (Some(HirElseBranch::If(Box::new(hir))), completes, state)
+            }
+        };
+        self.pointer_origins = merge_reachable_states(
+            &incoming,
+            then_completes,
+            &then_state,
+            else_completes,
+            &else_state,
+        );
+        HirIf {
+            condition,
+            then_block,
+            else_branch,
+            span: statement.span,
+        }
+    }
+
+    fn analyze_while(
+        &mut self,
+        statement: &ast::WhileStmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirWhile {
+        let condition =
+            self.check_condition(&statement.condition, scope, statement.condition.span());
+        let before = self.pointer_origins.clone();
+        let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+        self.loop_depth += 1;
+        let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
+        self.loop_depth -= 1;
+        self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        HirWhile {
+            condition,
+            body,
+            span: statement.span,
+        }
+    }
+
+    fn analyze_do_while(
+        &mut self,
+        statement: &ast::DoWhileStmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirDoWhile {
+        let before = self.pointer_origins.clone();
+        let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+        self.loop_depth += 1;
+        let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
+        self.loop_depth -= 1;
+        let condition =
+            self.check_condition(&statement.condition, scope, statement.condition.span());
+        self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        HirDoWhile {
+            body,
+            condition,
+            span: statement.span,
+        }
+    }
+
+    fn analyze_for(
+        &mut self,
+        statement: &ast::ForStmt,
+        scope: ScopeId,
+        return_type: TypeId,
+    ) -> HirFor {
+        let loop_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+        let initializer = match &statement.initializer {
+            None => None,
+            Some(ast::ForInitializer::Define(define)) => Some(HirForInitializer::Define(
+                self.analyze_define(define, loop_scope),
+            )),
+            Some(ast::ForInitializer::Assign(assign)) => Some(HirForInitializer::Assign(
+                self.analyze_assign(assign, loop_scope),
+            )),
+        };
+        let condition = statement
+            .condition
+            .as_ref()
+            .map(|condition| self.check_condition(condition, loop_scope, condition.span()));
+        let loop_entry = self.pointer_origins.clone();
+
+        // Type-check/analyze the body first, then the update, matching the
+        // execution order (initializer -> condition -> body -> update).
+        let body_scope = self.symbols.new_scope(loop_scope, ScopeKind::Block);
+        self.loop_depth += 1;
+        let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
+        self.loop_depth -= 1;
+        let update = statement
+            .update
+            .as_ref()
+            .map(|update| self.analyze_assign(update, loop_scope));
+        self.pointer_origins = self.loop_pointer_exit(&body, update.as_ref(), &loop_entry);
+        HirFor {
+            scope: loop_scope,
+            initializer,
+            condition,
+            update,
+            body,
+            span: statement.span,
         }
     }
 
@@ -845,6 +1045,26 @@ impl Analyzer {
         scope: ScopeId,
         expected: Option<TypeId>,
     ) -> HirExpr {
+        if op == ast::UnaryOp::Not {
+            let boolean = self.types.primitive(Primitive::Boolean);
+            let operand = self.check_expr(operand, scope, Some(boolean));
+            if self.types.is_error(operand.ty) {
+                return self.error_expr(span);
+            }
+            if self.types.kind(operand.ty) != Some(TypeKind::Boolean) {
+                let found = self.type_name(operand.ty);
+                self.report(SemanticMessage::InvalidLogicalOperand { found }, span);
+                return self.error_expr(span);
+            }
+            return HirExpr {
+                kind: HirExprKind::Unary {
+                    op: ast::UnaryOp::Not,
+                    operand: Box::new(operand),
+                },
+                ty: boolean,
+                span,
+            };
+        }
         if op == ast::UnaryOp::Negate {
             if let ast::Expr::IntegerLiteral { text, .. } = operand {
                 let target = match expected {
@@ -882,6 +1102,7 @@ impl Analyzer {
             let result = match op {
                 ast::UnaryOp::Plus => Some(value),
                 ast::UnaryOp::Negate => value.checked_neg(),
+                ast::UnaryOp::Not => None,
             };
             let Some(result) = result else {
                 self.report(SemanticMessage::IntegerOverflow, span);
@@ -903,6 +1124,149 @@ impl Analyzer {
     }
 
     fn check_binary(
+        &mut self,
+        op: ast::BinaryOp,
+        left_ast: &ast::Expr,
+        right_ast: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        match op {
+            ast::BinaryOp::Add
+            | ast::BinaryOp::Subtract
+            | ast::BinaryOp::Multiply
+            | ast::BinaryOp::Divide
+            | ast::BinaryOp::Remainder => {
+                self.check_arithmetic(op, left_ast, right_ast, span, scope, expected)
+            }
+            ast::BinaryOp::Equal
+            | ast::BinaryOp::NotEqual
+            | ast::BinaryOp::Less
+            | ast::BinaryOp::LessEqual
+            | ast::BinaryOp::Greater
+            | ast::BinaryOp::GreaterEqual => {
+                self.check_comparison(op, left_ast, right_ast, span, scope)
+            }
+            ast::BinaryOp::LogicalAnd | ast::BinaryOp::LogicalOr => {
+                self.check_logical(op, left_ast, right_ast, span, scope)
+            }
+        }
+    }
+
+    fn check_logical(
+        &mut self,
+        op: ast::BinaryOp,
+        left_ast: &ast::Expr,
+        right_ast: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let left = self.check_expr(left_ast, scope, Some(boolean));
+        let right = self.check_expr(right_ast, scope, Some(boolean));
+        let mut invalid = false;
+        for operand in [&left, &right] {
+            if !self.types.is_error(operand.ty)
+                && self.types.kind(operand.ty) != Some(TypeKind::Boolean)
+            {
+                let found = self.type_name(operand.ty);
+                self.report(
+                    SemanticMessage::InvalidLogicalOperand { found },
+                    operand.span,
+                );
+                invalid = true;
+            }
+        }
+        if invalid || self.types.is_error(left.ty) || self.types.is_error(right.ty) {
+            return self.error_expr(span);
+        }
+        HirExpr {
+            kind: HirExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            ty: boolean,
+            span,
+        }
+    }
+
+    fn check_comparison(
+        &mut self,
+        op: ast::BinaryOp,
+        left_ast: &ast::Expr,
+        right_ast: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let left_is_literal = is_context_literal(left_ast);
+        let right_is_literal = is_context_literal(right_ast);
+        let (left, right) = if left_is_literal && !right_is_literal {
+            let right = self.check_expr(right_ast, scope, None);
+            let left_expected = if self.types.is_numeric(right.ty) {
+                Some(right.ty)
+            } else {
+                None
+            };
+            let left = self.check_expr(left_ast, scope, left_expected);
+            (left, right)
+        } else {
+            let left = self.check_expr(left_ast, scope, None);
+            let right_expected = if self.types.is_numeric(left.ty) {
+                Some(left.ty)
+            } else {
+                None
+            };
+            let right = self.check_expr(right_ast, scope, right_expected);
+            (left, right)
+        };
+        if self.types.is_error(left.ty) || self.types.is_error(right.ty) {
+            return self.error_expr(span);
+        }
+        let boolean = self.types.primitive(Primitive::Boolean);
+        if self.types.is_numeric(left.ty) && self.types.is_numeric(right.ty) {
+            if let Some(common) = self.common_arithmetic_type(left.ty, right.ty) {
+                return HirExpr {
+                    kind: HirExprKind::Binary {
+                        op,
+                        left: Box::new(self.apply_implicit(left, common)),
+                        right: Box::new(self.apply_implicit(right, common)),
+                    },
+                    ty: boolean,
+                    span,
+                };
+            }
+        } else if (self.types.kind(left.ty) == Some(TypeKind::Boolean)
+            && self.types.kind(right.ty) == Some(TypeKind::Boolean)
+            && matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual))
+            || (self.types.kind(left.ty) == Some(TypeKind::Character)
+                && self.types.kind(right.ty) == Some(TypeKind::Character))
+        {
+            return HirExpr {
+                kind: HirExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                ty: boolean,
+                span,
+            };
+        }
+        let left_name = self.type_name(left.ty);
+        let right_name = self.type_name(right.ty);
+        self.report(
+            SemanticMessage::InvalidComparisonOperands {
+                left: left_name,
+                right: right_name,
+                operator: comparison_operator_text(op).to_string(),
+            },
+            span,
+        );
+        self.error_expr(span)
+    }
+
+    fn check_arithmetic(
         &mut self,
         op: ast::BinaryOp,
         left_ast: &ast::Expr,
@@ -1013,6 +1377,7 @@ impl Analyzer {
                     ast::BinaryOp::Multiply => a.checked_mul(b),
                     ast::BinaryOp::Divide => a.checked_div(b),
                     ast::BinaryOp::Remainder => a.checked_rem(b),
+                    _ => None,
                 };
                 let Some(result) = result else {
                     self.report(SemanticMessage::IntegerOverflow, span);
@@ -1335,14 +1700,438 @@ impl Analyzer {
         }
     }
 
+    fn pointer_origin_in(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> PointerOrigin {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier {
+                    symbol: Some(symbol),
+                    ..
+                } => PointerOrigin::Local(*symbol),
+                _ => PointerOrigin::Unknown,
+            },
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self.types.is_pointer(expression.ty) => {
+                state.get(symbol).copied().unwrap_or(PointerOrigin::Unknown)
+            }
+            HirExprKind::PointerValue { operand } if self.types.is_pointer(expression.ty) => self
+                .pointer_pointee_in(operand, state)
+                .and_then(|symbol| state.get(&symbol).copied())
+                .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.pointer_origin_in(value, state)
+            }
+            _ => PointerOrigin::Unknown,
+        }
+    }
+
+    fn pointer_pointee_in(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier {
+                    symbol: Some(symbol),
+                    ..
+                } => Some(*symbol),
+                _ => None,
+            },
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => match state.get(symbol) {
+                Some(PointerOrigin::Local(target)) => Some(*target),
+                _ => None,
+            },
+            HirExprKind::Parenthesized { inner } => self.pointer_pointee_in(inner, state),
+            _ => None,
+        }
+    }
+
+    fn apply_pointer_statement(
+        &self,
+        statement: &HirStmt,
+        state: &mut HashMap<SymbolId, PointerOrigin>,
+        depth: usize,
+        conservative: bool,
+    ) {
+        if depth > 32 {
+            for origin in state.values_mut() {
+                *origin = PointerOrigin::MayLocal;
+            }
+            return;
+        }
+        match statement {
+            HirStmt::Define(define) => {
+                if self.types.is_pointer(define.ty) {
+                    let origin = self.pointer_origin_in(&define.value, state);
+                    state.insert(define.symbol, origin);
+                }
+            }
+            HirStmt::Assign(assign) => {
+                let origin = self.pointer_origin_in(&assign.value, state);
+                match &assign.target {
+                    HirAssignTarget::Variable {
+                        symbol: Some(symbol),
+                        ty,
+                        ..
+                    } if self.types.is_pointer(*ty) => {
+                        state.insert(*symbol, origin);
+                    }
+                    HirAssignTarget::PointerValue { operand, ty, .. }
+                        if self.types.is_pointer(*ty) =>
+                    {
+                        if let Some(symbol) = self.pointer_pointee_in(operand, state) {
+                            if self
+                                .symbols
+                                .symbol(symbol)
+                                .and_then(|symbol| symbol.type_id)
+                                .map(|ty| self.types.is_pointer(ty))
+                                .unwrap_or(false)
+                            {
+                                state.insert(symbol, origin);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            HirStmt::Block(block) => self.apply_pointer_block(block, state, conservative),
+            HirStmt::If(statement) => {
+                let mut then_state = state.clone();
+                self.apply_pointer_block(&statement.then_block, &mut then_state, conservative);
+                let then_completes = block_can_complete(&statement.then_block);
+                let (else_state, else_completes) = match &statement.else_branch {
+                    None => (state.clone(), true),
+                    Some(HirElseBranch::Block(block)) => {
+                        let mut else_state = state.clone();
+                        self.apply_pointer_block(block, &mut else_state, conservative);
+                        (else_state, block_can_complete(block))
+                    }
+                    Some(HirElseBranch::If(nested)) => {
+                        let mut else_state = state.clone();
+                        self.apply_pointer_statement(
+                            &HirStmt::If((**nested).clone()),
+                            &mut else_state,
+                            depth + 1,
+                            conservative,
+                        );
+                        let nested_block = HirBlock {
+                            scope: statement.then_block.scope,
+                            statements: vec![HirStmt::If((**nested).clone())],
+                            span: nested.span,
+                        };
+                        (else_state, block_can_complete(&nested_block))
+                    }
+                };
+                *state = if conservative {
+                    merge_pointer_origins(&then_state, &else_state)
+                } else {
+                    merge_reachable_states(
+                        state,
+                        then_completes,
+                        &then_state,
+                        else_completes,
+                        &else_state,
+                    )
+                };
+            }
+            HirStmt::While(statement) => {
+                *state = self.loop_pointer_exit(&statement.body, None, state);
+            }
+            HirStmt::For(statement) => {
+                if let Some(initializer) = &statement.initializer {
+                    match initializer {
+                        HirForInitializer::Define(define) => {
+                            self.apply_pointer_statement(
+                                &HirStmt::Define(define.clone()),
+                                state,
+                                depth + 1,
+                                conservative,
+                            );
+                        }
+                        HirForInitializer::Assign(assign) => {
+                            self.apply_pointer_statement(
+                                &HirStmt::Assign(assign.clone()),
+                                state,
+                                depth + 1,
+                                conservative,
+                            );
+                        }
+                    }
+                }
+                *state = self.loop_pointer_exit(&statement.body, statement.update.as_ref(), state);
+            }
+            HirStmt::DoWhile(statement) => {
+                *state = self.loop_pointer_exit(&statement.body, None, state);
+            }
+            HirStmt::Return(_) | HirStmt::Break(_) | HirStmt::Continue(_) | HirStmt::Display(_) => {
+            }
+        }
+    }
+
+    fn apply_pointer_block(
+        &self,
+        block: &HirBlock,
+        state: &mut HashMap<SymbolId, PointerOrigin>,
+        conservative: bool,
+    ) {
+        for statement in &block.statements {
+            let can_continue = state_statement_can_continue(statement);
+            self.apply_pointer_statement(statement, state, 0, conservative);
+            if !conservative && !can_continue {
+                break;
+            }
+        }
+    }
+
+    fn loop_pointer_exit(
+        &self,
+        body: &HirBlock,
+        update: Option<&HirAssign>,
+        entry: &HashMap<SymbolId, PointerOrigin>,
+    ) -> HashMap<SymbolId, PointerOrigin> {
+        self.pointer_loop_exit(body, update, entry, false)
+            .unwrap_or_else(|| entry.clone())
+    }
+
+    fn pointer_loop_exit(
+        &self,
+        body: &HirBlock,
+        update: Option<&HirAssign>,
+        entry: &HashMap<SymbolId, PointerOrigin>,
+        do_while: bool,
+    ) -> Option<HashMap<SymbolId, PointerOrigin>> {
+        let mut head = entry.clone();
+        let mut exit_states: Vec<HashMap<SymbolId, PointerOrigin>> = Vec::new();
+        let mut break_states: Vec<HashMap<SymbolId, PointerOrigin>> = Vec::new();
+        let mut converged = false;
+
+        for _ in 0..32 {
+            let body_out = self.pointer_block_outcomes(body, &head, 0);
+            if do_while {
+                if let Some(normal) = &body_out.normal {
+                    exit_states.push(normal.clone());
+                }
+                exit_states.extend(body_out.continues.iter().cloned());
+            }
+            break_states.extend(body_out.breaks.iter().cloned());
+
+            let mut next_states = Vec::new();
+            if !do_while {
+                // Zero iterations or a false condition exits with the entry state.
+                next_states.push(head.clone());
+            }
+            if let Some(normal) = body_out.normal {
+                next_states.push(self.apply_pointer_update(normal, update));
+            }
+            for continued in body_out.continues {
+                next_states.push(self.apply_pointer_update(continued, update));
+            }
+            if next_states.is_empty() {
+                converged = true;
+                break;
+            }
+            let next = merge_pointer_states(&next_states);
+            if next == head {
+                converged = true;
+                break;
+            }
+            head = next;
+        }
+
+        if !converged {
+            for origin in head.values_mut() {
+                *origin = PointerOrigin::MayLocal;
+            }
+        }
+
+        let mut exits = exit_states;
+        if !do_while {
+            exits.push(head);
+        }
+        exits.extend(break_states);
+        if exits.is_empty() {
+            None
+        } else {
+            Some(merge_pointer_states(&exits))
+        }
+    }
+
+    fn apply_pointer_update(
+        &self,
+        mut state: HashMap<SymbolId, PointerOrigin>,
+        update: Option<&HirAssign>,
+    ) -> HashMap<SymbolId, PointerOrigin> {
+        if let Some(update) = update {
+            self.apply_pointer_statement(&HirStmt::Assign(update.clone()), &mut state, 0, false);
+        }
+        state
+    }
+
+    fn pointer_block_outcomes(
+        &self,
+        block: &HirBlock,
+        state: &HashMap<SymbolId, PointerOrigin>,
+        depth: usize,
+    ) -> PointerOutcomes {
+        if depth > 32 {
+            let mut conservative = state.clone();
+            for origin in conservative.values_mut() {
+                *origin = PointerOrigin::MayLocal;
+            }
+            return PointerOutcomes {
+                normal: Some(conservative),
+                breaks: Vec::new(),
+                continues: Vec::new(),
+            };
+        }
+        let mut current = Some(state.clone());
+        let mut breaks = Vec::new();
+        let mut continues = Vec::new();
+        for statement in &block.statements {
+            let Some(current_state) = current else {
+                break;
+            };
+            let outcomes = self.pointer_statement_outcomes(statement, &current_state, depth + 1);
+            current = outcomes.normal;
+            breaks.extend(outcomes.breaks);
+            continues.extend(outcomes.continues);
+        }
+        PointerOutcomes {
+            normal: current,
+            breaks,
+            continues,
+        }
+    }
+
+    fn pointer_statement_outcomes(
+        &self,
+        statement: &HirStmt,
+        state: &HashMap<SymbolId, PointerOrigin>,
+        depth: usize,
+    ) -> PointerOutcomes {
+        match statement {
+            HirStmt::Return(_) => PointerOutcomes::default(),
+            HirStmt::Break(_) => PointerOutcomes {
+                breaks: vec![state.clone()],
+                ..PointerOutcomes::default()
+            },
+            HirStmt::Continue(_) => PointerOutcomes {
+                continues: vec![state.clone()],
+                ..PointerOutcomes::default()
+            },
+            HirStmt::Block(block) => self.pointer_block_outcomes(block, state, depth),
+            HirStmt::If(statement) => {
+                let then_out = self.pointer_block_outcomes(&statement.then_block, state, depth);
+                let else_out = match &statement.else_branch {
+                    None => PointerOutcomes {
+                        normal: Some(state.clone()),
+                        ..PointerOutcomes::default()
+                    },
+                    Some(HirElseBranch::Block(block)) => {
+                        self.pointer_block_outcomes(block, state, depth)
+                    }
+                    Some(HirElseBranch::If(nested)) => self.pointer_statement_outcomes(
+                        &HirStmt::If((**nested).clone()),
+                        state,
+                        depth,
+                    ),
+                };
+                let normal = merge_optional_pointer_states(then_out.normal, else_out.normal);
+                let mut breaks = then_out.breaks;
+                breaks.extend(else_out.breaks);
+                let mut continues = then_out.continues;
+                continues.extend(else_out.continues);
+                PointerOutcomes {
+                    normal,
+                    breaks,
+                    continues,
+                }
+            }
+            HirStmt::While(statement) => PointerOutcomes {
+                normal: self.pointer_loop_exit(&statement.body, None, state, false),
+                ..PointerOutcomes::default()
+            },
+            HirStmt::For(statement) => {
+                let mut initial = state.clone();
+                if let Some(initializer) = &statement.initializer {
+                    match initializer {
+                        HirForInitializer::Define(define) => {
+                            self.apply_pointer_statement(
+                                &HirStmt::Define(define.clone()),
+                                &mut initial,
+                                0,
+                                false,
+                            );
+                        }
+                        HirForInitializer::Assign(assign) => {
+                            self.apply_pointer_statement(
+                                &HirStmt::Assign(assign.clone()),
+                                &mut initial,
+                                0,
+                                false,
+                            );
+                        }
+                    }
+                }
+                PointerOutcomes {
+                    normal: self.pointer_loop_exit(
+                        &statement.body,
+                        statement.update.as_ref(),
+                        &initial,
+                        false,
+                    ),
+                    ..PointerOutcomes::default()
+                }
+            }
+            HirStmt::DoWhile(statement) => PointerOutcomes {
+                normal: self.pointer_loop_exit(&statement.body, None, state, true),
+                ..PointerOutcomes::default()
+            },
+            HirStmt::Define(_) | HirStmt::Assign(_) | HirStmt::Display(_) => {
+                let mut updated = state.clone();
+                self.apply_pointer_statement(statement, &mut updated, 0, false);
+                PointerOutcomes {
+                    normal: Some(updated),
+                    ..PointerOutcomes::default()
+                }
+            }
+        }
+    }
+
     fn check_pointer_target_lifetime(
         &mut self,
         target: SymbolId,
         origin: PointerOrigin,
         span: Span,
     ) {
-        let PointerOrigin::Local(origin_symbol) = origin else {
-            return;
+        let origin_symbol = match origin {
+            PointerOrigin::Local(symbol) => symbol,
+            PointerOrigin::MayLocal => {
+                if self
+                    .symbols
+                    .symbol(target)
+                    .map(|symbol| symbol.kind != SymbolKind::Parameter)
+                    .unwrap_or(false)
+                {
+                    self.report(
+                        SemanticMessage::InvalidPointerOperation {
+                            problem: PointerProblem::AddressOutlivesPointer,
+                        },
+                        span,
+                    );
+                }
+                return;
+            }
+            _ => return,
         };
         let Some(target_symbol) = self.symbols.symbol(target) else {
             return;
@@ -1701,6 +2490,7 @@ impl Analyzer {
                         ast::BinaryOp::Multiply => a.checked_mul(b).map(ConstValue::Int),
                         ast::BinaryOp::Divide => a.checked_div(b).map(ConstValue::Int),
                         ast::BinaryOp::Remainder => a.checked_rem(b).map(ConstValue::Int),
+                        _ => None,
                     },
                     (ConstValue::Float(a), ConstValue::Float(b)) => {
                         if self.types.kind(expression.ty) == Some(TypeKind::Decimal) {
@@ -1715,6 +2505,7 @@ impl Analyzer {
                                 ast::BinaryOp::Multiply => a * b,
                                 ast::BinaryOp::Divide => a / b,
                                 ast::BinaryOp::Remainder => a % b,
+                                _ => return None,
                             };
                             Some(ConstValue::Float(value as f64))
                         } else {
@@ -1724,6 +2515,7 @@ impl Analyzer {
                                 ast::BinaryOp::Multiply => a * b,
                                 ast::BinaryOp::Divide => a / b,
                                 ast::BinaryOp::Remainder => a % b,
+                                _ => return None,
                             };
                             Some(ConstValue::Float(value))
                         }
@@ -1862,6 +2654,95 @@ impl Analyzer {
     }
 }
 
+#[derive(Debug, Default)]
+struct PointerOutcomes {
+    normal: Option<HashMap<SymbolId, PointerOrigin>>,
+    breaks: Vec<HashMap<SymbolId, PointerOrigin>>,
+    continues: Vec<HashMap<SymbolId, PointerOrigin>>,
+}
+
+fn merge_optional_pointer_states(
+    left: Option<HashMap<SymbolId, PointerOrigin>>,
+    right: Option<HashMap<SymbolId, PointerOrigin>>,
+) -> Option<HashMap<SymbolId, PointerOrigin>> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(merge_pointer_origins(&left, &right)),
+        (Some(state), None) | (None, Some(state)) => Some(state),
+        (None, None) => None,
+    }
+}
+
+fn merge_pointer_states(
+    states: &[HashMap<SymbolId, PointerOrigin>],
+) -> HashMap<SymbolId, PointerOrigin> {
+    let mut iter = states.iter();
+    let Some(first) = iter.next() else {
+        return HashMap::new();
+    };
+    let mut merged = first.clone();
+    for state in iter {
+        merged = merge_pointer_origins(&merged, state);
+    }
+    merged
+}
+
+fn state_statement_can_continue(statement: &HirStmt) -> bool {
+    statement_can_complete(statement)
+}
+
+fn merge_reachable_states(
+    incoming: &HashMap<SymbolId, PointerOrigin>,
+    then_reachable: bool,
+    then_state: &HashMap<SymbolId, PointerOrigin>,
+    else_reachable: bool,
+    else_state: &HashMap<SymbolId, PointerOrigin>,
+) -> HashMap<SymbolId, PointerOrigin> {
+    match (then_reachable, else_reachable) {
+        (true, true) => merge_pointer_origins(then_state, else_state),
+        (true, false) => then_state.clone(),
+        (false, true) => else_state.clone(),
+        (false, false) => incoming.clone(),
+    }
+}
+
+fn merge_pointer_origins(
+    left: &HashMap<SymbolId, PointerOrigin>,
+    right: &HashMap<SymbolId, PointerOrigin>,
+) -> HashMap<SymbolId, PointerOrigin> {
+    let mut merged = HashMap::new();
+    for symbol in left.keys().chain(right.keys()) {
+        let a = left.get(symbol).copied().unwrap_or(PointerOrigin::Unknown);
+        let b = right.get(symbol).copied().unwrap_or(PointerOrigin::Unknown);
+        merged.insert(*symbol, merge_pointer_origin(a, b));
+    }
+    merged
+}
+
+fn merge_pointer_origin(left: PointerOrigin, right: PointerOrigin) -> PointerOrigin {
+    if left == right {
+        return left;
+    }
+    if matches!(left, PointerOrigin::MayLocal) || matches!(right, PointerOrigin::MayLocal) {
+        return PointerOrigin::MayLocal;
+    }
+    if matches!(left, PointerOrigin::Local(_)) || matches!(right, PointerOrigin::Local(_)) {
+        return PointerOrigin::MayLocal;
+    }
+    PointerOrigin::Unknown
+}
+
+fn comparison_operator_text(op: ast::BinaryOp) -> &'static str {
+    match op {
+        ast::BinaryOp::Equal => "==",
+        ast::BinaryOp::NotEqual => "!=",
+        ast::BinaryOp::Less => "<",
+        ast::BinaryOp::LessEqual => "<=",
+        ast::BinaryOp::Greater => ">",
+        ast::BinaryOp::GreaterEqual => ">=",
+        _ => "?",
+    }
+}
+
 fn integer_rank(kind: TypeKind) -> Option<u8> {
     match kind {
         TypeKind::Byte => Some(0),
@@ -1872,6 +2753,22 @@ fn integer_rank(kind: TypeKind) -> Option<u8> {
     }
 }
 
+fn statement_span(statement: &HirStmt) -> Span {
+    match statement {
+        HirStmt::Block(block) => block.span,
+        HirStmt::Define(define) => define.span,
+        HirStmt::Assign(assign) => assign.span,
+        HirStmt::Display(display) => display.span,
+        HirStmt::Return(ret) => ret.span,
+        HirStmt::If(statement) => statement.span,
+        HirStmt::While(statement) => statement.span,
+        HirStmt::For(statement) => statement.span,
+        HirStmt::DoWhile(statement) => statement.span,
+        HirStmt::Break(statement) => statement.span,
+        HirStmt::Continue(statement) => statement.span,
+    }
+}
+
 fn is_context_literal(expression: &ast::Expr) -> bool {
     match expression {
         ast::Expr::IntegerLiteral { .. } | ast::Expr::FloatLiteral { .. } => true,
@@ -1879,12 +2776,4 @@ fn is_context_literal(expression: &ast::Expr) -> bool {
         ast::Expr::Parenthesized { inner, .. } => is_context_literal(inner),
         _ => false,
     }
-}
-
-fn block_guarantees_return(block: &HirBlock) -> bool {
-    block.statements.iter().any(|statement| match statement {
-        HirStmt::Return(_) => true,
-        HirStmt::Block(block) => block_guarantees_return(block),
-        _ => false,
-    })
 }

@@ -157,7 +157,7 @@ pub fn build(
         ));
     }
 
-    let layout = BuildLayout::new(&executable, c_destination.clone())?;
+    let mut layout = BuildLayout::new(&executable, c_destination.clone())?;
     layout.write_c(&generated.c_source)?;
     let compiler = toolchain::detect().map_err(toolchain_failure)?;
     toolchain::compile(
@@ -235,7 +235,7 @@ pub fn translate(
             let source = Path::new(path);
             validate_output_target(source, &destination, "C output")?;
             let parent = parent_directory(&destination)?;
-            let staging = TempDirectory::new_in(parent, "ec-translate")?;
+            let mut staging = TempDirectory::new_in(parent, "ec-translate")?;
             let staged = staging.path().join("output.c");
             fs::write(&staged, generated.c_source).map_err(|error| {
                 Failure::usage(format!(
@@ -245,12 +245,30 @@ pub fn translate(
             })?;
             let published =
                 publish_file(&staged, &destination, staging.path()).map_err(|error| {
-                    Failure::usage(format!(
-                        "cannot publish C output `{}`: {error}",
-                        destination.display()
-                    ))
+                    if let Some(recovery) = error.recovery {
+                        staging.preserve();
+                        Failure::usage(format!(
+                            "cannot publish C output `{}`: {}; recovery artifact preserved at `{}`",
+                            destination.display(),
+                            error.message,
+                            recovery.display()
+                        ))
+                    } else {
+                        Failure::usage(format!(
+                            "cannot publish C output `{}`: {}",
+                            destination.display(),
+                            error.message
+                        ))
+                    }
                 })?;
-            published.commit();
+            if let Err(error) = published.commit() {
+                staging.preserve();
+                eprintln!(
+                    "ec: warning: could not remove publication backup: {}; recovery artifact preserved at `{}`",
+                    error.message,
+                    error.recovery.display()
+                );
+            }
             eprintln!("wrote `{}`", destination.display());
         }
         None => print!("{}", generated.c_source),
@@ -469,18 +487,29 @@ impl BuildLayout {
         })
     }
 
-    fn publish(&self) -> Result<(), Failure> {
+    fn publish(&mut self) -> Result<(), Failure> {
         let mut published_c = None;
         if let Some(c_destination) = &self.c_destination {
             let c_staged = self.staging.path().join("ec-program.c");
-            let published =
-                publish_file(&c_staged, c_destination, self.staging.path()).map_err(|error| {
-                    Failure::usage(format!(
-                        "cannot publish generated C file `{}`: {error}",
-                        c_destination.display()
-                    ))
-                })?;
-            published_c = Some(published);
+            match publish_file(&c_staged, c_destination, self.staging.path()) {
+                Ok(published) => published_c = Some(published),
+                Err(error) => {
+                    if let Some(recovery) = error.recovery {
+                        self.staging.preserve();
+                        return Err(Failure::usage(format!(
+                            "cannot publish generated C file `{}`: {}; recovery artifact preserved at `{}`",
+                            c_destination.display(),
+                            error.message,
+                            recovery.display()
+                        )));
+                    }
+                    return Err(Failure::usage(format!(
+                        "cannot publish generated C file `{}`: {}",
+                        c_destination.display(),
+                        error.message
+                    )));
+                }
+            }
         }
 
         match publish_file(
@@ -489,42 +518,123 @@ impl BuildLayout {
             self.staging.path(),
         ) {
             Ok(published) => {
-                published.commit();
+                if let Err(error) = published.commit() {
+                    self.staging.preserve();
+                    eprintln!(
+                        "ec: warning: executable published but backup cleanup failed: {};                          recovery artifact preserved at `{}`",
+                        error.message,
+                        error.recovery.display()
+                    );
+                }
                 if let Some(published_c) = published_c {
-                    published_c.commit();
+                    if let Err(error) = published_c.commit() {
+                        self.staging.preserve();
+                        eprintln!(
+                            "ec: warning: generated C published but backup cleanup failed: {};                              recovery artifact preserved at `{}`",
+                            error.message,
+                            error.recovery.display()
+                        );
+                    }
                 }
                 Ok(())
             }
             Err(error) => {
+                let mut restoration = None;
                 if let Some(published_c) = published_c {
-                    published_c.rollback();
+                    if let Err(rollback_error) = published_c.rollback() {
+                        self.staging.preserve();
+                        restoration = Some(rollback_error);
+                    }
                 }
-                Err(Failure::usage(format!(
-                    "cannot publish executable `{}`: {error}",
-                    self.destination.display()
-                )))
+                if let Some(restoration) = restoration {
+                    Err(Failure::usage(format!(
+                        "cannot publish executable `{}`: {}; rollback of generated C also failed: {};                          recovery artifact preserved at `{}`",
+                        self.destination.display(),
+                        error.message,
+                        restoration.message,
+                        restoration.recovery.display()
+                    )))
+                } else if let Some(recovery) = error.recovery {
+                    self.staging.preserve();
+                    Err(Failure::usage(format!(
+                        "cannot publish executable `{}`: {}; recovery artifact preserved at `{}`",
+                        self.destination.display(),
+                        error.message,
+                        recovery.display()
+                    )))
+                } else {
+                    Err(Failure::usage(format!(
+                        "cannot publish executable `{}`: {}",
+                        self.destination.display(),
+                        error.message
+                    )))
+                }
             }
         }
     }
 }
 
+struct PublishError {
+    message: String,
+    recovery: Option<PathBuf>,
+}
+
+struct RecoveryError {
+    message: String,
+    recovery: PathBuf,
+}
+
+#[derive(Debug)]
 struct PublishedFile {
     destination: PathBuf,
     backup: Option<PathBuf>,
 }
 
 impl PublishedFile {
-    fn commit(self) {
+    fn commit(self) -> Result<(), RecoveryError> {
         if let Some(backup) = self.backup {
-            let _ = fs::remove_file(backup);
+            #[cfg(test)]
+            if std::env::var("EC_TEST_FAIL_COMMIT").is_ok() {
+                return Err(RecoveryError {
+                    message: "simulated backup cleanup failure".to_string(),
+                    recovery: backup,
+                });
+            }
+            fs::remove_file(&backup).map_err(|error| RecoveryError {
+                message: format!("cannot remove backup `{}`: {error}", backup.display()),
+                recovery: backup,
+            })?;
         }
+        Ok(())
     }
 
-    fn rollback(self) {
-        let _ = fs::remove_file(&self.destination);
-        if let Some(backup) = self.backup {
-            let _ = fs::rename(backup, &self.destination);
+    fn rollback(self) -> Result<(), RecoveryError> {
+        let recovery_fallback = self
+            .backup
+            .clone()
+            .unwrap_or_else(|| self.destination.clone());
+        if let Err(error) = fs::remove_file(&self.destination) {
+            return Err(RecoveryError {
+                message: format!(
+                    "cannot remove newly published file `{}`: {error}",
+                    self.destination.display()
+                ),
+                recovery: recovery_fallback,
+            });
         }
+        if let Some(backup) = self.backup {
+            if let Err(error) = fs::rename(&backup, &self.destination) {
+                return Err(RecoveryError {
+                    message: format!(
+                        "cannot restore `{}` from backup `{}`: {error}",
+                        self.destination.display(),
+                        backup.display()
+                    ),
+                    recovery: backup,
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -534,13 +644,16 @@ fn publish_file(
     staged: &Path,
     destination: &Path,
     staging: &Path,
-) -> Result<PublishedFile, std::io::Error> {
-    let metadata = fs::metadata(staged)?;
+) -> Result<PublishedFile, PublishError> {
+    let metadata = fs::metadata(staged).map_err(|error| PublishError {
+        message: format!("staged artifact is missing: {error}"),
+        recovery: None,
+    })?;
     if !metadata.is_file() || metadata.len() == 0 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "staged artifact is missing or empty",
-        ));
+        return Err(PublishError {
+            message: "staged artifact is missing or empty".to_string(),
+            recovery: None,
+        });
     }
     let backup = if destination.exists() {
         let name = destination
@@ -549,23 +662,95 @@ fn publish_file(
             .unwrap_or_else(|| "artifact".to_string());
         let backup = staging.join(format!("previous-{name}"));
         if backup.exists() {
-            fs::remove_file(&backup)?;
+            fs::remove_file(&backup).map_err(|error| PublishError {
+                message: format!("cannot remove stale backup `{}`: {error}", backup.display()),
+                recovery: None,
+            })?;
         }
-        fs::rename(destination, &backup)?;
+        fs::rename(destination, &backup).map_err(|error| PublishError {
+            message: format!(
+                "cannot stage existing destination `{}` for replacement: {error}",
+                destination.display()
+            ),
+            recovery: None,
+        })?;
         Some(backup)
     } else {
         None
     };
+
+    #[cfg(test)]
+    if std::env::var("EC_TEST_FAIL_DEST")
+        .map(|needle| destination.to_string_lossy().contains(&needle))
+        .unwrap_or(false)
+    {
+        if let Some(backup) = backup {
+            #[cfg(test)]
+            if std::env::var("EC_TEST_FAIL_RESTORE").is_ok() {
+                return Err(PublishError {
+                    message: "simulated publication failure".to_string(),
+                    recovery: Some(backup),
+                });
+            }
+            match fs::rename(&backup, destination) {
+                Ok(()) => {
+                    return Err(PublishError {
+                        message: "simulated publication failure (destination restored)".to_string(),
+                        recovery: None,
+                    })
+                }
+                Err(error) => {
+                    return Err(PublishError {
+                        message: format!(
+                            "simulated publication failure and restoration failure: {error}"
+                        ),
+                        recovery: Some(backup),
+                    })
+                }
+            }
+        }
+        return Err(PublishError {
+            message: "simulated publication failure".to_string(),
+            recovery: None,
+        });
+    }
+
     match fs::rename(staged, destination) {
         Ok(()) => Ok(PublishedFile {
             destination: destination.to_path_buf(),
             backup,
         }),
         Err(error) => {
-            if let Some(backup) = &backup {
-                let _ = fs::rename(backup, destination);
+            if let Some(backup) = backup {
+                #[cfg(test)]
+                if std::env::var("EC_TEST_FAIL_RESTORE").is_ok() {
+                    return Err(PublishError {
+                        message: format!("cannot install `{}`: {error}", destination.display()),
+                        recovery: Some(backup),
+                    });
+                }
+                match fs::rename(&backup, destination) {
+                    Ok(()) => Err(PublishError {
+                        message: format!(
+                            "cannot install `{}`: {error} (previous destination restored)",
+                            destination.display()
+                        ),
+                        recovery: None,
+                    }),
+                    Err(restore_error) => Err(PublishError {
+                        message: format!(
+                            "cannot install `{}`: {error}; cannot restore previous destination: {restore_error}",
+                            destination.display()
+                        ),
+                        recovery: Some(backup),
+                    }),
+                }
+            } else {
+                Err(PublishError {
+                    message: format!("cannot install `{}`: {error}", destination.display()),
+                    recovery: None,
+                })
             }
-            Err(error)
         }
     }
 }
@@ -592,6 +777,7 @@ fn native_failure(error: toolchain::ToolchainError) -> Failure {
 
 struct TempDirectory {
     path: PathBuf,
+    preserve: bool,
 }
 
 impl TempDirectory {
@@ -613,7 +799,12 @@ impl TempDirectory {
         for attempt in 0..32u32 {
             let path = parent.join(format!("{prefix}-{}-{stamp}-{attempt}", std::process::id()));
             match builder.create(&path) {
-                Ok(()) => return Ok(Self { path }),
+                Ok(()) => {
+                    return Ok(Self {
+                        path,
+                        preserve: false,
+                    })
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     return Err(Failure::usage(format!(
@@ -632,10 +823,164 @@ impl TempDirectory {
     fn path(&self) -> &Path {
         &self.path
     }
+
+    fn preserve(&mut self) {
+        self.preserve = true;
+    }
 }
 
 impl Drop for TempDirectory {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        if !self.preserve {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{publish_file, BuildLayout, PublishedFile};
+
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: &str) -> Self {
+            let previous = std::env::var_os(key);
+            std::env::set_var(key, value);
+            Self { key, previous }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                Some(value) => std::env::set_var(self.key, value),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
+    fn workspace(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path =
+            std::env::temp_dir().join(format!("ec-driver-{label}-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&path).expect("create workspace");
+        path
+    }
+
+    fn layout(workspace: &Path) -> BuildLayout {
+        let executable = workspace.join("out.exe");
+        let c_destination = workspace.join("out.c");
+        fs::write(&executable, b"OLD-EXE").expect("seed exe");
+        fs::write(&c_destination, b"OLD-C").expect("seed c");
+        let layout = BuildLayout::new(&executable, Some(c_destination)).expect("build layout");
+        fs::write(&layout.executable_path, b"NEW-EXE").expect("stage exe");
+        layout.write_c("NEW-C").expect("stage c");
+        layout
+    }
+
+    #[test]
+    fn publication_faults_preserve_destinations_and_recovery_artifacts() {
+        // Generated-C publication failure: old C restored, executable untouched.
+        let root = workspace("publish-c");
+        let mut build = layout(&root);
+        let executable = build.destination.clone();
+        let c_destination = build.c_destination.clone().expect("c dest");
+        {
+            let _fail = EnvGuard::set("EC_TEST_FAIL_DEST", "out.c");
+            assert!(build.publish().is_err());
+        }
+        assert_eq!(fs::read(&executable).expect("old exe"), b"OLD-EXE");
+        assert_eq!(fs::read(&c_destination).expect("old c"), b"OLD-C");
+        let _ = fs::remove_dir_all(&root);
+
+        // Executable publication failure after C publication: rollback restores C.
+        let root = workspace("publish-exe");
+        let mut build = layout(&root);
+        let executable = build.destination.clone();
+        let c_destination = build.c_destination.clone().expect("c dest");
+        {
+            let _fail = EnvGuard::set("EC_TEST_FAIL_DEST", "out.exe");
+            assert!(build.publish().is_err());
+        }
+        assert_eq!(fs::read(&executable).expect("old exe"), b"OLD-EXE");
+        assert_eq!(fs::read(&c_destination).expect("old c"), b"OLD-C");
+        let _ = fs::remove_dir_all(&root);
+
+        // Restoration failure: backup remains and staging is preserved.
+        let root = workspace("publish-recovery");
+        let mut build = layout(&root);
+        let executable = build.destination.clone();
+        let staging_path = build.staging.path().to_path_buf();
+        {
+            let _fail = EnvGuard::set("EC_TEST_FAIL_DEST", "out.exe");
+            let _restore = EnvGuard::set("EC_TEST_FAIL_RESTORE", "1");
+            let failure = build.publish().expect_err("restoration failure");
+            assert!(failure.message.contains("recovery artifact preserved"));
+        }
+        assert!(!executable.exists());
+        assert!(
+            staging_path.exists(),
+            "staging with recovery artifact removed"
+        );
+        assert!(fs::read_dir(&staging_path)
+            .expect("staging")
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("previous-out.exe")));
+        let _ = fs::remove_dir_all(&root);
+
+        // Commit cleanup failure keeps the previous artifact as recovery.
+        let root = workspace("publish-commit");
+        let mut build = layout(&root);
+        {
+            let _fail = EnvGuard::set("EC_TEST_FAIL_COMMIT", "1");
+            build.publish().expect("publication succeeds with warning");
+        }
+        assert!(build.staging.path().exists());
+        let _ = fs::remove_dir_all(&root);
+
+        // Direct rollback failure reports the preserved backup path.
+        let root = workspace("rollback");
+        let destination = root.join("destination");
+        fs::create_dir_all(&destination).expect("destination directory");
+        fs::write(destination.join("child"), b"x").expect("child");
+        let backup = root.join("backup");
+        fs::write(&backup, b"OLD").expect("backup");
+        let error = PublishedFile {
+            destination,
+            backup: Some(backup.clone()),
+        }
+        .rollback()
+        .expect_err("rollback must fail on a directory destination");
+        assert_eq!(error.recovery, backup);
+        assert!(backup.exists());
+        let _ = fs::remove_dir_all(&root);
+
+        // Failed install without a backup still reports publication failure.
+        let root = workspace("install");
+        let staged = root.join("staged");
+        let destination = root.join("destination");
+        let staging = root.join("staging");
+        fs::create_dir_all(&staging).expect("staging");
+        fs::write(&staged, b"NEW").expect("staged");
+        let _restore = EnvGuard::set("EC_TEST_FAIL_DEST", "destination");
+        let error =
+            publish_file(&staged, &destination, &staging).expect_err("simulated install failure");
+        assert!(error.recovery.is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 }

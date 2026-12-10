@@ -47,6 +47,17 @@ Rules:
    ordinary helper) is allowed.
 7. No full borrow checker, region inference or garbage collector is introduced.
 
+## DO008 refinement: conditional and loop state
+
+- Conditional branches capture incoming provenance, are analyzed independently,
+  and merge only reachable normal states; an `if` without `else` merges with the
+  incoming state.
+- Loops compute a bounded fixed point over initializer/condition/body/update,
+  continue and break states. `for` follows body-then-update execution order.
+  A 32-iteration cap becomes `MayLocal` rather than looping indefinitely.
+- Branches that return/break/continue do not contribute to the merge point.
+- Unreachable pointer assignments do not affect the post-merge state.
+
 ## Unresolved cases
 
 - Path-sensitive provenance through arbitrary branches/loops requires

@@ -20,8 +20,9 @@ use ec_diagnostics::{Locale, SourceFile};
 use ec_lexer::{lex_str, LanguageMode};
 use ec_parser::parse;
 use ec_semantic::{
-    analyze_without_prelude, validate_prelude, HirBlock, HirDefine, HirExpr, HirExprKind,
-    HirFunction, HirProgram, HirStmt, SemanticOutput, SymbolId, SymbolKind, SymbolTable,
+    analyze_without_prelude, validate_prelude, HirBlock, HirDefine, HirElseBranch, HirExpr,
+    HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirProgram, HirStmt, HirWhile,
+    SemanticOutput, SymbolId, SymbolKind, SymbolTable,
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable};
 
@@ -472,6 +473,13 @@ struct FunctionWriter<'g, 'a> {
     prelude: bool,
     lines: Vec<String>,
     temp: usize,
+    loop_label: usize,
+    loops: Vec<ContinueTarget>,
+}
+
+enum ContinueTarget {
+    Native,
+    Label(String),
 }
 
 impl<'g, 'a> FunctionWriter<'g, 'a> {
@@ -492,6 +500,8 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             prelude,
             lines: Vec::new(),
             temp: 0,
+            loop_label: 0,
+            loops: Vec::new(),
         }
     }
 
@@ -514,10 +524,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             line,
             c_string_contents(self.source.name())
         ));
-        for statement in &block.statements {
-            self.lower_statement(statement)?;
-        }
-        Ok(())
+        self.lower_reachable_statements(&block.statements)
     }
 
     fn lower_block(&mut self, block: &HirBlock) -> Result<(), BackendError> {
@@ -528,10 +535,22 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             c_string_contents(self.source.name())
         ));
         self.push_line("{");
-        for statement in &block.statements {
-            self.lower_statement(statement)?;
-        }
+        self.lower_reachable_statements(&block.statements)?;
         self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_reachable_statements(&mut self, statements: &[HirStmt]) -> Result<(), BackendError> {
+        let mut reachable = true;
+        for statement in statements {
+            if !reachable {
+                break;
+            }
+            self.lower_statement(statement)?;
+            if !ec_semantic::statement_can_complete(statement) {
+                reachable = false;
+            }
+        }
         Ok(())
     }
 
@@ -542,6 +561,12 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirStmt::Assign(assign) => assign.span,
             HirStmt::Display(_) => return self.lower_display_statement(statement),
             HirStmt::Return(ret) => ret.span,
+            HirStmt::If(statement) => statement.span,
+            HirStmt::While(statement) => statement.span,
+            HirStmt::For(statement) => statement.span,
+            HirStmt::DoWhile(statement) => statement.span,
+            HirStmt::Break(statement) => statement.span,
+            HirStmt::Continue(statement) => statement.span,
         };
         self.push_line(format!(
             "#line {} \"{}\"",
@@ -554,7 +579,177 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirStmt::Assign(assign) => self.lower_assign(assign),
             HirStmt::Display(_) => unreachable!("display handled before the span match"),
             HirStmt::Return(ret) => self.lower_return(ret),
+            HirStmt::If(statement) => self.lower_if(statement),
+            HirStmt::While(statement) => self.lower_while(statement),
+            HirStmt::For(statement) => self.lower_for(statement),
+            HirStmt::DoWhile(statement) => self.lower_do_while(statement),
+            HirStmt::Break(_) => {
+                self.push_line("break;");
+                Ok(())
+            }
+            HirStmt::Continue(_) => {
+                match self.loops.last() {
+                    Some(ContinueTarget::Label(label)) => {
+                        let label = label.clone();
+                        self.push_line(format!("goto {label};"));
+                    }
+                    Some(ContinueTarget::Native) => self.push_line("continue;"),
+                    None => {
+                        return Err(BackendError::new(
+                            "E-C0005",
+                            "continue reached code generation outside a loop",
+                        ))
+                    }
+                }
+                Ok(())
+            }
         }
+    }
+
+    fn lower_block_contents(&mut self, block: &HirBlock) -> Result<(), BackendError> {
+        let (line, _) = self.source.line_col(block.span.start);
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            line,
+            c_string_contents(self.source.name())
+        ));
+        self.lower_reachable_statements(&block.statements)?;
+        Ok(())
+    }
+
+    fn push_source_line(&mut self, span: ec_diagnostics::Span) {
+        let (line, _) = self.source.line_col(span.start);
+        self.push_line(format!(
+            "#line {} \"{}\"",
+            line,
+            c_string_contents(self.source.name())
+        ));
+    }
+
+    fn lower_if(&mut self, statement: &HirIf) -> Result<(), BackendError> {
+        self.push_source_line(statement.condition.span);
+        let condition = self.lower_expr(&statement.condition)?;
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let condition = self.spill(condition, boolean)?;
+        self.push_line(format!("if ({condition}) {{"));
+        self.lower_block_contents(&statement.then_block)?;
+        self.push_line("}");
+        if let Some(else_branch) = &statement.else_branch {
+            self.push_line("else {");
+            match else_branch {
+                HirElseBranch::Block(block) => self.lower_block_contents(block)?,
+                HirElseBranch::If(nested) => self.lower_if(nested)?,
+            }
+            self.push_line("}");
+        }
+        Ok(())
+    }
+
+    fn lower_while(&mut self, statement: &HirWhile) -> Result<(), BackendError> {
+        self.push_line("for (;;) {");
+        self.loops.push(ContinueTarget::Native);
+        self.push_source_line(statement.condition.span);
+        let condition = self.lower_expr(&statement.condition)?;
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let condition = self.spill(condition, boolean)?;
+        self.push_line(format!("if (!{condition}) break;"));
+        self.push_line("{");
+        self.lower_block_contents(&statement.body)?;
+        self.push_line("}");
+        self.loops.pop();
+        self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_do_while(&mut self, statement: &ec_semantic::HirDoWhile) -> Result<(), BackendError> {
+        let body_flow = ec_semantic::block_flow(&statement.body);
+        if body_flow.returns && !body_flow.normal && !body_flow.breaks && !body_flow.continues {
+            self.push_line("{");
+            self.lower_block_contents(&statement.body)?;
+            self.push_line("}");
+            return Ok(());
+        }
+        let exits_before_condition = !body_flow.normal && !body_flow.continues;
+        self.push_line("for (;;) {");
+        let label = if body_flow.continues {
+            Some(self.next_loop_label())
+        } else {
+            None
+        };
+        self.loops.push(match &label {
+            Some(label) => ContinueTarget::Label(label.clone()),
+            None => ContinueTarget::Native,
+        });
+        self.push_line("{");
+        self.lower_block_contents(&statement.body)?;
+        self.push_line("}");
+        if exits_before_condition {
+            self.loops.pop();
+            self.push_line("}");
+            return Ok(());
+        }
+        if let Some(label) = &label {
+            self.push_line(format!("{label}: ;"));
+        }
+        self.push_source_line(statement.condition.span);
+        let condition = self.lower_expr(&statement.condition)?;
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let condition = self.spill(condition, boolean)?;
+        self.push_line(format!("if (!{condition}) break;"));
+        self.loops.pop();
+        self.push_line("}");
+        Ok(())
+    }
+
+    fn lower_for(&mut self, statement: &HirFor) -> Result<(), BackendError> {
+        self.push_line("{");
+        if let Some(initializer) = &statement.initializer {
+            match initializer {
+                HirForInitializer::Define(define) => self.lower_define(define)?,
+                HirForInitializer::Assign(assign) => self.lower_assign(assign)?,
+            }
+        }
+        let body_flow = ec_semantic::block_flow(&statement.body);
+        self.push_line("for (;;) {");
+        let label = if body_flow.continues {
+            Some(self.next_loop_label())
+        } else {
+            None
+        };
+        self.loops.push(match &label {
+            Some(label) => ContinueTarget::Label(label.clone()),
+            None => ContinueTarget::Native,
+        });
+        if let Some(condition) = &statement.condition {
+            self.push_source_line(condition.span);
+            let condition = self.lower_expr(condition)?;
+            let boolean = self.types.primitive(Primitive::Boolean);
+            let condition = self.spill(condition, boolean)?;
+            self.push_line(format!("if (!{condition}) break;"));
+        }
+        self.push_line("{");
+        self.lower_block_contents(&statement.body)?;
+        self.push_line("}");
+        let exits_before_update = !body_flow.normal && !body_flow.continues;
+        if !exits_before_update {
+            if let Some(label) = &label {
+                self.push_line(format!("{label}: ;"));
+            }
+            if let Some(update) = &statement.update {
+                self.push_source_line(update.span);
+                self.lower_assign(update)?;
+            }
+        }
+        self.loops.pop();
+        self.push_line("}");
+        self.push_line("}");
+        Ok(())
+    }
+
+    fn next_loop_label(&mut self) -> String {
+        let label = format!("ec_loop_continue_{}", self.loop_label);
+        self.loop_label += 1;
+        label
     }
 
     fn lower_display_statement(&mut self, statement: &HirStmt) -> Result<(), BackendError> {
@@ -678,6 +873,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 let value = self.spill(value, operand.ty)?;
                 match op {
                     HirUnaryOp::Plus => Ok(value),
+                    HirUnaryOp::Not => Ok(format!("(!{value})")),
                     HirUnaryOp::Negate => {
                         if self.types.is_float(expression.ty) {
                             Ok(format!("(-{value})"))
@@ -693,19 +889,57 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                     }
                 }
             }
-            HirExprKind::Binary { op, left, right } => {
-                let left_value = self.lower_expr(left)?;
-                let left_value = self.spill(left_value, left.ty)?;
-                let right_value = self.lower_expr(right)?;
-                let right_value = self.spill(right_value, right.ty)?;
-                self.lower_binary(
-                    *op,
-                    expression.ty,
-                    &left_value,
-                    &right_value,
-                    expression.span,
-                )
-            }
+            HirExprKind::Binary { op, left, right } => match op {
+                HirBinaryOp::LogicalAnd | HirBinaryOp::LogicalOr => {
+                    let left_value = self.lower_expr(left)?;
+                    let left_value = self.spill(left_value, left.ty)?;
+                    let result = self.declare_temp(expression.ty)?;
+                    self.push_line(format!("{result} = {left_value};"));
+                    if matches!(op, HirBinaryOp::LogicalAnd) {
+                        self.push_line(format!("if ({result}) {{"));
+                    } else {
+                        self.push_line(format!("if (!{result}) {{"));
+                    }
+                    let right_value = self.lower_expr(right)?;
+                    self.push_line(format!("{result} = {right_value};"));
+                    self.push_line("}");
+                    Ok(result)
+                }
+                HirBinaryOp::Equal
+                | HirBinaryOp::NotEqual
+                | HirBinaryOp::Less
+                | HirBinaryOp::LessEqual
+                | HirBinaryOp::Greater
+                | HirBinaryOp::GreaterEqual => {
+                    let left_value = self.lower_expr(left)?;
+                    let left_value = self.spill(left_value, left.ty)?;
+                    let right_value = self.lower_expr(right)?;
+                    let right_value = self.spill(right_value, right.ty)?;
+                    let operator = match op {
+                        HirBinaryOp::Equal => "==",
+                        HirBinaryOp::NotEqual => "!=",
+                        HirBinaryOp::Less => "<",
+                        HirBinaryOp::LessEqual => "<=",
+                        HirBinaryOp::Greater => ">",
+                        HirBinaryOp::GreaterEqual => ">=",
+                        _ => unreachable!(),
+                    };
+                    Ok(format!("({left_value} {operator} {right_value})"))
+                }
+                _ => {
+                    let left_value = self.lower_expr(left)?;
+                    let left_value = self.spill(left_value, left.ty)?;
+                    let right_value = self.lower_expr(right)?;
+                    let right_value = self.spill(right_value, right.ty)?;
+                    self.lower_binary(
+                        *op,
+                        expression.ty,
+                        &left_value,
+                        &right_value,
+                        expression.span,
+                    )
+                }
+            },
             HirExprKind::Call { symbol, args } => {
                 let mut values = Vec::with_capacity(args.len());
                 for argument in args {
@@ -770,6 +1004,12 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirBinaryOp::Multiply => "mul",
             HirBinaryOp::Divide => "div",
             HirBinaryOp::Remainder => "rem",
+            _ => {
+                return Err(BackendError::new(
+                    "E-C0005",
+                    "non-arithmetic operator reached arithmetic lowering",
+                ))
+            }
         };
         if self.types.is_float(ty) {
             Ok(format!("ec_{operation}_{suffix}({left}, {right})"))
@@ -908,6 +1148,16 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             .cloned()
             .or_else(|| map.get(&symbol).cloned())
             .ok_or_else(|| BackendError::new("E-C0006", "callee symbol was not emitted"))
+    }
+
+    fn declare_temp(&mut self, ty: TypeId) -> Result<String, BackendError> {
+        let name = format!("ec_t_{}", self.temp);
+        self.temp += 1;
+        self.push_line(format!(
+            "{} {name};",
+            self.generator.c_type(self.types, ty)?
+        ));
+        Ok(name)
     }
 
     fn spill(&mut self, value: String, ty: TypeId) -> Result<String, BackendError> {

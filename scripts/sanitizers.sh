@@ -87,7 +87,20 @@ héllo 😀
 é
 ' sanitizer
 
+"$EC" translate tests/native/sanitizer_control_flow.e --to c -o "$TMP/sanitizer-control-flow.c"
+compile "$TMP/sanitizer-control-flow.c" "$TMP/sanitizer-control-flow"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-control-flow" >"$TMP/sanitizer-control-flow.out" 2>"$TMP/sanitizer-control-flow.err"
+printf '%s' '8
+2
+4
+120
+true
+' >"$TMP/sanitizer-control-flow.expected"
+diff -u "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out"
+
 run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
+run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow
 run_runtime_error tests/native/sanitizer_conversion.e E-R0009 sanitizer-conversion
 
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
@@ -102,7 +115,20 @@ printf '%s' '2147395600
 ' >"$TMP/sanitizer-portable.expected"
 diff -u "$TMP/sanitizer-portable.expected" "$TMP/sanitizer-portable.out"
 
-run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow-portable compile_portable
+"$EC" translate tests/native/sanitizer_control_flow.e --to c -o "$TMP/sanitizer-control-flow.c"
+compile "$TMP/sanitizer-control-flow.c" "$TMP/sanitizer-control-flow"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-control-flow" >"$TMP/sanitizer-control-flow.out" 2>"$TMP/sanitizer-control-flow.err"
+printf '%s' '8
+2
+4
+120
+true
+' >"$TMP/sanitizer-control-flow.expected"
+diff -u "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out"
+
+run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
+run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow-portable compile_portable
 run_runtime_error tests/native/sanitizer_mul_overflow.e E-R0003 sanitizer-mul-overflow-portable compile_portable
 run_runtime_error tests/native/sanitizer_neg_overflow.e E-R0008 sanitizer-neg-overflow-portable compile_portable
 
