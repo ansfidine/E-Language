@@ -1,5 +1,7 @@
 # E Language Specification — v0.1 (draft)
 
+**Primary name:** E Language · **Secondary name:** EC — Easy C · **Compiler:** `ec`
+
 **Status:** Draft for owner and architect review (Milestone M01).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
@@ -178,7 +180,7 @@ Approved forms (French shown; English uses `function`, `main`, `void`):
 ```c
 fonction principal() { returner 0; }
 fonction principal(vide) { returner 0; }
-fonction principal(entier argumentA, texte argumentB[]) { returner 0; }
+fonction principal(entier argumentC, texte argumentV[]) { returner 0; }
 ```
 
 Rules:
@@ -188,9 +190,11 @@ Rules:
    **PENDING**.)
 2. With two parameters: the first represents the argument count, the second
    represents the command-line arguments (C-style `argc`, `argv`).
-3. Untyped entry-point parameters (`principal(argc, argv)`) remain a design
+3. `argumentC` and `argumentV` are **documentation conventions**, not reserved
+   keywords. They are ordinary identifiers.
+4. Untyped entry-point parameters (`principal(argc, argv)`) remain a design
    **proposal** and MUST NOT be implemented until approved (`OQ-06`).
-4. Ordinary functions always require explicit parameter and return types.
+5. Ordinary functions always require explicit parameter and return types.
 
 ## 7. Functions
 
@@ -261,9 +265,15 @@ Type names and intended C mappings are listed in `TYPE_SYSTEM.md` and
 `KEYWORDS.md`. The following are **PENDING** and required before the
 corresponding features are generated to C:
 
-- `string`/`texte` representation (`OQ-01`)
-- numeric widths, signedness and overflow (`OQ-02`)
-- literal typing and implicit conversions (`OQ-09`, `TYPE_SYSTEM.md`)
+- `string`/`texte` representation (`OQ-01`) — proposed resolution in ADR-012
+- numeric widths, signedness and overflow (`OQ-02`) — proposed resolutions in
+  ADR-010 and ADR-011
+- literal typing and implicit conversions (`OQ-09`) — proposed resolutions in
+  ADR-013 and ADR-014
+- evaluation order and operator precedence — proposed resolution in ADR-015
+
+Proposed defaults are recorded as ADRs 010–015 and require owner approval
+before implementation.
 
 ## 12. Bilingual semantics
 
@@ -274,6 +284,11 @@ French and English modes are semantically identical
 - One parser, one AST, one semantic analyzer, one type system, one C backend.
 - Equivalent programs must produce identical token kinds (after the language
   directive), identical ASTs, and semantically equivalent C.
+- Diagnostics are produced by one engine with stable, language-independent
+  codes and localized messages: French diagnostics for French sources, English
+  diagnostics for English sources.
+- When the directive is missing or invalid, the diagnostic language is selected
+  explicitly (`--diag-lang fr|en`, default English for recovery).
 
 A feature is incomplete if only one mode supports it.
 

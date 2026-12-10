@@ -3,6 +3,10 @@
 **Status:** Draft for owner and architect review (Milestone M01).
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` (single source
 of truth for implemented keywords).
+**Approved registry scope (audited under Development Order 002):** exactly
+**37 approved entries** — 7 core + 10 data types + 3 literal keywords
++ 5 conditional + 5 loop + 4 data-structure + 3 pointer keywords. A test
+enforces the count, and no proposed or deferred vocabulary is registered.
 **Invariant:** every registered entry has exactly one French spelling and one
 English spelling, and both map to the same internal token kind. Tests enforce
 this (`cargo test -p ec-lexer`).
@@ -29,6 +33,10 @@ recognised by the lexer but rejected by the compiler until its milestone.
 | `ecrire` | `write` | Write | Console output |
 | `lire` | `read` | Read | Grammar pending (`OQ-08`) |
 | `fixe` | `const` | Const | Declaration grammar pending (`OQ-07`) |
+
+Entry-point parameter names `argumentC` (argument count) and `argumentV`
+(argument vector) are **documentation conventions, not keywords** (Development
+Order 002).
 
 ## 2. Data types — Approved names
 

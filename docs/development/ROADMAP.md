@@ -1,5 +1,7 @@
 # E Language Roadmap
 
+**Primary name:** E Language · **Secondary name:** EC — Easy C · **Compiler:** `ec`
+
 **Status:** Milestone-based (no fixed deadlines), per Master Development
 Specification v1.0 §16. Release numbers and milestone boundaries may be
 adjusted through project governance.
@@ -9,7 +11,7 @@ adjusted through project governance.
 | Release | Scope | Milestones | Status |
 |---|---|---|---|
 | v0.0.1 | Foundation | M00–M01 | **In review** |
-| v0.1.0 | First working compiler | M02–M05 | In progress (lexer done) |
+| v0.1.0 | First working compiler | M02–M05 | In progress (lexer done, parser in progress) |
 | v0.2.0 | Core programming | M06–M08 | Planned |
 | v0.3.0 | Data structures | M09 | Planned |
 | v0.4.0 | Pointers and memory | M10 | Planned |
@@ -41,8 +43,8 @@ adjusted through project governance.
 
 | Milestone | Content | Status |
 |---|---|---|
-| M02 | Source reader, directive detection, bilingual lexer, tokens, spans, lexical diagnostics | **Implemented** (ahead of schedule in the M00/M01 cycle) |
-| M03 | Parser, AST, syntax error recovery | Planned |
+| M02 | Source reader, directive detection, bilingual lexer, tokens, spans, lexical diagnostics | **Implemented** (plus Order 002 corrections: bilingual diagnostics, UTF-8 source errors, audit regressions) |
+| M03 | Parser, AST, syntax error recovery | In progress (dedicated feature branch) |
 | M04 | Semantic analysis: symbols, scopes, type checking | Planned |
 | M05 | C17 code generation, GCC/Clang integration, `.eo` objects, native executables | Planned |
 

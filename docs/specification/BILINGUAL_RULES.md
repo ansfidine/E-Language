@@ -92,14 +92,31 @@ the directive.
 - Capitalisation is significant for pointer vocabulary: `Pointeur`,
   `PointeurAdresse`, `PointeurValeur`.
 
-## 7. Diagnostics language
+## 7. Diagnostics language — implemented architecture
 
-Current diagnostics are English-only. Bilingual diagnostics are required by the
-bilingual principle but are scheduled with developer tooling; the decision is
-tracked as `OQ-20`. Until then:
+One diagnostic engine produces all diagnostics. Only message text and notes are
+localized; the following are language-independent and identical in both modes:
 
-- Diagnostic **codes** are language-neutral (`E-L0001`, …).
-- Messages must avoid mode-specific vocabulary where possible.
+- diagnostic **codes** (`E-L0001`, `E-P0001`, …),
+- severities,
+- source spans and line/column positions,
+- exit codes.
+
+Localization rules:
+
+1. A valid `@lang fr;` directive selects **French** messages; `@lang en;`
+   selects **English** messages.
+2. When the directive is missing or invalid, the diagnostic language is chosen
+   **explicitly**: `ec check <file> --diag-lang fr|en` (default: English for
+   recovery).
+3. Lexical diagnostics are implemented in both languages with positive and
+   negative tests (`compiler/lexer/src/messages.rs`). Parser and semantic
+   diagnostics follow the same architecture as those stages are built.
+4. Suggestions and notes are localized too (for example the supported escape
+   list, or the expected directive form).
+
+Tracked as `OQ-20`; the lexical stage of that question is resolved and the
+remaining stages are scheduled with their milestones.
 
 ## 8. Translation tooling (future)
 

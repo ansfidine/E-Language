@@ -111,6 +111,7 @@ casually.
 | `E-L0001` | Missing language directive |
 | `E-L0002` | Malformed language directive |
 | `E-L0003` | Unsupported language tag |
+| `E-L0004` | Source file is not valid UTF-8 |
 | `E-L0005` | Misplaced/duplicate language directive |
 | `E-L0100` | Unexpected character |
 | `E-L0101` | Unterminated block comment |
@@ -140,13 +141,42 @@ error[E-L0001]: missing language directive: every source file must begin with `@
 
 Severities: `error`, `warning`, `note`. Notes are rendered as `= note:` lines.
 
-### 5.4 Recovery philosophy
+Messages and notes are **localized** through a single message catalog
+(`compiler/lexer/src/messages.rs` for the lexical stage):
+
+- `@lang fr;` sources receive French messages and suggestions.
+- `@lang en;` sources receive English messages and suggestions.
+- Codes, severities and spans are identical in both modes.
+- When the directive is missing or invalid, the diagnostic language is selected
+  explicitly via `ec check <file> --diag-lang fr|en` (default English).
+
+The diagnostic engine is never duplicated per language: only the message
+catalog has translations.
+
+### 5.4 Source decoding
+
+Source files are decoded as UTF-8 before lexing. Invalid UTF-8 is a **source
+error** (`E-L0004`), not an I/O error: the compiler explains the problem with a
+byte offset, the CLI exits with status `1`, and the message follows the
+explicit diagnostic locale (there is no directive to select a mode).
+
+### 5.5 Recovery philosophy
 
 - Report the problem, recover locally, continue.
 - Never silently ignore invalid characters, unknown keywords or unsupported
   syntax.
 - Recovery must not turn an invalid program into an accepted program: the
-  compiler still exits with a source-error status.
+  compiler exits with a source-error status if any error diagnostic exists.
+- Tests assert this invariant for malformed directives, unknown characters,
+  invalid UTF-8 and unterminated literals/comments.
+
+### 5.6 Lexer/parser contract for generic pointer types
+
+The lexer emits `>>` as a single `ShiftRight` token. Nested pointer types such
+as `Pointer<Pointer<integer>>` therefore require the **parser**, in type
+position, to split a `ShiftRight` into two closing `>` tokens (adjusting spans).
+This prevents ambiguity with shift operators and is part of the M03 parser
+design (`OQ-16`). A lexer regression test locks the token contract.
 
 ## 6. Command-line interface (`ec`)
 
@@ -155,7 +185,8 @@ Current commands:
 ```bash
 ec --version        # print version
 ec --help           # usage
-ec check <file>     # lexical check only (parser/semantic checks arrive M03/M04)
+ec check <file> [--diag-lang fr|en]
+                    # lexical check only (parser/semantic checks arrive M03/M04)
 ```
 
 Exit codes:

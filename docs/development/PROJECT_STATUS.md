@@ -1,35 +1,41 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-10
-**Branch of record for this work:** `feature/compiler-lexer`
-**Reporting cycle:** M00 (governance) + M01 (specification drafts) + initial
-M02 compiler foundation (lexer, diagnostics, CLI skeleton).
+**Branch of record for this work:** `feature/compiler-lexer` (foundation
+corrections under Development Order 002)
+**Reporting cycle:** M00 (governance) + M01 (specification drafts) + M02
+compiler foundation (lexer, diagnostics, CLI skeleton) + Order 002 corrections
+(identity, bilingual diagnostics, lexical audit, type-system ADRs).
 
 ## 1. Snapshot
 
 | Area | Status | Evidence |
 |---|---|---|
 | Repository and governance | Done — pending review | README, LICENSE (GPL-3.0), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, CI |
+| Project identity | Updated | E Language (primary), EC — Easy C (secondary), compiler `ec` |
 | Rust workspace | Done | `cargo build --workspace` |
-| Diagnostics infrastructure | Done | `ec-diagnostics`, 8 unit tests |
-| Bilingual lexer | Done (M02 scope) | `ec-lexer`, 40 unit tests + 3 parity tests |
-| CLI (`ec`) | Skeleton done | `ec --version`, `--help`, `check`; 8 integration tests |
-| Parser / AST (M03) | Not started | — |
+| Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
+| Bilingual lexer | Done (M02 scope) | `ec-lexer`, 67 unit tests + 3 parity tests |
+| Bilingual diagnostics | Implemented (lexical stage) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
+| Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
+| CLI (`ec`) | Skeleton done | `ec --version`, `--help`, `check`; 15 integration tests |
+| Type-system decisions | ADR-010 … ADR-015 proposed | Awaiting owner approval |
+| Parser / AST (M03) | In progress on `feature/compiler-parser` | See parser branch status |
 | Semantics / types (M04) | Not started | — |
 | C backend (M05) | Not started | — |
 | Specification | Draft v0.1 | `docs/specification/` |
-| ADRs | ADR-001 … ADR-009 | `docs/adr/` |
+| ADRs | ADR-001 … ADR-015 | `docs/adr/` |
 
-Quality gates — all passing locally:
+Quality gates — all passing locally at the foundation-corrections commit:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  59 tests PASS
+cargo test --workspace                                  95 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 8 CLI integration, 8 diagnostics unit, 40 lexer unit, 3 bilingual
+Test detail: 15 CLI integration, 10 diagnostics unit, 67 lexer unit, 3 bilingual
 parity.
 
 ## 2. Delivered in this cycle
@@ -49,7 +55,7 @@ parity.
 - `GRAMMAR.ebnf` (approved rules; PENDING sections marked).
 - `TYPE_SYSTEM.md`, `POINTERS.md`, `BILINGUAL_RULES.md`.
 - `COMPILER_ARCHITECTURE.md`, this status document, `ROADMAP.md`.
-- ADR-001 … ADR-009.
+- ADR-001 … ADR-015 (ADR-009 revised; ADR-010…015 proposed).
 
 ### M02 — Compiler foundation (lexer portion)
 
@@ -62,6 +68,28 @@ parity.
   punctuation and the C-family operator symbols.
 - Include directives (`#inclure` / `#include`) with malformed-path diagnostics.
 - `ec check <file>` performing lexical analysis with exit codes 0/1/2.
+
+### Development Order 002 corrections (foundation)
+
+- **Identity:** primary name E Language, secondary name EC — Easy C, compiler
+  command `ec`; README, docs and repository description updated.
+- **Entry-point convention:** official examples use `argumentC` / `argumentV`
+  (documentation conventions, not keywords).
+- **Bilingual diagnostics:** one engine, stable codes, localized FR/EN messages
+  and suggestions; source mode selects the locale; `--diag-lang fr|en` selects
+  it explicitly when the directive is missing/invalid. Identical spans,
+  severities and exit codes in both modes.
+- **UTF-8 handling:** malformed input is a source error (`E-L0004`, exit 1),
+  not an I/O error.
+- **Lexer audit:** regression coverage for panics, hostile input, numeric
+  literal size, unterminated strings/comments/includes, duplicate directives,
+  keyword case/accents, Unicode positions, CRLF, EOF, recovery, nested pointer
+  closers (`>>` contract) and memory-linear behaviour.
+- **ADR-009 revised** for approval; **ADR-010…015** added as proposed
+  type-system defaults (integers/overflow, floats, strings, literal typing,
+  conversions, evaluation order/precedence).
+- **Keyword audit:** exactly 37 approved entries registered; proposed/deferred
+  vocabulary remains unregistered and is test-enforced.
 
 ## 3. Environment (verified)
 
@@ -78,6 +106,12 @@ parity.
 
 No implementation may silently resolve an open question. Each entry names the
 affected area.
+
+**Order 002 status update:** OQ-01 → proposed ADR-012 · OQ-02 → proposed
+ADR-010/011 · OQ-03/OQ-19 → ADR-009 revised for approval · OQ-09 → proposed
+ADR-013/014/015 · OQ-16 → lexer contract + parser strategy · OQ-20 → lexical
+stage resolved (parser/semantic stages follow). All remain pending owner
+approval.
 
 | ID | Question | Blocks |
 |---|---|---|
@@ -110,24 +144,25 @@ affected area.
 
 ## 5. Known limitations
 
-- `ec check` performs lexical analysis only; parse errors are not reported yet.
-- No parser, semantic analyzer, type checker or C backend exists.
-- Diagnostics messages are English-only (`OQ-20`).
+- `ec check` performs lexical analysis only on this branch; parser output is
+  developed on `feature/compiler-parser`.
+- No semantic analyzer, type checker or C backend exists yet.
+- Parser and semantic diagnostics will use the same localization architecture as
+  the lexical stage, but only the lexical catalog exists today.
 - The lexer recognises keyword tokens for later milestones (control flow,
-  structures); the parser will reject them until their grammar is approved and
+  structures); the parser rejects them until their grammar is approved and
   implemented. Recognition does not imply support.
-- The string type, numeric widths and operator precedence are explicitly not
-  implemented (PENDING decisions).
+- Type widths, string representation, literal typing, conversions and operator
+  precedence are **proposed** (ADR-010…015), not implemented.
 - No standard library exists; `#inclure<lib.eh>` is lexed but not resolved.
 - `.eo`/`.elib`/`.epkg` formats are documented as intended extensions only.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review of the draft specification and the open questions
-   (especially OQ-01, OQ-02, OQ-09 — they gate code generation).
-2. Approve/amend ADR-009 so the lexical layer can be frozen before the parser
-   depends on it.
-3. Approve the M00–M02 foundation and merge `feature/compiler-lexer` into
-   `develop`.
-4. Start M03 (parser + AST) with French/English parity fixtures reused from the
-   lexer milestone.
+1. Owner/architect approval of the Order 002 corrections, ADR-009 and the
+   proposal set ADR-010…015.
+2. Review and merge `feature/compiler-lexer` into `develop` (PR open, no merge
+   without approval).
+3. Review M03 parser/AST work on `feature/compiler-parser` (stacked on the
+   corrected foundation).
+4. Decide the gating type questions (OQ-01, OQ-02, OQ-09) before M04/M05.
