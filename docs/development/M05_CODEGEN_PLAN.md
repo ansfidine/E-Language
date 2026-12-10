@@ -38,6 +38,21 @@ as the M05 preparation plan; the implementation record below supersedes the
   dynamic strings, file I/O, include resolution, pointer arithmetic/casts/null,
   general lifetime analysis, debugger/source-level runtime backtraces.
 
+## DO007 hardening record (before M06)
+
+- All question marks use fixed octal `\077`, neutralizing C17 trigraphs;
+  strings and source-location strings preserve every byte and remain ASCII-clean.
+- User-controlled paths are excluded from generated comments.
+- Builds use private staging directories, artifact verification and
+  backup/rollback publication; failed builds preserve existing outputs.
+- Source/alias/directory/C-path collisions are rejected before writes.
+- Pointer provenance rejects local aliases, nested aliases and outer-scope
+  storage of inner addresses; caller-owned pointers remain valid.
+- Auto-detected compilers are validated with an actual C17 compile/run probe.
+- Binary32 literals use the `f` suffix to avoid decimal→double→float double
+  rounding.
+- Hardening gate: 279 tests.
+
 ## 1. Goal
 
 Lower the typed HIR to deterministic, readable C17, invoke a native toolchain,

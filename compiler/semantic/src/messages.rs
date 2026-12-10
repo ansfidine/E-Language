@@ -25,6 +25,7 @@ pub(crate) enum PointerProblem {
     PointerToVoid,
     PointerConversion,
     AddressOfLocalEscapes,
+    AddressOutlivesPointer,
 }
 
 /// A semantic diagnostic message before localization.
@@ -371,6 +372,9 @@ fn pointer_english(problem: PointerProblem) -> &'static str {
         PointerProblem::AddressOfLocalEscapes => {
             "returning the address of a local variable or parameter would dangle"
         }
+        PointerProblem::AddressOutlivesPointer => {
+            "storing the address of a shorter-lived local in this pointer would dangle"
+        }
     }
 }
 
@@ -390,6 +394,9 @@ fn pointer_french(problem: PointerProblem) -> &'static str {
         }
         PointerProblem::AddressOfLocalEscapes => {
             "retourner l'adresse d'une variable locale ou d'un paramètre produirait un pointeur invalide"
+        }
+        PointerProblem::AddressOutlivesPointer => {
+            "stocker l'adresse d'une variable locale de portée plus courte dans ce pointeur produirait un pointeur invalide"
         }
     }
 }

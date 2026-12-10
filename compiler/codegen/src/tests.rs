@@ -9,6 +9,10 @@ use ec_types::Primitive;
 use crate::{generate, CodegenInput, GeneratedC, PreludeProgram};
 
 fn generate_source(source: &str) -> Result<GeneratedC, crate::BackendError> {
+    generate_named_source(source, "test.e")
+}
+
+fn generate_named_source(source: &str, name: &str) -> Result<GeneratedC, crate::BackendError> {
     let lexed = lex_str(source);
     assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
     let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
@@ -16,7 +20,7 @@ fn generate_source(source: &str) -> Result<GeneratedC, crate::BackendError> {
     let output = analyze(&parsed.program, lexed.diagnostic_locale);
     assert!(!output.diagnostics.has_errors(), "{:?}", output.diagnostics);
     let prelude = PreludeProgram::load().expect("prelude");
-    let file = SourceFile::new("test.e", source);
+    let file = SourceFile::new(name, source);
     generate(CodegenInput {
         program: &output.program,
         symbols: &output.symbols,
@@ -52,6 +56,63 @@ fn generated_c_is_ascii_even_for_french_and_emoji_sources() {
         generated("@lang fr;\nfonction principal() { afficher \"Bonjour é😀\"; returner 0; }\n");
     assert!(output.c_source.is_ascii(), "non-ASCII generated C");
     assert!(output.c_source.contains("\\303\\251"));
+}
+
+#[test]
+fn c_string_escaping_neutralizes_all_nine_trigraph_sequences() {
+    let trigraphs = "??=??/??'??(??)??!??<??>??-";
+    let escaped = crate::c_string_contents(trigraphs);
+    assert_eq!(
+        escaped,
+        r"\077\077=\077\077/\077\077'\077\077(\077\077)\077\077!\077\077<\077\077>\077\077-"
+    );
+    assert!(!escaped.contains("??"));
+}
+
+#[test]
+fn native_string_literals_preserve_question_marks_and_embedded_bytes() {
+    let output = generated(
+        "@lang en;\nfunction main() { display \"??=??/??'??(??)??!??<??>??-\"; display \"q:? \\\" \\\\ a\\0b\"; return 0; }\n",
+    );
+    assert!(output.c_source.contains(
+        r"\077\077=\077\077/\077\077'\077\077(\077\077)\077\077!\077\077<\077\077>\077\077-"
+    ));
+    assert!(output.c_source.contains(r"\077"));
+    assert!(output.c_source.contains("\\\""));
+    assert!(output.c_source.contains("\\\\"));
+    assert!(output.c_source.contains("\\000"));
+    assert!(output.c_source.is_ascii());
+}
+
+#[test]
+fn user_controlled_paths_never_raw_text_in_generated_comments() {
+    let output = generate_named_source(
+        "@lang en;\nfunction main() { display \"safe\"; return 0; }\n",
+        "dir*/weird \"name\" \\ café.e",
+    )
+    .expect("generation");
+    assert!(!output.c_source.contains("EC source:"));
+    for line in output.c_source.lines() {
+        if line.trim_start().starts_with("/*") {
+            assert!(
+                !line.contains("dir*/weird"),
+                "unsafe generated comment: {line}"
+            );
+        }
+    }
+    assert!(output.c_source.contains("#line"));
+    assert!(output.c_source.contains("\\\"name\\\""));
+    assert!(output.c_source.is_ascii());
+}
+
+#[test]
+fn decimal_literals_use_binary32_suffix_and_double_uses_binary64() {
+    let output = generated(
+        "@lang en;\nfunction main() { define decimal d = 0.1; define double x = 0.1; display d; display x; return 0; }\n",
+    );
+    assert!(output.c_source.contains("1e-1f"), "{}", output.c_source);
+    assert!(output.c_source.contains("double ec_v_12 = 1e-1;"));
+    assert!(!output.c_source.contains("((float)0.1)"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Project Status
 
-**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-11
+**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
 **Branch of record for this work:** `feature/compiler-semantic` (DO006 semantic
 corrections + M05 native C17 backend stacked on `feature/compiler-parser`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
@@ -22,11 +22,11 @@ checked runtime, native execution).
 | Bilingual lexer | Done (M02 scope, 39 keywords) | `ec-lexer`, 71 unit tests + 4 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Lexical/syntax/semantic check + native build/run/translate | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 29 integration + 20 native tests |
+| CLI (`ec`) | Lexical/syntax/semantic check + native build/run/translate | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 36 integration + 27 native tests |
 | Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
-| Types / semantic (M04.1/M04.2/DO006) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (72 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR, audit corrections |
-| C17 backend (M05) | **Implemented (supported subset)** | `ec-codegen` (10 tests): deterministic C17, checked runtime, Prelude lowering, strings/pointers, source mapping |
-| Native execution | **Implemented and tested locally** | 20 native tests: FR/EN Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, runtime traps, spaces, failures |
+| Types / semantic (M04.1/M04.2/DO006) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (74 tests): semantic types, checked constants, conversions, calls, Prelude, typed HIR, audit corrections |
+| C17 backend (M05) | **Implemented (supported subset)** | `ec-codegen` (16 tests): deterministic C17, checked runtime, Prelude lowering, strings/pointers, source mapping |
+| Native execution | **Implemented and tested locally** | 27 native tests: FR/EN Hello, arithmetic/Prelude, functions, pointers, UTF-8/trigraphs, conversions, runtime traps, spaces, transaction/compiler failures |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v0.2 (implemented subset documented) | `docs/specification/` |
 | ADRs | ADR-001 … ADR-021 | `docs/adr/` |
@@ -37,13 +37,13 @@ Quality gates — all passing locally at the final M05 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  259 tests PASS
+cargo test --workspace                                  279 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 29 CLI integration, 20 native execution, 12 codegen unit,
+Test detail: 36 CLI integration, 27 native execution, 16 codegen unit,
 10 diagnostics unit, 71 lexer unit, 4 lexer parity, 31 parser unit, 5 parser
-bilingual parity, 72 semantic unit, 5 type-table unit.
+bilingual parity, 74 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -198,11 +198,36 @@ bilingual parity, 72 semantic unit, 5 type-table unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests at the M04.2 baseline:** 205 total (now 259); new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 279); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
   dependencies, toolchain, bootstrap, testing, non-goals).
+
+### DO007 — M05 hardening (before M06)
+
+- **C17 escaping:** every question mark is emitted as `\077`, neutralizing all
+  nine C17 trigraph sequences; quotes, backslashes, control bytes, embedded NUL,
+  UTF-8 and source-location strings use fixed-width octal/short escapes.
+- **Comment safety:** user-controlled paths are no longer placed in generated C
+  comments; function comments use a conservative ASCII charset.
+- **Transactional native publication:** compile in a private staging directory
+  beside the destination, verify the artifact, publish with backup/rollback,
+  preserve existing executables on failure, and reject success without an
+  artifact. Simulated-compiler tests cover no output, partial failure, valid
+  replacement, existing destination and directory destinations.
+- **Source protection:** reject output paths that are the source through
+  relative/absolute aliases, symlinks or Unix hard links (dev/ino), plus
+  directory destinations and executable/C path collisions.
+- **Pointer lifetime:** provenance tracking rejects local-address aliases,
+  nested pointer aliases and storing an inner-scope address in an outer-scope
+  pointer; caller-owned pointers remain valid. Full aliasing/branch analysis is
+  still not claimed.
+- **Additional hardening:** private 0700 staging directories, actual C17
+  compile/run detection for auto-detected toolchains, binary32-suffix literal
+  emission without double rounding, exact trigraph/path tests, long arithmetic
+  chains and helper-name collision tests.
+- **Tests:** 279 total at the hardening gate.
 
 ### DO006 — Independent audit corrections and M05 native backend
 
@@ -236,7 +261,7 @@ bilingual parity, 72 semantic unit, 5 type-table unit.
   `--debug`, `--release`; GCC/Clang/MSVC detection; safe argument arrays;
   compiler diagnostics captured; temporary cleanup; executable existence check;
   paths with spaces tested.
-- **Tests:** 259 total (from 205), including native execution and sanitizer
+- **Tests (baseline):** 259 total (from 205), including native execution and sanitizer
   coverage for builtin and portable arithmetic.
 - **Evidence:** local macOS fmt/clippy/test/build pass; sanitizer script passes;
   CI results are recorded in the DO006 technical report after the branch push.

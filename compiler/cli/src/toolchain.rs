@@ -4,7 +4,7 @@
 //! vector. Source paths and output paths may contain spaces. Toolchains are
 //! never downloaded or installed automatically.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +66,19 @@ pub fn detect() -> Result<NativeCompiler, ToolchainError> {
     }
 
     let mut failures = Vec::new();
-    for (program, kind) in candidates {
+    let explicit_count = usize::from(std::env::var("EC_CC").is_ok() || std::env::var("CC").is_ok());
+    for (index, (program, kind)) in candidates.into_iter().enumerate() {
         match probe(&program, kind) {
-            Ok(()) => return Ok(NativeCompiler { program, kind }),
+            Ok(()) => {
+                let explicit = index < explicit_count;
+                if explicit {
+                    return Ok(NativeCompiler { program, kind });
+                }
+                match probe_c17(&program, kind) {
+                    Ok(()) => return Ok(NativeCompiler { program, kind }),
+                    Err(error) => failures.push(format!("{program}: {error}")),
+                }
+            }
             Err(error) => failures.push(format!("{program}: {error}")),
         }
     }
@@ -129,6 +139,75 @@ fn probe(program: &str, kind: CompilerKind) -> Result<(), String> {
                 Err("not a Microsoft C compiler".to_string())
             }
         }
+    }
+}
+
+/// Validate that the detected compiler can actually compile and run C17, not
+/// merely print a version banner. Explicit `EC_CC`/`CC` overrides are trusted
+/// after the version probe so wrapper scripts remain usable.
+fn probe_c17(program: &str, kind: CompilerKind) -> Result<(), String> {
+    let probe = ProbeDirectory::new()?;
+    let c_path = probe.path().join("probe.c");
+    let exe_path = probe.path().join(executable_name("probe"));
+    std::fs::write(
+        &c_path,
+        "#include <stdint.h>\nint main(void) { int32_t value = 41; value = value + 1; return value == 42 ? 0 : 1; }\n",
+    )
+    .map_err(|error| format!("cannot write C17 probe: {error}"))?;
+    let compiler = NativeCompiler {
+        program: program.to_string(),
+        kind,
+    };
+    compile(&compiler, &c_path, &exe_path, false, probe.path(), &[])
+        .map_err(|error| format!("C17 probe failed: {}", error.message))?;
+    let status = Command::new(&exe_path)
+        .status()
+        .map_err(|error| format!("cannot execute C17 probe: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("C17 probe executable failed".to_string())
+    }
+}
+
+struct ProbeDirectory {
+    path: PathBuf,
+}
+
+impl ProbeDirectory {
+    fn new() -> Result<Self, String> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        for attempt in 0..16u32 {
+            let path = std::env::temp_dir().join(format!(
+                "ec-c17-probe-{}-{stamp}-{attempt}",
+                std::process::id()
+            ));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self { path }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(format!("cannot create C17 probe directory: {error}")),
+            }
+        }
+        Err("cannot create a unique C17 probe directory".to_string())
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ProbeDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 

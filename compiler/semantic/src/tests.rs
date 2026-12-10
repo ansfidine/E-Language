@@ -1028,3 +1028,47 @@ fn explicit_diagnostic_locale_is_respected() {
         .iter()
         .any(|diagnostic| diagnostic.message.contains("impossible d'utiliser")));
 }
+
+#[test]
+fn pointer_provenance_rejects_local_address_aliases_and_outer_scope_storage() {
+    let alias = analyze_source(
+        "@lang en;\nfunction Pointer<integer> leak() { define integer x = 1; define Pointer<integer> p = PointerAddress(x); return p; }\n",
+    );
+    assert_has_code(&alias, "E-T0010");
+    assert!(alias
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.message.contains("dangle")));
+
+    let nested = analyze_source(
+        "@lang en;\nfunction Pointer<integer> leak() { define integer x = 1; define Pointer<integer> p = PointerAddress(x); define Pointer<Pointer<integer>> pp = PointerAddress(p); return PointerValue(pp); }\n",
+    );
+    assert_has_code(&nested, "E-T0010");
+
+    let outer = analyze_source(
+        "@lang en;\nfunction main() { define integer seed = 1; define Pointer<integer> outer = PointerAddress(seed); { define integer inner = 2; outer = PointerAddress(inner); } return 0; }\n",
+    );
+    assert_has_code(&outer, "E-T0010");
+    assert!(outer
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.message.contains("shorter-lived")));
+}
+
+#[test]
+fn pointer_provenance_allows_caller_owned_pointers() {
+    let identity = analyze_source(
+        "@lang en;\nfunction Pointer<integer> identity(Pointer<integer> value) { return value; }\n",
+    );
+    assert_clean(&identity);
+
+    let through_helper = analyze_source(
+        "@lang en;\nfunction Pointer<integer> identity(Pointer<integer> value) { return value; }\nfunction Pointer<integer> pass(Pointer<integer> value) { return identity(value); }\n",
+    );
+    assert_clean(&through_helper);
+
+    let inner_scope = analyze_source(
+        "@lang en;\nfunction main() { define integer value = 7; { define Pointer<integer> local = PointerAddress(value); display PointerValue(local); } return 0; }\n",
+    );
+    assert_clean(&inner_scope);
+}

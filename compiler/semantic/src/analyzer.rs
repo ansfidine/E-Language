@@ -77,6 +77,17 @@ enum ConstValue {
     Char(char),
 }
 
+/// Statically tracked pointer provenance for local-address escape checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PointerOrigin {
+    /// The pointer value currently points at this local variable/parameter.
+    Local(SymbolId),
+    /// The pointer came from a caller or was initialized from an external value.
+    Caller,
+    /// Provenance is unknown (for example a pointer-returning call).
+    Unknown,
+}
+
 struct FunctionHeader<'a> {
     function: &'a ast::FunctionDecl,
     symbol: SymbolId,
@@ -95,6 +106,7 @@ struct Analyzer {
     functions: Vec<HirFunction>,
     prelude_scope: ScopeId,
     program_scope: ScopeId,
+    pointer_origins: HashMap<SymbolId, PointerOrigin>,
 }
 
 impl Analyzer {
@@ -117,6 +129,7 @@ impl Analyzer {
             functions: Vec::new(),
             prelude_scope,
             program_scope,
+            pointer_origins: HashMap::new(),
         }
     }
 
@@ -298,6 +311,9 @@ impl Analyzer {
                 param.name_span,
                 Some(ty),
             );
+            if self.types.is_pointer(ty) {
+                self.pointer_origins.insert(symbol, PointerOrigin::Caller);
+            }
             params.push(HirParam {
                 symbol,
                 name: param.name.clone(),
@@ -396,6 +412,11 @@ impl Analyzer {
                     Some(ty),
                 );
                 self.maybe_warn_shadow(scope, &define.name, define.name_span);
+                if self.types.is_pointer(ty) {
+                    let origin = self.pointer_origin_of(&value);
+                    self.check_pointer_target_lifetime(symbol, origin, define.value.span());
+                    self.pointer_origins.insert(symbol, origin);
+                }
                 HirStmt::Define(HirDefine {
                     symbol,
                     name: define.name.clone(),
@@ -414,6 +435,45 @@ impl Analyzer {
                     TypeContext::Assignment,
                     assign.value.span(),
                 );
+                if self.types.is_pointer(target_ty) {
+                    let origin = self.pointer_origin_of(&value);
+                    match &target {
+                        HirAssignTarget::Variable {
+                            symbol: Some(symbol),
+                            ..
+                        } => {
+                            self.check_pointer_target_lifetime(
+                                *symbol,
+                                origin,
+                                assign.value.span(),
+                            );
+                            self.pointer_origins.insert(*symbol, origin);
+                        }
+                        HirAssignTarget::PointerValue { operand, .. } => {
+                            if let Some(symbol) = self.pointer_pointee_symbol(operand) {
+                                if self
+                                    .symbols
+                                    .symbol(symbol)
+                                    .map(|symbol| {
+                                        symbol
+                                            .type_id
+                                            .map(|ty| self.types.is_pointer(ty))
+                                            .unwrap_or(false)
+                                    })
+                                    .unwrap_or(false)
+                                {
+                                    self.check_pointer_target_lifetime(
+                                        symbol,
+                                        origin,
+                                        assign.value.span(),
+                                    );
+                                    self.pointer_origins.insert(symbol, origin);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 HirStmt::Assign(HirAssign {
                     target,
                     value,
@@ -453,7 +513,10 @@ impl Analyzer {
                 };
                 if self.types.is_pointer(return_type) {
                     if let Some(expression) = &value {
-                        if self.escapes_local_address(expression) {
+                        let provenance = self.pointer_origin_of(expression);
+                        let escapes = matches!(provenance, PointerOrigin::Local(_))
+                            || self.escapes_local_address(expression);
+                        if escapes {
                             self.report(
                                 SemanticMessage::InvalidPointerOperation {
                                     problem: PointerProblem::AddressOfLocalEscapes,
@@ -1221,9 +1284,105 @@ impl Analyzer {
         }
     }
 
-    /// Whether an expression directly returns the address of a local variable
-    /// or parameter. Indirect escapes through stored pointers are not detected
-    /// yet; the native backend therefore does not claim pointer lifetime safety.
+    fn pointer_origin_of(&self, expression: &HirExpr) -> PointerOrigin {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier {
+                    symbol: Some(symbol),
+                    ..
+                } => PointerOrigin::Local(*symbol),
+                _ => PointerOrigin::Unknown,
+            },
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self.types.is_pointer(expression.ty) => self
+                .pointer_origins
+                .get(symbol)
+                .copied()
+                .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::PointerValue { operand } if self.types.is_pointer(expression.ty) => self
+                .pointer_pointee_symbol(operand)
+                .and_then(|symbol| self.pointer_origins.get(&symbol).copied())
+                .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.pointer_origin_of(value)
+            }
+            _ => PointerOrigin::Unknown,
+        }
+    }
+
+    /// Statically known local variable whose value is produced by dereferencing
+    /// `expression`, when the pointer provenance is an address-of local.
+    fn pointer_pointee_symbol(&self, expression: &HirExpr) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => match &operand.kind {
+                HirExprKind::Identifier {
+                    symbol: Some(symbol),
+                    ..
+                } => Some(*symbol),
+                _ => None,
+            },
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => match self.pointer_origins.get(symbol) {
+                Some(PointerOrigin::Local(target)) => Some(*target),
+                _ => None,
+            },
+            HirExprKind::Parenthesized { inner } => self.pointer_pointee_symbol(inner),
+            _ => None,
+        }
+    }
+
+    fn check_pointer_target_lifetime(
+        &mut self,
+        target: SymbolId,
+        origin: PointerOrigin,
+        span: Span,
+    ) {
+        let PointerOrigin::Local(origin_symbol) = origin else {
+            return;
+        };
+        let Some(target_symbol) = self.symbols.symbol(target) else {
+            return;
+        };
+        if target_symbol.kind == SymbolKind::Parameter {
+            // Reassigning a pointer parameter only changes the local copy.
+            // Returning it is checked separately.
+            return;
+        }
+        let Some(origin_symbol) = self.symbols.symbol(origin_symbol) else {
+            return;
+        };
+        if target_symbol.scope != origin_symbol.scope
+            && self.scope_is_ancestor(target_symbol.scope, origin_symbol.scope)
+        {
+            self.report(
+                SemanticMessage::InvalidPointerOperation {
+                    problem: PointerProblem::AddressOutlivesPointer,
+                },
+                span,
+            );
+        }
+    }
+
+    fn scope_is_ancestor(&self, ancestor: ScopeId, mut current: ScopeId) -> bool {
+        loop {
+            if current == ancestor {
+                return true;
+            }
+            let Some(parent) = self.symbols.scope(current).and_then(|scope| scope.parent()) else {
+                return false;
+            };
+            current = parent;
+        }
+    }
+
+    /// Whether an expression contains a direct address-of a local variable or
+    /// parameter in a returned pointer expression. This conservative walk also
+    /// catches local addresses passed through intermediate pointer-returning
+    /// calls. Indirect escapes through assignments are handled by provenance.
     fn escapes_local_address(&self, expression: &HirExpr) -> bool {
         match &expression.kind {
             HirExprKind::PointerAddress { operand } => match &operand.kind {

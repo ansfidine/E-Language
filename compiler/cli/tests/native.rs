@@ -677,3 +677,275 @@ fn checked_runtime_helpers_cover_every_integer_error_code() {
         );
     }
 }
+
+#[test]
+fn c17_trigraph_sequences_are_preserved_in_native_output() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "trigraphs",
+        "@lang en;\nfunction main() {\n    display \"??=??/??'??(??)??!??<??>??-\";\n    display \"What??! and ? alone\";\n    return 0;\n}\n",
+    );
+    assert_stdout(
+        &output,
+        "??=??/??'??(??)??!??<??>??-\nWhat??! and ? alone\n",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn paths_with_comment_delimiters_quotes_and_unicode_build_safely() {
+    use std::os::unix::fs::PermissionsExt;
+    if !ensure_native() {
+        return;
+    }
+    let temp = TempDir::new("weird-path");
+    let directory = temp.path().join("a* q??=");
+    fs::create_dir_all(&directory).expect("create weird dir");
+    let source = directory.join("b\"c\\ d é.e");
+    fs::write(
+        &source,
+        "@lang en;\nfunction main() { display \"weird path ok\"; return 0; }\n",
+    )
+    .expect("write source");
+    let output = ec()
+        .arg("run")
+        .arg(&source)
+        .output()
+        .expect("run weird path");
+    assert_stdout(&output, "weird path ok\n");
+
+    let translated = ec()
+        .arg("translate")
+        .arg(&source)
+        .arg("--to")
+        .arg("c")
+        .output()
+        .expect("translate weird path");
+    assert!(translated.status.success());
+    let c_source = String::from_utf8_lossy(&translated.stdout);
+    for line in c_source.lines() {
+        if line.trim_start().starts_with("/*") {
+            assert!(
+                !line.contains("a*/b"),
+                "user path leaked into generated comment: {line}"
+            );
+        }
+    }
+    fs::metadata(&source)
+        .expect("source metadata")
+        .permissions()
+        .set_mode(0o644);
+}
+
+#[test]
+fn decimal_and_double_literal_rounding_is_consistent_at_runtime() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "literal-rounding",
+        "@lang en;\n\
+         function main() {\n\
+             display 0.1;\n\
+             define decimal d = 0.1;\n\
+             display d;\n\
+             define double x = 0.1;\n\
+             display x;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(
+        &output,
+        "0.10000000000000001\n0.100000001\n0.10000000000000001\n",
+    );
+}
+
+#[cfg(unix)]
+fn fake_compiler(workspace: &TempDir) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = workspace.path().join("fake-cc");
+    fs::write(
+        &script,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then
+    echo "fake-cc 1.0"
+    exit 0
+fi
+out=""
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = "-o" ]; then
+        shift
+        out=$1
+    fi
+    shift
+done
+case "${EC_FAKE_MODE:-}" in
+    no-output)
+        exit 0
+        ;;
+    partial)
+        if [ -n "$out" ]; then
+            printf 'partial-artifact' > "$out"
+        fi
+        exit 1
+        ;;
+    valid)
+        if [ -z "$out" ]; then
+            exit 2
+        fi
+        printf '#!/bin/sh\necho fake-ok\n' > "$out"
+        chmod +x "$out"
+        exit 0
+        ;;
+    *)
+        echo "fake-cc: unknown mode" >&2
+        exit 2
+        ;;
+esac
+"#,
+    )
+    .expect("write fake compiler");
+    let mut permissions = fs::metadata(&script).expect("metadata").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&script, permissions).expect("chmod");
+    script
+}
+
+#[cfg(unix)]
+#[test]
+fn native_publication_is_transactional_for_simulated_compilers() {
+    let workspace = TempDir::new("artifact-integrity");
+    let source = workspace.path().join("program.e");
+    fs::write(
+        &source,
+        "@lang en;\nfunction main() { display \"source\"; return 0; }\n",
+    )
+    .expect("write source");
+    let compiler = fake_compiler(&workspace);
+    let destination = workspace.path().join("program");
+    let build = |mode: &str, destination: &Path| {
+        ec().arg("build")
+            .arg(&source)
+            .arg("-o")
+            .arg(destination)
+            .env("EC_CC", &compiler)
+            .env("EC_FAKE_MODE", mode)
+            .output()
+            .expect("run fake build")
+    };
+
+    // Success without an artifact must not publish or report success.
+    let output = build("no-output", &destination);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!destination.exists());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("built `"));
+
+    // Failure after producing a partial artifact must preserve the destination.
+    fs::write(&destination, b"OLD-EXECUTABLE").expect("seed destination");
+    let output = build("partial", &destination);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        fs::read(&destination).expect("read destination"),
+        b"OLD-EXECUTABLE"
+    );
+
+    // A valid replacement is published and executable.
+    let output = build("valid", &destination);
+    assert!(
+        output.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("built `"));
+    let run = Command::new(&destination)
+        .output()
+        .expect("run fake executable");
+    assert_eq!(run.stdout, b"fake-ok\n");
+
+    // A directory destination is rejected before compilation and left intact.
+    let directory = workspace.path().join("directory-output");
+    fs::create_dir_all(&directory).expect("create directory");
+    let output = build("valid", &directory);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(directory.is_dir());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is a directory"));
+
+    for entry in fs::read_dir(workspace.path()).expect("read workspace") {
+        let name = entry.expect("entry").file_name();
+        assert!(
+            !name.to_string_lossy().starts_with("ec-build-"),
+            "staging directory was not cleaned up: {}",
+            name.to_string_lossy()
+        );
+    }
+    let _ = fs::remove_file(&destination);
+}
+
+#[cfg(unix)]
+#[test]
+fn unwritable_output_directory_fails_before_native_compilation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = TempDir::new("unwritable");
+    let source = workspace.path().join("program.e");
+    fs::write(
+        &source,
+        "@lang en;\nfunction main() { display \"never compiled\"; return 0; }\n",
+    )
+    .expect("write source");
+    let output_dir = workspace.path().join("readonly");
+    fs::create_dir_all(&output_dir).expect("create readonly dir");
+    fs::set_permissions(&output_dir, fs::Permissions::from_mode(0o500)).expect("make readonly");
+
+    let output = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(output_dir.join("program"))
+        .output()
+        .expect("run ec");
+    let _ = fs::set_permissions(&output_dir, fs::Permissions::from_mode(0o700));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("staging directory"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output_dir.join("program").exists());
+}
+
+#[test]
+fn generated_helper_like_identifiers_do_not_collide() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "identifier-collisions",
+        "@lang en;\n\
+         function integer ec_add_i32(integer a, integer b) { return a + b; }\n\
+         function integer ec_display_string(integer a, integer b) { return a * b; }\n\
+         function main() {\n\
+             define integer ec_t_0 = 10;\n\
+             display ec_add_i32(ec_t_0, 2);\n\
+             display ec_display_string(ec_t_0, 3);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_stdout(&output, "12\n30\n");
+}
+
+#[test]
+fn long_arithmetic_chains_lower_and_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let mut expression = String::from("0");
+    for _ in 0..120 {
+        expression.push_str(" + 1");
+    }
+    let source = format!("@lang en;\nfunction main() {{ display {expression}; return 0; }}\n");
+    let output = run_source("long-expression", &source);
+    assert_stdout(&output, "120\n");
+}

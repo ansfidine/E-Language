@@ -146,5 +146,8 @@ Educational diagnostics planned for Phase 4:
 | Semantic analysis: address-of/deref/pointer compatibility checks | Implemented (M04.2) |
 | Code generation: `&` / `*` lowering | **Implemented** (M05) |
 | Direct local/parameter address return | Rejected (`E-T0010`) |
+| Local-address aliases and nested-pointer aliases | Rejected (`E-T0010`, ADR-024) |
+| Inner-scope address stored in outer-scope pointer | Rejected (`E-T0010`, ADR-024) |
+| Caller-owned/parameter pointer returned | Allowed |
 | Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |
-| Indirect pointer escape / general lifetime safety | Not proven; no safety claim |
+| Branch-sensitive/arbitrary indirect escape, general lifetime safety | Not proven; no safety claim |

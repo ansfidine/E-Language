@@ -89,8 +89,13 @@ semantics and pointer arithmetic remain pending. ADR-009…021 are approved; see
   conversions are rejected until specified.
 - Nested pointers are supported (`Pointer<Pointer<T>>`) and lower to C pointers.
 - Directly returning the address of a local variable or parameter is rejected
-  (`E-T0010`) because the pointee would dangle. Indirect escape and general
-  lifetime analysis remain outside the memory-safety claim.
+  (`E-T0010`).
+- Pointer provenance also rejects returning a local-address alias, returning a
+  nested-pointer alias of a local, and storing an inner-scope local address in
+  an outer-scope pointer variable. Caller-owned/parameter pointers may be
+  returned.
+- Branch-sensitive provenance, arbitrary indirect escape and general lifetime
+  analysis remain outside the memory-safety claim (ADR-024).
 - Null pointers, pointer arithmetic, comparisons, casts, void pointers and
   dynamic allocation remain pending.
 

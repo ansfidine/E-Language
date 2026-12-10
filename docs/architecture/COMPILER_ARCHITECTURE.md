@@ -326,10 +326,19 @@ French↔English source translation.
 - Microsoft `cl` uses `/std:c17 /W4 /WX /fp:precise` plus `/Od /Zi` or `/O2`.
 - `std::process::Command` and argument arrays are used exclusively; no shell
   string is constructed and paths with spaces are passed as single arguments.
-- Compiler stdout/stderr is captured and printed on failure. Temporary files
-  are removed unless `--keep-c` is requested. The CLI verifies that the expected
-  executable exists before reporting success.
-- Toolchains are never downloaded or installed automatically.
+- Compiler stdout/stderr is captured and printed on failure.
+- Native builds compile into a private `0700` staging directory beside the
+  destination, verify a fresh non-empty executable (and executable bit on Unix),
+  then publish with a backup/rollback rename. Existing destinations survive
+  failed builds; success without a new artifact is rejected.
+- Source protection rejects canonical/symlink/Unix-hard-link aliases of the
+  input, directory destinations and generated-C/executable collisions.
+- Generated C comments never contain user-controlled paths. String and `#line`
+  encoding neutralizes all C17 trigraphs with fixed octal escapes and preserves
+  embedded NUL, UTF-8, quotes, backslashes and control bytes.
+- Toolchains are never downloaded or installed automatically. Auto-detected
+  compilers must compile and run a small C17 probe; explicit `EC_CC`/`CC`
+  overrides are trusted after the version probe.
 
 ## 7. Dependency policy
 

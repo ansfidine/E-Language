@@ -449,3 +449,217 @@ fn run_rejects_build_only_options() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option"));
 }
+
+struct TempWorkspace {
+    path: PathBuf,
+}
+
+impl TempWorkspace {
+    fn new(label: &str) -> Self {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path =
+            std::env::temp_dir().join(format!("ec-cli-{label}-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("create workspace");
+        Self { path }
+    }
+
+    fn source(&self, name: &str) -> PathBuf {
+        let path = self.path.join(name);
+        std::fs::write(
+            &path,
+            "@lang en;\nfunction main() { display \"safe\"; return 0; }\n",
+        )
+        .expect("write source");
+        path
+    }
+}
+
+impl Drop for TempWorkspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[test]
+fn translate_refuses_to_overwrite_the_input_source() {
+    let workspace = TempWorkspace::new("source-translate");
+    let source = workspace.source("hello.e");
+    let before = std::fs::read(&source).expect("read source");
+    let output = ec()
+        .arg("translate")
+        .arg(&source)
+        .arg("--to")
+        .arg("c")
+        .arg("-o")
+        .arg(&source)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("refusing to overwrite"));
+    assert_eq!(std::fs::read(&source).expect("read source"), before);
+}
+
+#[test]
+fn build_refuses_to_overwrite_the_input_source() {
+    let workspace = TempWorkspace::new("source-build");
+    let source = workspace.source("hello.e");
+    let before = std::fs::read(&source).expect("read source");
+    let output = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&source)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("refusing to overwrite"));
+    assert_eq!(std::fs::read(&source).expect("read source"), before);
+}
+
+#[test]
+fn keep_c_refuses_a_generated_c_path_that_is_the_source() {
+    let workspace = TempWorkspace::new("source-keep-c");
+    let source = workspace.source("program.c");
+    let before = std::fs::read(&source).expect("read source");
+    let output = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(workspace.path.join("program"))
+        .arg("--keep-c")
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("refusing to overwrite"));
+    assert_eq!(std::fs::read(&source).expect("read source"), before);
+}
+
+#[test]
+fn build_and_translate_reject_directory_outputs() {
+    let workspace = TempWorkspace::new("directory-output");
+    let source = workspace.source("hello.e");
+    let directory = workspace.path.join("output-dir");
+    std::fs::create_dir_all(&directory).expect("create output dir");
+
+    let build = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&directory)
+        .output()
+        .expect("run ec");
+    assert_eq!(build.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&build.stderr).contains("is a directory"));
+
+    let translate = ec()
+        .arg("translate")
+        .arg(&source)
+        .arg("--to")
+        .arg("c")
+        .arg("-o")
+        .arg(&directory)
+        .output()
+        .expect("run ec");
+    assert_eq!(translate.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&translate.stderr).contains("is a directory"));
+}
+
+#[cfg(unix)]
+#[test]
+fn source_protection_handles_relative_absolute_symlink_and_hardlink_aliases() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = TempWorkspace::new("aliases");
+    let source = workspace.source("hello.e");
+    let before = std::fs::read(&source).expect("read source");
+
+    // Absolute output alias for a relative source argument.
+    let absolute = std::fs::canonicalize(&source).expect("canonical source");
+    let output = ec()
+        .current_dir(&workspace.path)
+        .arg("build")
+        .arg("hello.e")
+        .arg("-o")
+        .arg(&absolute)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+
+    let symlink_path = workspace.path.join("alias.e");
+    symlink(&source, &symlink_path).expect("create symlink");
+    let output = ec()
+        .arg("translate")
+        .arg(&source)
+        .arg("--to")
+        .arg("c")
+        .arg("-o")
+        .arg(&symlink_path)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+
+    let hardlink_path = workspace.path.join("hard.e");
+    std::fs::hard_link(&source, &hardlink_path).expect("create hard link");
+    let output = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&hardlink_path)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+
+    assert_eq!(std::fs::read(&source).expect("read source"), before);
+}
+
+#[test]
+fn keep_c_rejects_executable_and_c_path_collision() {
+    let workspace = TempWorkspace::new("keep-c-collision");
+    let source = workspace.source("hello.e");
+    let destination = workspace.path.join("program.c");
+    let output = ec()
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&destination)
+        .arg("--keep-c")
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!destination.exists());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("collides"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn failed_translation_preserves_an_existing_output_file() {
+    let workspace = TempWorkspace::new("translate-preserve");
+    let source = workspace.path.join("include.e");
+    std::fs::write(
+        &source,
+        "@lang en;\n#include<missing.eh>\nfunction main() { return 0; }\n",
+    )
+    .expect("write source");
+    let destination = workspace.path.join("existing.c");
+    std::fs::write(&destination, b"ORIGINAL-C").expect("seed output");
+    let output = ec()
+        .arg("translate")
+        .arg(&source)
+        .arg("--to")
+        .arg("c")
+        .arg("-o")
+        .arg(&destination)
+        .output()
+        .expect("run ec");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        std::fs::read(&destination).expect("read output"),
+        b"ORIGINAL-C"
+    );
+}

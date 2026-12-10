@@ -50,10 +50,32 @@ Milestone numbers refer to the Master Development Specification v1.0.
   fail compiler initialization.
 - Only the active language mode's Prelude aliases resolve.
 
+### Hardened — Development Order 007 (before M06)
+
+- C17 escaping neutralizes all nine trigraph sequences with fixed octal `\077`;
+  preserves quotes, backslashes, control bytes, embedded NUL and UTF-8; applies to
+  strings, `#line` paths and runtime source locations.
+- User-controlled paths are removed from generated C comments; comment text uses
+  a conservative ASCII charset.
+- Native artifacts compile in private staging directories, are verified, and are
+  published with backup/rollback. Existing executables survive failed builds;
+  success without a new artifact is rejected.
+- Source protection rejects source/alias collisions (canonical, relative,
+  symlink, Unix hard link), directories and `--keep-c` path collisions.
+- Pointer provenance rejects local-address aliases, nested aliases and storing
+  inner-scope addresses in outer-scope pointers while allowing caller-owned
+  pointers.
+- Private staging directories, real C17 compile/run toolchain validation,
+  binary32-suffix floating literals, long-expression and identifier-collision
+  tests.
+- Tests at hardening gate: **279**.
+
 ### Documentation
 
 - ADR-010 revised; **ADR-021** added for the M05 backend/runtime; ADR-005/012
-  lifetime and string implementation notes updated.
+  lifetime and string implementation notes updated; **ADR-022** (generated C
+  escaping), **ADR-023** (artifact publication/source protection) and
+  **ADR-024** (pointer lifetime policy) added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
 
