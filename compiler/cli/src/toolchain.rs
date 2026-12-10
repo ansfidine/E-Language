@@ -171,7 +171,12 @@ pub fn compile(
                 .arg("/WX")
                 .arg("/fp:precise");
             if debug {
-                command.arg("/Od").arg("/Zi");
+                let pdb = object_directory.join("ec_program.pdb");
+                command
+                    .arg("/Od")
+                    .arg("/Zi")
+                    .arg("/FS")
+                    .arg(format!("/Fd:{}", pdb.display()));
             } else {
                 command.arg("/O2");
             }
