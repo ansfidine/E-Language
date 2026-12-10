@@ -1261,3 +1261,15 @@ fn division_by_zero_inside_a_loop_condition_is_checked_every_iteration() {
     );
     assert_stdout(&break_skips_condition, "1\n");
 }
+
+#[test]
+fn do_while_with_unconditional_return_executes() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do-return",
+        "@lang en;\nfunction integer value() { do { return 1; } while (false); }\nfunction main() { display value(); return 0; }\n",
+    );
+    assert_stdout(&output, "1\n");
+}

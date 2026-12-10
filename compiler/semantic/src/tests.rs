@@ -1195,3 +1195,29 @@ fn pointer_provenance_is_conservatively_merged_across_branches_and_loops() {
     );
     assert_clean(&valid);
 }
+
+#[test]
+fn nested_pointer_assignment_updates_alias_provenance() {
+    let output = analyze_source(
+        "@lang en;\n\
+         function Pointer<integer> leak(Pointer<integer> caller) {\n\
+             define integer local = 1;\n\
+             define Pointer<integer> value = caller;\n\
+             define Pointer<Pointer<integer>> holder = PointerAddress(value);\n\
+             PointerValue(holder) = PointerAddress(local);\n\
+             return value;\n\
+         }\n",
+    );
+    assert_has_code(&output, "E-T0010");
+}
+
+#[test]
+fn do_while_definite_return_is_rejected_when_break_can_escape() {
+    let output =
+        analyze_source("@lang en;\nfunction integer value() { do { break; } while (true); }\n");
+    assert_has_code(&output, "E-T0014");
+
+    let returning =
+        analyze_source("@lang en;\nfunction integer value() { do { return 1; } while (false); }\n");
+    assert_clean(&returning);
+}

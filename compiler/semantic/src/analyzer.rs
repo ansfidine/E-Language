@@ -2293,12 +2293,49 @@ fn statement_guarantees_return(statement: &HirStmt) -> bool {
                     .map(else_guarantees_return)
                     .unwrap_or(false)
         }
-        // The body executes at least once, so an unconditional return in it
-        // guarantees a return before the condition.
-        HirStmt::DoWhile(statement) => block_guarantees_return(&statement.body),
+        // The body executes at least once, but break/continue can leave or
+        // restart it before a later return is reached.
+        HirStmt::DoWhile(statement) => {
+            block_guarantees_return(&statement.body) && !block_has_loop_control(&statement.body)
+        }
         // Loops may execute zero times and are not assumed to terminate.
         HirStmt::While(_) | HirStmt::For(_) => false,
         _ => false,
+    }
+}
+
+fn block_has_loop_control(block: &HirBlock) -> bool {
+    block.statements.iter().any(statement_has_loop_control)
+}
+
+fn statement_has_loop_control(statement: &HirStmt) -> bool {
+    match statement {
+        HirStmt::Break(_) | HirStmt::Continue(_) => true,
+        HirStmt::Block(block) => block_has_loop_control(block),
+        HirStmt::If(statement) => {
+            block_has_loop_control(&statement.then_block)
+                || statement
+                    .else_branch
+                    .as_ref()
+                    .map(else_has_loop_control)
+                    .unwrap_or(false)
+        }
+        HirStmt::While(_) | HirStmt::For(_) | HirStmt::DoWhile(_) => false,
+        _ => false,
+    }
+}
+
+fn else_has_loop_control(branch: &HirElseBranch) -> bool {
+    match branch {
+        HirElseBranch::Block(block) => block_has_loop_control(block),
+        HirElseBranch::If(statement) => {
+            block_has_loop_control(&statement.then_block)
+                || statement
+                    .else_branch
+                    .as_ref()
+                    .map(else_has_loop_control)
+                    .unwrap_or(false)
+        }
     }
 }
 
