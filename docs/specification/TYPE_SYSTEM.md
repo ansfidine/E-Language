@@ -95,8 +95,11 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
 - Indexing accepts the integer family and `character`. Constant negative or
   out-of-range indices are compile-time errors (`E-T0027`); all other indices
   are checked at runtime against the static length (`E-R0010`).
-- Arrays are not assignable/copyable as whole values, do not decay to pointers,
-  and cannot be parameters or returns until an aggregate ABI is approved.
+- Arrays are value types: declaration/assignment copies are independent
+  (`T a[N] = b;`, `a = b;`). They do not decay to pointers.
+- Array parameters use explicit dimensions (`T name[N]`); array returns place
+  dimensions on the return type (`function T[N] f()`). They are passed/returned
+  by value using generated C wrapper structs (ADR-036).
 - Arrays containing pointers are rejected because null-pointer initialization
   is not defined (`E-T0031`).
 
@@ -111,17 +114,21 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
   structures. Pointer fields are rejected (`E-T0031`).
 - Field names are unique (`E-T0029`); unknown fields are `E-T0030`; member
   access on a non-structure is `E-T0034`.
-- Values copy on declaration/assignment. Initializer lists are positional and
-  must match the field count (`E-T0037`). Omitted initializers are recursively
-  zero-initialized (empty string included).
-- Structure comparison, structure parameters and structure returns are
-  rejected (`E-T0032` where applicable) until separately approved.
+- Values copy on declaration/assignment. Positional initializer lists must
+  match the field count (`E-T0037`). Named initialization
+  (`Point { x: 1, y: 2 }`) requires every field exactly once, in any source
+  order (`E-T0045`/`E-T0046`), and is materialized in source order. Omitted
+  initializers are recursively zero-initialized (empty string included).
+- Structures may be passed and returned by value (ADR-036). Structure
+  comparison remains unsupported.
 
 ## 5. Pointers (ADR-005/ADR-020)
 
 - `Pointer<T>` / `Pointeur<T>` with interned structural type identity.
-- `PointerAddress(x)` requires a variable/parameter lvalue of type `T`; taking
-  the address of arbitrary temporaries is rejected.
+- `PointerAddress(x)` accepts variables/parameters, structure fields and array
+  elements, including nested lvalues. Address-of temporaries is rejected
+  (`E-T0010`). Aggregate root provenance follows the lvalue chain; returning a
+  local field/element address is rejected.
 - `PointerValue(p)` requires `Pointer<T>` and yields a writable `T` lvalue.
 - Pointer assignment requires compatible (identical) pointer types; pointer
   conversions are rejected until specified.
@@ -191,8 +198,11 @@ Explicit only (`convertir<T>` / `convert<T>`):
   array length before the element is read or written.
 - A failed check prints a localized runtime diagnostic with `E-R0010`, the
   original EC source file/line and exits with status `1`.
-- Aggregate footprint is limited to 1 MiB for this implementation; larger
-  arrays/structures are rejected (`E-T0031`).
+- Aggregate footprint uses native size/alignment/padding accounting and is
+  limited to 64 KiB per value; larger arrays/structures are rejected
+  (`E-T0031`). Structures carry C17 `_Static_assert` size/offset checks.
+- Cumulative local/temporary storage is limited to 256 KiB per function
+  (`E-C0009`).
 - Default initialization emits C `{0}`, valid for nested arrays/structures;
   strings become `{NULL, 0}` and are displayed as empty without dereferencing
   the null pointer because the length is zero.
@@ -280,20 +290,21 @@ range, arithmetic operands, constant overflow, division by zero, conversions,
 pointer operations, display types, return validation, calls and assignment
 targets. French/English messages share codes, spans, severities and exit status.
 
-M07/DO009 type diagnostics use `E-T0024`…`E-T0042` for array length/arity/index,
+M07/DO009/DO010 type diagnostics use `E-T0024`…`E-T0046` for array
+length/arity/index,
 structures, fields, aggregate layout/use, missing scalar initialization and
 member access. M05 runtime failures use `E-R0001`…`E-R0009`; M07 adds
 `E-R0010` for array-bounds failure and `E-R0011` for an invalid runtime loop
 step. Runtime messages are localized and include
 the original EC file/line and exit status `1`. Native backend rejections use
-`E-C0001`…`E-C0008`. Compile-time and runtime diagnostics are explicitly
+`E-C0001`…`E-C0010`. Compile-time and runtime diagnostics are explicitly
 distinguished.
 
 ## 12. Pending decisions
 
 - Dynamic string ownership and allocation/deallocation (ADR-012 details).
-- Dynamic arrays/VLAs, array assignment/decay and pointer arrays.
-- Structure parameters/returns and other aggregate ABI decisions.
+- Dynamic arrays/VLAs and pointer arrays.
+- Pointer fields and null-pointer initialization.
 - Unions/enums/aliases (M09).
 - Null pointer semantics (`OQ-17`), pointer fields, pointer arithmetic/casts
   (`OQ-16`).

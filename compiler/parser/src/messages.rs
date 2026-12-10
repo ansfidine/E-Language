@@ -20,6 +20,7 @@ pub(crate) enum ExpectedWhat {
     CloseBracket,
     Semicolon,
     Equals,
+    Colon,
     OpenAngle,
     CloseAngle,
     Expression,
@@ -41,6 +42,7 @@ pub(crate) enum ParserMessage {
     UnsupportedTopLevelDeclaration,
     InvalidAssignmentTarget,
     IncorrectKeywordCapitalization { found: String, expected: String },
+    ExpressionTooComplex,
     NestingTooDeep,
 }
 
@@ -59,6 +61,7 @@ impl ParserMessage {
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::InvalidAssignmentTarget => "E-P0111",
             Self::IncorrectKeywordCapitalization { .. } => "E-P0112",
+            Self::ExpressionTooComplex => "E-P0113",
             Self::NestingTooDeep => "E-P0110",
         }
     }
@@ -119,6 +122,9 @@ impl ParserMessage {
             Self::IncorrectKeywordCapitalization { found, expected } => format!(
                 "incorrect keyword: {found}. Did you mean '{expected}'?"
             ),
+            Self::ExpressionTooComplex => {
+                "expression is too long or too complex to parse safely".to_string()
+            }
             Self::NestingTooDeep => {
                 "nesting too deep: expression, type or block nesting exceeds the compiler limit".to_string()
             }
@@ -163,6 +169,9 @@ impl ParserMessage {
             Self::IncorrectKeywordCapitalization { found, expected } => format!(
                 "Mot-clé incorrect : {found}. Vouliez-vous dire « {expected} » ?"
             ),
+            Self::ExpressionTooComplex => {
+                "l'expression est trop longue ou trop complexe pour être analysée sans risque".to_string()
+            }
             Self::NestingTooDeep => {
                 "imbrication trop profonde : la limite du compilateur pour les expressions, types ou blocs est dépassée".to_string()
             }
@@ -183,6 +192,7 @@ fn expected_english(what: ExpectedWhat) -> &'static str {
         ExpectedWhat::CloseBracket => "`]`",
         ExpectedWhat::Semicolon => "`;`",
         ExpectedWhat::Equals => "`=`",
+        ExpectedWhat::Colon => "`:`",
         ExpectedWhat::OpenAngle => "`<`",
         ExpectedWhat::CloseAngle => "`>`",
         ExpectedWhat::Expression => "an expression",
@@ -203,6 +213,7 @@ fn expected_french(what: ExpectedWhat) -> &'static str {
         ExpectedWhat::CloseBracket => "`]`",
         ExpectedWhat::Semicolon => "`;`",
         ExpectedWhat::Equals => "`=`",
+        ExpectedWhat::Colon => "`:`",
         ExpectedWhat::OpenAngle => "`<`",
         ExpectedWhat::CloseAngle => "`>`",
         ExpectedWhat::Expression => "une expression",

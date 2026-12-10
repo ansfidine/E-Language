@@ -1,6 +1,6 @@
 # ADR-031: Fixed-size arrays
 
-- **Status:** **Approved for M07** — Development Order 008 §6
+- **Status:** **Approved for M07** — Development Order 008 §6; aggregate ABI/copy/addressability extended by ADR-036/037
 - **Date:** 2026-12-12
 - **Related:** ADR-004, ADR-010, ADR-013, ADR-029
 

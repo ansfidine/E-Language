@@ -144,6 +144,12 @@ contract is confirmed and implemented in ADR-035.
 | `pas` | `step` | step marker | contextual keyword | loop header | implemented | DO009 | Ordinary identifier outside a loop header. |
 | `compter` | `counter` | implicit loop counter | contextual identifier | automatic loop body | implemented | DO009 | Ordinary identifier outside automatic loops; implicitly shadowed inside. |
 
+Canonical internal identities (never public keywords):
+`RangeStart` (`de`/`from`), `RangeEnd` (`a`/`to`), `RangeStep`
+(`pas`/`step`) and `ImplicitCounter` (`compter`/`counter`). Parser and semantic
+code retrieve these spellings from the registry; no contextual spelling pairs
+are hardcoded outside the registry.
+
 Collision policy (implemented and tested):
 
 - ordinary `counter`/`compter` identifiers are allowed outside automatic loops;

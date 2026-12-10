@@ -14,6 +14,7 @@ pub mod lexer;
 mod messages;
 pub mod token;
 
+pub use keywords::ContextualIdentity;
 pub use lexer::{
     decode_source, lex, lex_str, lex_str_with_options, lex_with_options, LexOptions, LexOutput,
 };

@@ -298,6 +298,12 @@ pub enum HirExprKind {
     InitializerList {
         elements: Vec<HirExpr>,
     },
+    /// Named structure initializer; field indices are resolved and entries are
+    /// stored in source order for deterministic materialization.
+    NamedInitializer {
+        struct_id: ec_types::StructId,
+        fields: Vec<(usize, HirInitializer)>,
+    },
     Parenthesized {
         inner: Box<HirExpr>,
     },

@@ -188,6 +188,17 @@ pub(crate) enum SemanticMessage {
     LoopCounterAddress {
         name: String,
     },
+    ExpressionTooComplex,
+    InitializerTooLarge {
+        found: usize,
+    },
+    DuplicateInitializerField {
+        field: String,
+    },
+    MissingInitializerField {
+        field: String,
+        structure: String,
+    },
 }
 
 impl SemanticMessage {
@@ -242,6 +253,10 @@ impl SemanticMessage {
             Self::InvalidLoopStepValue { .. } => "E-T0040",
             Self::LoopCounterReadOnly { .. } => "E-T0041",
             Self::LoopCounterAddress { .. } => "E-T0042",
+            Self::ExpressionTooComplex => "E-T0043",
+            Self::InitializerTooLarge { .. } => "E-T0044",
+            Self::DuplicateInitializerField { .. } => "E-T0045",
+            Self::MissingInitializerField { .. } => "E-T0046",
         }
     }
 
@@ -439,6 +454,18 @@ impl SemanticMessage {
             Self::LoopCounterAddress { name } => format!(
                 "the address of loop counter `{name}` cannot be taken inside the loop"
             ),
+            Self::ExpressionTooComplex => {
+                "expression is too deeply nested or too complex to analyze safely".to_string()
+            }
+            Self::InitializerTooLarge { found } => format!(
+                "initializer list has {found} elements, exceeding the compiler limit"
+            ),
+            Self::DuplicateInitializerField { field } => {
+                format!("initializer specifies field `{field}` more than once")
+            }
+            Self::MissingInitializerField { field, structure } => format!(
+                "named initializer for `{structure}` is missing field `{field}`"
+            ),
         }
     }
 
@@ -608,6 +635,18 @@ impl SemanticMessage {
             ),
             Self::LoopCounterAddress { name } => format!(
                 "l'adresse du compteur de boucle `{name}` ne peut pas être prise dans la boucle"
+            ),
+            Self::ExpressionTooComplex => {
+                "l'expression est trop imbriquée ou trop complexe pour être analysée sans risque".to_string()
+            }
+            Self::InitializerTooLarge { found } => format!(
+                "la liste d'initialisation contient {found} éléments, au-delà de la limite du compilateur"
+            ),
+            Self::DuplicateInitializerField { field } => {
+                format!("l'initialisation spécifie le champ `{field}` plusieurs fois")
+            }
+            Self::MissingInitializerField { field, structure } => format!(
+                "l'initialisation nommée de `{structure}` omet le champ `{field}`"
             ),
         }
     }

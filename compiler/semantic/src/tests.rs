@@ -1513,10 +1513,6 @@ fn aggregate_declarations_reject_invalid_shapes_and_initializers() {
             "@lang en;\nfunction main() { define integer x; return 0; }\n",
             "E-T0033",
         ),
-        (
-            "@lang en;\nfunction main() { define integer a[2] = {1, 2}; define integer b[2] = {3, 4}; a = b; return 0; }\n",
-            "E-T0032",
-        ),
     ];
     for (source, code) in cases {
         let output = analyze_source(source);
@@ -1558,14 +1554,6 @@ fn structure_declarations_and_members_are_validated() {
         (
             "@lang en;\nfunction main() { define Pointer<integer> values[2]; return 0; }\n",
             "E-T0031",
-        ),
-        (
-            "@lang en;\nstruct Point { integer x; }\nfunction integer copy(Point value) { return 0; }\nfunction main() { return 0; }\n",
-            "E-T0032",
-        ),
-        (
-            "@lang en;\nstruct Point { integer x; }\nfunction Point make() { define Point p = {1}; return p; }\nfunction main() { return 0; }\n",
-            "E-T0032",
         ),
     ];
     for (source, code) in cases {
@@ -1788,6 +1776,14 @@ fn simplified_loop_counter_types_and_steps_are_validated() {
             "E-S0001",
         ),
         (
+            "@lang en;\nfunction main() { loop (define byte b from 0 to 300) { display b; } return 0; }\n",
+            "E-T0015",
+        ),
+        (
+            "@lang en;\nfunction main() { define long limit = 3; loop (define integer i from 0 to limit) { display i; } return 0; }\n",
+            "E-T0002",
+        ),
+        (
             "@lang en;\nfunction main() { loop (from 0 to 2) { display counter; } display counter; return 0; }\n",
             "E-S0002",
         ),
@@ -1864,4 +1860,197 @@ fn a_structure_may_use_a_keyword_capitalization_variant_as_its_name() {
     );
     assert_clean(&output);
     assert!(output.types.structure_by_name("Entier").is_some());
+}
+
+#[test]
+fn simplified_loop_automatic_counter_binds_bilingually() {
+    let french = analyze_source(
+        "@lang fr;\nfonction principal() { boucle (de 1 a 3) { afficher compter; } returner 0; }\n",
+    );
+    let english = analyze_source(
+        "@lang en;\nfunction main() { loop (from 1 to 3) { display counter; } return 0; }\n",
+    );
+    assert_clean(&french);
+    assert_clean(&english);
+    for (output, expected_name) in [(&french, "compter"), (&english, "counter")] {
+        let function = find_function(output, "main").expect("main");
+        let loop_statement = function
+            .body
+            .statements
+            .iter()
+            .find_map(|statement| match statement {
+                HirStmt::SimplifiedLoop(statement) => Some(statement),
+                _ => None,
+            })
+            .expect("simplified loop");
+        assert!(loop_statement.implicit_counter);
+        assert_eq!(loop_statement.counter_name, expected_name);
+        let display = loop_statement
+            .body
+            .statements
+            .iter()
+            .find_map(|statement| match statement {
+                HirStmt::Display(expression) => Some(expression),
+                _ => None,
+            })
+            .expect("display counter");
+        assert!(matches!(
+            &display.kind,
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if *symbol == loop_statement.counter
+        ));
+    }
+}
+
+#[test]
+fn simplified_loop_pointer_provenance_handles_nesting() {
+    let output = analyze_source(
+        r#"@lang en;
+function Pointer<integer> pick(integer outer, integer inner, Pointer<integer> external) {
+    define integer local = 1;
+    define Pointer<integer> result = external;
+    loop (from 0 to outer) {
+        loop (from 0 to inner) {
+            result = PointerAddress(local);
+            if (counter == 0) { continue; }
+            result = external;
+        }
+        if (counter == 0) { break; }
+        result = external;
+    }
+    return result;
+}
+"#,
+    );
+    assert_has_code(&output, "E-T0010");
+}
+
+#[test]
+fn semantic_expression_depth_has_a_controlled_limit() {
+    let mut expression = String::from("0");
+    for _ in 0..220 {
+        expression.push_str(" + 1");
+    }
+    let source = format!("@lang en;\nfunction main() {{ display {expression}; return 0; }}\n");
+    let output = analyze_source(&source);
+    assert_has_code(&output, "E-T0043");
+}
+
+#[test]
+fn excessive_structure_nesting_is_rejected_by_layout_analysis() {
+    let mut source = String::from("@lang en;\nstruct S0 { integer value; }\n");
+    for index in 1..70 {
+        source.push_str(&format!("struct S{index} {{ S{} field; }}\n", index - 1));
+    }
+    source.push_str("function main() { return 0; }\n");
+    let output = analyze_source(&source);
+    assert_has_code(&output, "E-T0031");
+}
+
+#[test]
+fn aggregate_parameters_returns_array_copy_and_named_initializers_type_check() {
+    let output = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function Point make(integer value) { return Point { y: value + 1, x: value }; }
+function integer sum(Point point) { return point.x + point.y; }
+function integer[3] triple(integer value) {
+    define integer values[3] = {value, value * 2, value * 3};
+    return values;
+}
+function integer first(integer values[3]) { return values[0]; }
+function main() {
+    define Point firstPoint = make(1);
+    define Point secondPoint = firstPoint;
+    secondPoint.x = 9;
+    define integer values[3] = triple(2);
+    define integer copy[3] = values;
+    copy[0] = 99;
+    return sum(firstPoint) + first(values) + copy[0];
+}
+"#,
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let sum = find_define(&function.body, "firstPoint").expect("firstPoint");
+    assert!(output.types.is_struct(sum.ty));
+    let values = find_define(&function.body, "values").expect("values");
+    assert!(output.types.is_array(values.ty));
+}
+
+#[test]
+fn named_structure_initializers_validate_fields() {
+    let cases = [
+        (
+            "@lang en;\nstruct Point { integer x; integer y; }\nfunction main() { define Point p = Point { x: 1, x: 2 }; return 0; }\n",
+            "E-T0045",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; integer y; }\nfunction main() { define Point p = Point { x: 1 }; return 0; }\n",
+            "E-T0046",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define Point p = Point { y: 1 }; return 0; }\n",
+            "E-T0030",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nstruct Other { integer x; }\nfunction main() { define Point p = Other { x: 1 }; return 0; }\n",
+            "E-T0002",
+        ),
+        (
+            "@lang en;\nstruct Point { integer x; }\nfunction main() { define Point p = Point { x: true }; return 0; }\n",
+            "E-T0002",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn aggregate_fields_and_elements_are_addressable_with_lifetime_checks() {
+    let accepted = analyze_source(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function main() {
+    define Point point = {1, 2};
+    define integer values[2] = {3, 4};
+    define Pointer<integer> field = PointerAddress(point.y);
+    define Pointer<integer> element = PointerAddress(values[1]);
+    PointerValue(field) = 7;
+    PointerValue(element) = 8;
+    display point.y + values[1];
+    return 0;
+}
+"#,
+    );
+    assert_clean(&accepted);
+
+    let local_field = analyze_source(
+        "@lang en;\nstruct Point { integer x; }\nfunction Pointer<integer> escape() { define Point point = {1}; return PointerAddress(point.x); }\n",
+    );
+    assert_has_code(&local_field, "E-T0010");
+
+    let local_element = analyze_source(
+        "@lang en;\nfunction Pointer<integer> escape() { define integer values[2] = {1, 2}; return PointerAddress(values[1]); }\n",
+    );
+    assert_has_code(&local_element, "E-T0010");
+
+    let through_local_pointer = analyze_source(
+        "@lang en;\nstruct Point { integer x; }\nfunction Pointer<integer> escape() { define Point point = {1}; define Pointer<Point> pointer = PointerAddress(point); return PointerAddress(PointerValue(pointer).x); }\n",
+    );
+    assert_has_code(&through_local_pointer, "E-T0010");
+
+    let temporary = analyze_source(
+        "@lang en;\nstruct Point { integer x; }\nfunction Point make() { return Point { x: 1 }; }\nfunction Pointer<integer> escape() { return PointerAddress(make().x); }\n",
+    );
+    assert_has_code(&temporary, "E-T0010");
+
+    let caller_owned = analyze_source(
+        "@lang en;\nstruct Point { integer x; }\nfunction Pointer<integer> field(Pointer<Point> point) { return PointerAddress(PointerValue(point).x); }\n",
+    );
+    assert_clean(&caller_owned);
 }

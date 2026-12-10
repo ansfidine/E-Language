@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
-use ec_lexer::{keywords, LanguageMode};
+use ec_lexer::{keywords, ContextualIdentity, LanguageMode};
 use ec_types::{
     FunctionSignature, Primitive, StructField, TypeId, TypeKind, TypeTable, MAX_AGGREGATE_BYTES,
 };
@@ -27,6 +27,13 @@ use crate::hir::{
 use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
+
+/// Conservative semantic expression-recursion limit. The CLI also uses a
+/// larger worker stack; this keeps pathological inputs deterministic.
+const MAX_EXPRESSION_DEPTH: usize = 192;
+
+/// Maximum initializer elements accepted for one aggregate declaration.
+const MAX_INITIALIZER_ELEMENTS: usize = 4096;
 
 /// Semantic-analysis options.
 #[derive(Debug, Clone, Copy, Default)]
@@ -115,6 +122,7 @@ struct Analyzer {
     pointer_origins: HashMap<SymbolId, PointerOrigin>,
     loop_depth: usize,
     structures: HashMap<String, TypeId>,
+    expr_depth: usize,
 }
 
 impl Analyzer {
@@ -140,6 +148,7 @@ impl Analyzer {
             pointer_origins: HashMap::new(),
             loop_depth: 0,
             structures: HashMap::new(),
+            expr_depth: 0,
         }
     }
 
@@ -396,52 +405,29 @@ impl Analyzer {
         );
         let mut param_types = Vec::with_capacity(function.params.len());
         for param in &function.params {
-            let mut ty = self.lower_type(&param.ty);
-            if self.types.is_struct(ty) {
+            let base = self.lower_type(&param.ty);
+            let ty = self.apply_array_dimensions(base, &param.array_dimensions);
+            if param.is_array && param.array_dimensions.is_empty() && !function.is_entry_point {
                 self.report(
                     SemanticMessage::InvalidAggregateUse {
-                        found: self.type_name(ty),
+                        found: "unbounded array parameter".to_string(),
                     },
                     param.ty.span,
                 );
-                ty = self.types.error();
-            }
-            // `type name[]` is reserved for the entry-point argument vector;
-            // aggregate parameters require an owner-approved ABI.
-            if param.is_array && !function.is_entry_point {
-                self.report(
-                    SemanticMessage::InvalidAggregateUse {
-                        found: "array parameter".to_string(),
-                    },
-                    param.ty.span,
-                );
-                ty = self.types.error();
+                param_types.push(self.types.error());
+                continue;
             }
             param_types.push(ty);
         }
         let return_type = if function.is_entry_point {
             self.types.primitive(Primitive::Integer)
         } else {
-            let ty = function
+            let base = function
                 .return_type
                 .as_ref()
                 .map(|syntax| self.lower_type(syntax))
                 .unwrap_or_else(|| self.types.error());
-            if self.types.is_aggregate(ty) {
-                self.report(
-                    SemanticMessage::InvalidAggregateUse {
-                        found: self.type_name(ty),
-                    },
-                    function
-                        .return_type
-                        .as_ref()
-                        .map(|syntax| syntax.span)
-                        .unwrap_or(function.name_span),
-                );
-                self.types.error()
-            } else {
-                ty
-            }
+            self.apply_array_dimensions(base, &function.return_array_dimensions)
         };
         self.signatures.insert(
             symbol,
@@ -783,16 +769,6 @@ impl Analyzer {
             return self.check_initializer_list(ty, elements, *span, scope);
         }
 
-        if self.types.is_array(ty) {
-            self.report(
-                SemanticMessage::InvalidAggregateUse {
-                    found: self.type_name(ty),
-                },
-                value.span(),
-            );
-            return HirInitializer::None;
-        }
-
         let checked = self.check_expr(value, scope, Some(ty));
         let checked = self.coerce(checked, ty, TypeContext::Initializer, value.span());
         HirInitializer::Expr(checked)
@@ -805,6 +781,15 @@ impl Analyzer {
         span: Span,
         scope: ScopeId,
     ) -> HirInitializer {
+        if elements.len() > MAX_INITIALIZER_ELEMENTS {
+            self.report(
+                SemanticMessage::InitializerTooLarge {
+                    found: elements.len(),
+                },
+                span,
+            );
+            return HirInitializer::None;
+        }
         let Some(kind) = self.types.kind(ty) else {
             return HirInitializer::None;
         };
@@ -879,15 +864,6 @@ impl Analyzer {
                     found: self.type_name(ty),
                 },
                 *span,
-            );
-            return HirInitializer::None;
-        }
-        if self.types.is_array(ty) {
-            self.report(
-                SemanticMessage::InvalidAggregateUse {
-                    found: self.type_name(ty),
-                },
-                element.span(),
             );
             return HirInitializer::None;
         }
@@ -1117,10 +1093,9 @@ impl Analyzer {
         let (counter_name, counter_span, implicit_counter) = match &statement.counter {
             Some(counter) => (counter.name.clone(), counter.name_span, false),
             None => (
-                match self.language() {
-                    LanguageMode::French => "compter".to_string(),
-                    LanguageMode::English => "counter".to_string(),
-                },
+                keywords::contextual_spelling(self.language(), ContextualIdentity::ImplicitCounter)
+                    .unwrap_or("counter")
+                    .to_string(),
                 statement.loop_span,
                 true,
             ),
@@ -1249,14 +1224,6 @@ impl Analyzer {
                 } else {
                     type_id.unwrap_or_else(|| self.types.error())
                 };
-                if self.types.is_array(ty) {
-                    self.report(
-                        SemanticMessage::InvalidAggregateUse {
-                            found: self.type_name(ty),
-                        },
-                        *span,
-                    );
-                }
                 (
                     HirAssignTarget::Variable {
                         name: name.clone(),
@@ -1305,14 +1272,6 @@ impl Analyzer {
                 }
                 let checked = self.check_expr(expression, scope, None);
                 let ty = checked.ty;
-                if self.types.is_array(ty) {
-                    self.report(
-                        SemanticMessage::InvalidAggregateUse {
-                            found: self.type_name(ty),
-                        },
-                        *span,
-                    );
-                }
                 (
                     HirAssignTarget::Expression {
                         expression: checked,
@@ -1328,6 +1287,22 @@ impl Analyzer {
     // --- Expressions -------------------------------------------------------
 
     fn check_expr(
+        &mut self,
+        expression: &ast::Expr,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        if self.expr_depth >= MAX_EXPRESSION_DEPTH {
+            self.report(SemanticMessage::ExpressionTooComplex, expression.span());
+            return self.error_expr(expression.span());
+        }
+        self.expr_depth += 1;
+        let result = self.check_expr_inner(expression, scope, expected);
+        self.expr_depth -= 1;
+        result
+    }
+
+    fn check_expr_inner(
         &mut self,
         expression: &ast::Expr,
         scope: ScopeId,
@@ -1507,6 +1482,107 @@ impl Analyzer {
                 );
                 self.error_expr(*span)
             }
+            ast::Expr::NamedInitializer {
+                type_name,
+                type_span,
+                fields,
+                span,
+            } => {
+                self.check_named_initializer(type_name, *type_span, fields, *span, expected, scope)
+            }
+        }
+    }
+
+    fn check_named_initializer(
+        &mut self,
+        type_name: &str,
+        type_span: Span,
+        fields: &[ast::NamedField],
+        span: Span,
+        expected: Option<TypeId>,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let Some(struct_ty) = self.structures.get(type_name).copied() else {
+            let suggestion =
+                keywords::type_case_variant(self.language(), type_name).map(str::to_string);
+            self.report(
+                SemanticMessage::UnknownStructure {
+                    name: type_name.to_string(),
+                    suggestion,
+                },
+                type_span,
+            );
+            return self.error_expr(span);
+        };
+        let Some(struct_id) = self.types.struct_id(struct_ty) else {
+            return self.error_expr(span);
+        };
+        if let Some(expected) = expected {
+            if !self.types.is_error(expected) && expected != struct_ty {
+                let found = self.type_name(struct_ty);
+                let expected_name = self.type_name(expected);
+                self.report(
+                    SemanticMessage::IncompatibleTypes {
+                        found,
+                        expected: expected_name,
+                        context: TypeContext::Initializer,
+                    },
+                    type_span,
+                );
+            }
+        }
+        let Some(structure) = self.types.structure_info(struct_id) else {
+            return self.error_expr(span);
+        };
+        let structure_name = structure.name.clone();
+        let field_info = structure.fields.clone();
+        let mut seen = std::collections::HashSet::new();
+        let mut resolved = Vec::new();
+        for field in fields {
+            if !seen.insert(field.name.clone()) {
+                self.report(
+                    SemanticMessage::DuplicateInitializerField {
+                        field: field.name.clone(),
+                    },
+                    field.name_span,
+                );
+                continue;
+            }
+            let Some((index, info)) = self
+                .types
+                .struct_field(struct_id, &field.name)
+                .map(|(index, info)| (index, info.clone()))
+            else {
+                self.report(
+                    SemanticMessage::UnknownField {
+                        field: field.name.clone(),
+                        structure: structure_name.clone(),
+                    },
+                    field.name_span,
+                );
+                continue;
+            };
+            let initializer = self.check_initializer_value(info.ty, &field.value, scope);
+            resolved.push((index, initializer));
+        }
+        for info in &field_info {
+            if !seen.contains(&info.name) {
+                self.report(
+                    SemanticMessage::MissingInitializerField {
+                        field: info.name.clone(),
+                        structure: structure_name.clone(),
+                    },
+                    type_span,
+                );
+            }
+        }
+        HirExpr {
+            kind: HirExprKind::NamedInitializer {
+                struct_id,
+                fields: resolved,
+            },
+            ty: struct_ty,
+            span,
         }
     }
 
@@ -2158,65 +2234,43 @@ impl Analyzer {
     }
 
     fn check_address(&mut self, operand: &ast::Expr, span: Span, scope: ScopeId) -> HirExpr {
-        match operand {
-            ast::Expr::Identifier {
-                name,
-                span: operand_span,
-            } => {
-                let Some(symbol) = self.resolve(scope, name, *operand_span) else {
-                    return self.error_expr(span);
-                };
-                let (kind, type_id) = match self.symbols.symbol(symbol) {
-                    Some(symbol) => (symbol.kind, symbol.type_id),
-                    None => (SymbolKind::Variable, None),
-                };
-                if kind == SymbolKind::LoopCounter {
-                    self.report(
-                        SemanticMessage::LoopCounterAddress { name: name.clone() },
-                        *operand_span,
-                    );
-                    return self.error_expr(span);
-                }
-                if !matches!(kind, SymbolKind::Variable | SymbolKind::Parameter) {
-                    self.report(
-                        SemanticMessage::InvalidPointerOperation {
-                            problem: PointerProblem::AddressOfTemporary,
-                        },
-                        *operand_span,
-                    );
-                    return self.error_expr(span);
-                }
-                let ty = type_id.unwrap_or_else(|| self.types.error());
-                if self.types.is_error(ty) {
-                    return self.error_expr(span);
-                }
-                let operand = HirExpr {
-                    kind: HirExprKind::Identifier {
-                        name: name.clone(),
-                        symbol: Some(symbol),
-                    },
-                    ty,
-                    span: *operand_span,
-                };
-                let pointer = self.types.pointer(ty);
-                HirExpr {
-                    kind: HirExprKind::PointerAddress {
-                        operand: Box::new(operand),
-                    },
-                    ty: pointer,
-                    span,
-                }
+        if !ast_is_lvalue(operand) {
+            let _ = self.check_expr(operand, scope, None);
+            self.report(
+                SemanticMessage::InvalidPointerOperation {
+                    problem: PointerProblem::AddressOfTemporary,
+                },
+                operand.span(),
+            );
+            return self.error_expr(span);
+        }
+        let operand = self.check_expr(operand, scope, None);
+        if self.types.is_error(operand.ty) {
+            return self.error_expr(span);
+        }
+        if let Some(symbol) = self.lvalue_root_symbol(&operand) {
+            if self
+                .symbols
+                .symbol(symbol)
+                .map(|symbol| symbol.kind == SymbolKind::LoopCounter)
+                .unwrap_or(false)
+            {
+                let name = self
+                    .symbols
+                    .symbol(symbol)
+                    .map(|symbol| symbol.name.clone())
+                    .unwrap_or_default();
+                self.report(SemanticMessage::LoopCounterAddress { name }, span);
+                return self.error_expr(span);
             }
-            _ => {
-                let _ = self.check_expr(operand, scope, None);
-                self.report(
-                    SemanticMessage::InvalidPointerOperation {
-                        problem: PointerProblem::AddressOfTemporary,
-                    },
-                    operand.span(),
-                );
-                self.error_expr(span)
-            }
+        }
+        let pointer = self.types.pointer(operand.ty);
+        HirExpr {
+            kind: HirExprKind::PointerAddress {
+                operand: Box::new(operand),
+            },
+            ty: pointer,
+            span,
         }
     }
 
@@ -2255,15 +2309,46 @@ impl Analyzer {
         }
     }
 
+    fn lvalue_root_symbol(&self, expression: &HirExpr) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => Some(*symbol),
+            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
+                self.lvalue_root_symbol(base)
+            }
+            HirExprKind::PointerValue { operand } => self.pointer_pointee_symbol(operand),
+            HirExprKind::Parenthesized { inner } => self.lvalue_root_symbol(inner),
+            _ => None,
+        }
+    }
+
+    fn lvalue_root_symbol_in(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => Some(*symbol),
+            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
+                self.lvalue_root_symbol_in(base, state)
+            }
+            HirExprKind::PointerValue { operand } => self.pointer_pointee_in(operand, state),
+            HirExprKind::Parenthesized { inner } => self.lvalue_root_symbol_in(inner, state),
+            _ => None,
+        }
+    }
+
     fn pointer_origin_of(&self, expression: &HirExpr) -> PointerOrigin {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier {
-                    symbol: Some(symbol),
-                    ..
-                } => PointerOrigin::Local(*symbol),
-                _ => PointerOrigin::Unknown,
-            },
+            HirExprKind::PointerAddress { operand } => self
+                .lvalue_root_symbol(operand)
+                .map(PointerOrigin::Local)
+                .unwrap_or(PointerOrigin::Unknown),
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -2287,13 +2372,7 @@ impl Analyzer {
     /// `expression`, when the pointer provenance is an address-of local.
     fn pointer_pointee_symbol(&self, expression: &HirExpr) -> Option<SymbolId> {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier {
-                    symbol: Some(symbol),
-                    ..
-                } => Some(*symbol),
-                _ => None,
-            },
+            HirExprKind::PointerAddress { operand } => self.lvalue_root_symbol(operand),
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -2312,13 +2391,10 @@ impl Analyzer {
         state: &HashMap<SymbolId, PointerOrigin>,
     ) -> PointerOrigin {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier {
-                    symbol: Some(symbol),
-                    ..
-                } => PointerOrigin::Local(*symbol),
-                _ => PointerOrigin::Unknown,
-            },
+            HirExprKind::PointerAddress { operand } => self
+                .lvalue_root_symbol(operand)
+                .map(PointerOrigin::Local)
+                .unwrap_or(PointerOrigin::Unknown),
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -2342,13 +2418,7 @@ impl Analyzer {
         state: &HashMap<SymbolId, PointerOrigin>,
     ) -> Option<SymbolId> {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier {
-                    symbol: Some(symbol),
-                    ..
-                } => Some(*symbol),
-                _ => None,
-            },
+            HirExprKind::PointerAddress { operand } => self.lvalue_root_symbol_in(operand, state),
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -2792,19 +2862,21 @@ impl Analyzer {
     /// calls. Indirect escapes through assignments are handled by provenance.
     fn escapes_local_address(&self, expression: &HirExpr) -> bool {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier {
-                    symbol: Some(symbol),
-                    ..
-                } => self
-                    .symbols
-                    .symbol(*symbol)
-                    .map(|symbol| {
-                        matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
-                    })
-                    .unwrap_or(false),
-                _ => self.escapes_local_address(operand),
-            },
+            HirExprKind::PointerAddress { operand } => {
+                if let Some(symbol) = self.lvalue_root_symbol(operand) {
+                    self.symbols
+                        .symbol(symbol)
+                        .map(|symbol| {
+                            matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
+                        })
+                        .unwrap_or(false)
+                } else {
+                    self.escapes_local_address(operand)
+                }
+            }
+            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
+                self.escapes_local_address(base)
+            }
             HirExprKind::Unary { operand, .. } => self.escapes_local_address(operand),
             HirExprKind::Binary { left, right, .. } => {
                 self.escapes_local_address(left) || self.escapes_local_address(right)

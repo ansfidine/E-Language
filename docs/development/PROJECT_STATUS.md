@@ -1,9 +1,9 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/do009-case-keywords` from M07
-`931157f` (DO008 aggregates; M06 corrections at `74b4d96`; M05 hardening
-baseline `be3c276`)
+**Branch of record for this work:** `feature/do010-correctness` from DO009
+`537296a` (M07 `931157f`; M06 corrections `74b4d96`; M05 hardening
+`be3c276`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -12,7 +12,10 @@ checked runtime, native execution) + DO007 hardening + M06 (conditions,
 comparisons, logical operators, loops, break/continue, definite returns) +
 DO008 M06 corrections + M07 (fixed arrays, checked bounds, structures, nested
 aggregates, student-management example) + DO009 (case-sensitive vocabulary,
-centralized registry, simplified `boucle`/`loop` iteration).
+centralized registry, simplified `boucle`/`loop` iteration) + DO010
+(correctness recovery, aggregate initialization/storage/layout/resource
+controls, by-value aggregate ABI, named initialization, addressable fields and
+elements).
 
 ## 1. Snapshot
 
@@ -23,21 +26,23 @@ centralized registry, simplified `boucle`/`loop` iteration).
 | Console output vs file writing | Separated (ADR-016) | `afficher`/`display` implemented; `ecrire`/`write` rejected with `E-P0109` |
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
-| Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 10 unit tests |
-| Bilingual lexer | Done (M02/M06/M07/DO009 vocabulary, 43 keywords) | `ec-lexer`, 76 unit tests + 5 parity tests; centralized classified registry |
+| Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 12 unit tests |
+| Bilingual lexer | Done (M02/M06/M07/DO009 vocabulary, 43 keywords) | `ec-lexer`, 77 unit tests + 5 parity tests; centralized classified registry |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 46 native tests |
-| Parser / AST (M03, M03.1, M04.2, M07, DO009) | **Implemented** | `ec-ast` + `ec-parser`; 44 unit tests + 8 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (102 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns, arrays/structures, simplified-loop counters/steps |
-| C17 backend (M05/M06/M07/DO009) | **Implemented (supported subset)** | `ec-codegen` (24 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, aggregates, bounds/step checks, simplified loops, source mapping |
-| Native execution | **Implemented and tested locally** | 59 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, aggregates, simplified iteration, runtime traps |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 68 native tests |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010) | **Implemented** | `ec-ast` + `ec-parser`; 46 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010) | **Implemented (supported subset)** | `ec-types` (6 tests) + `ec-semantic` (109 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability |
+| C17 backend (M05/M06/M07/DO009/DO010) | **Implemented (supported subset)** | `ec-codegen` (30 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, source mapping |
+| Native execution | **Implemented and tested locally** | 68 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
+| Aggregate correctness (DO010) | **Implemented** | Ordered initialization, lvalue location temporaries, native layout/limits, resource controls, recovery reporting, ADR-038 |
+| Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
-| Specification | Draft v0.3 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-035 | `docs/adr/` |
+| Specification | Draft v0.4 (implemented subset documented) | `docs/specification/` |
+| ADRs | ADR-001 … ADR-038 | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
@@ -46,13 +51,13 @@ Quality gates — all passing locally at the M07 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  372 tests PASS
+cargo test --workspace                                  401 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 1 CLI unit, 59 native execution, 24 codegen
-unit, 10 diagnostics unit, 76 lexer unit, 5 lexer parity, 44 parser unit,
-8 parser bilingual parity, 102 semantic unit, 5 type-table unit.
+Test detail: 38 CLI integration, 1 CLI unit, 68 native execution, 30 codegen
+unit, 12 diagnostics unit, 77 lexer unit, 5 lexer parity, 46 parser unit,
+9 parser bilingual parity, 109 semantic unit, 6 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -227,6 +232,29 @@ unit, 10 diagnostics unit, 76 lexer unit, 5 lexer parity, 44 parser unit,
   preserves staging and the backup recovery path; commit cleanup failures warn
   without deleting artifacts.
 - **Tests:** 322 total at the correction gate.
+
+### DO010 — Correctness recovery and aggregate completion
+
+- **Scope reconciliation:** the exact owner answer “M07 aggregates satisfy
+  Phase B (Recommended)” is recorded; it did not cancel mandatory corrections
+  or aggregate sections 9–20. See `DO009_SCOPE_RECONCILIATION.md`.
+- **Ordered initialization:** aggregate declarations zero-initialize, then
+  materialize each initializer left-to-right exactly once; named fields use
+  source order.
+- **Storage locations:** index expressions evaluate once into temporaries,
+  bounds checks are immediate, nested indices resolve inner-to-outer, and
+  assignment targets resolve before RHS evaluation.
+- **Layout/limits:** native size/alignment/padding, C17 static asserts, 64 KiB
+  aggregate limit, 256 KiB function storage (`E-C0009`), resource caps and
+  truncated diagnostics.
+- **Artifact recovery:** both executable and generated-C recovery paths reported.
+- **Vocabulary hardening:** contextual identities (`RangeStart`, `RangeEnd`,
+  `RangeStep`, `ImplicitCounter`) retrieve spellings from the registry.
+- **Aggregate completion:** array/structure value copy, by-value parameters and
+  returns, named initialization and addressable fields/elements under explicit
+  owner approval.
+- **Tests:** 401 total; all 372 DO009 baseline tests preserved.
+- **CI:** pending push of `feature/do010-correctness`.
 
 ### DO009 — Case sensitivity, keyword registry and simplified iteration
 
@@ -478,9 +506,9 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review of DO009 case sensitivity, the registry and the
-   simplified-iteration slice.
-2. Commit/push DO009 and verify CI on Ubuntu, macOS and Windows.
+1. Owner/architect review of DO010 correctness recovery and aggregate
+   completion.
+2. Commit/push DO010 and verify CI on Ubuntu, macOS and Windows.
 3. Review and merge the stacked PRs in order after explicit authorization; no
    merge has been performed. Retarget each PR to `develop` after the preceding
    merge and re-run CI.

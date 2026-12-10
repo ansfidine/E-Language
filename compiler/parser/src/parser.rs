@@ -18,11 +18,11 @@
 use ec_ast::{
     ArrayDimension, AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt,
     DisplayStmt, DoWhileStmt, ElseBranch, Expr, FieldDecl, ForInitializer, ForStmt, FunctionDecl,
-    IfStmt, IncludeDecl, Item, LoopCounterDecl, Param, Program, ReturnStmt, SimplifiedLoopStmt,
-    Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
+    IfStmt, IncludeDecl, Item, LoopCounterDecl, NamedField, Param, Program, ReturnStmt,
+    SimplifiedLoopStmt, Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
-use ec_lexer::{keywords, LanguageMode, Token, TokenKind};
+use ec_lexer::{keywords, ContextualIdentity, LanguageMode, Token, TokenKind};
 
 use crate::messages::{describe_token, ExpectedWhat, ParserMessage};
 
@@ -31,6 +31,11 @@ use crate::messages::{describe_token, ExpectedWhat, ParserMessage};
 /// The parser is recursive; this guard turns stack exhaustion into a stable
 /// localized diagnostic (`E-P0110`) instead of a crash.
 const MAX_NESTING_DEPTH: usize = 96;
+
+/// Maximum operators in one binary chain and elements in one initializer list.
+/// These caps keep AST construction and later traversal bounded.
+const MAX_BINARY_CHAIN: usize = 256;
+const MAX_INITIALIZER_ELEMENTS: usize = 4096;
 
 /// Result of parsing a token stream.
 #[derive(Debug)]
@@ -202,6 +207,20 @@ impl<'s> Parser<'s> {
             span,
         );
         self.bump();
+        true
+    }
+
+    fn report_keyword_variant_matching(&mut self, kind: &TokenKind) -> bool {
+        let Some(expected_spelling) = keywords::spelling(self.language, kind) else {
+            return false;
+        };
+        let Some((expected, _)) = self.keyword_variant() else {
+            return false;
+        };
+        if expected != expected_spelling {
+            return false;
+        }
+        self.report_keyword_variant();
         true
     }
 
@@ -384,14 +403,18 @@ impl<'s> Parser<'s> {
     fn parse_function(&mut self) -> Option<FunctionDecl> {
         let start = self.bump()?.span;
 
-        let (name, name_span, is_entry_point, return_type) = if matches!(
+        let (name, name_span, is_entry_point, return_type, return_array_dimensions) = if matches!(
             self.peek().map(|token| &token.kind),
             Some(TokenKind::EntryPoint)
         ) {
             let token = self.bump()?;
-            ("main".to_string(), token.span, true, None)
+            ("main".to_string(), token.span, true, None, Vec::new())
         } else {
             let Some(return_type) = self.parse_type() else {
+                self.synchronize_item();
+                return None;
+            };
+            let Some(return_array_dimensions) = self.parse_array_dimensions() else {
                 self.synchronize_item();
                 return None;
             };
@@ -399,7 +422,13 @@ impl<'s> Parser<'s> {
                 self.synchronize_item();
                 return None;
             };
-            (name, name_span, false, Some(return_type))
+            (
+                name,
+                name_span,
+                false,
+                Some(return_type),
+                return_array_dimensions,
+            )
         };
 
         let Some(_open) = self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen) else {
@@ -422,6 +451,7 @@ impl<'s> Parser<'s> {
             name_span,
             params,
             return_type,
+            return_array_dimensions,
             body,
             span,
         })
@@ -448,12 +478,31 @@ impl<'s> Parser<'s> {
             let ty = self.parse_type()?;
             let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
             let mut is_array = false;
+            let mut array_dimensions = Vec::new();
             let mut end = name_span.end;
             if self.check(&TokenKind::OpenBracket) {
-                self.bump();
-                let close = self.expect(TokenKind::CloseBracket, ExpectedWhat::CloseBracket)?;
                 is_array = true;
-                end = close.span.end;
+                let open = self.bump()?.span;
+                if self.check(&TokenKind::CloseBracket) {
+                    let close = self.bump()?.span;
+                    end = close.end;
+                } else {
+                    loop {
+                        let value = self.parse_expr()?;
+                        let close =
+                            self.expect(TokenKind::CloseBracket, ExpectedWhat::CloseBracket)?;
+                        array_dimensions.push(ArrayDimension {
+                            value,
+                            span: Span::new(open.start, close.span.end),
+                        });
+                        end = close.span.end;
+                        if self.check(&TokenKind::OpenBracket) {
+                            self.bump();
+                            continue;
+                        }
+                        break;
+                    }
+                }
             }
             params.push(Param {
                 name,
@@ -461,6 +510,7 @@ impl<'s> Parser<'s> {
                 span: Span::new(ty.span.start, end),
                 ty,
                 is_array,
+                array_dimensions,
             });
             if self.check(&TokenKind::Comma) {
                 self.bump();
@@ -822,24 +872,29 @@ impl<'s> Parser<'s> {
         self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
         let counter = if self.check(&TokenKind::Define) {
             let declaration_start = self.bump()?.span;
-            let ty = self.parse_type()?;
-            let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
-            let declaration_span = Span::new(declaration_start.start, name_span.end);
-            self.expect_loop_word("de", "from")?;
-            Some(LoopCounterDecl {
-                ty,
-                name,
-                name_span,
-                span: declaration_span,
-            })
+            let counter = self.parse_loop_counter(declaration_start)?;
+            self.expect_contextual(ContextualIdentity::RangeStart)?;
+            Some(counter)
+        } else if self.report_keyword_variant_matching(&TokenKind::Define) {
+            let declaration_start = self.peek_span();
+            let counter = self.parse_loop_counter(declaration_start)?;
+            self.expect_contextual(ContextualIdentity::RangeStart)?;
+            Some(counter)
         } else {
-            self.expect_loop_word("de", "from")?;
+            self.expect_contextual(ContextualIdentity::RangeStart)?;
             None
         };
         let start = self.parse_expr()?;
-        self.expect_loop_word("a", "to")?;
+        self.expect_contextual(ContextualIdentity::RangeEnd)?;
         let end = self.parse_expr()?;
-        let step = if self.at_loop_word("pas", "step") {
+        let step = if self.at_contextual(ContextualIdentity::RangeStep) {
+            self.bump();
+            Some(self.parse_expr()?)
+        } else if self
+            .contextual_variant(ContextualIdentity::RangeStep)
+            .is_some()
+        {
+            self.report_contextual_variant(ContextualIdentity::RangeStep);
             self.bump();
             Some(self.parse_expr()?)
         } else {
@@ -859,52 +914,67 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn loop_word(&self, french: &'static str, english: &'static str) -> &'static str {
-        match self.language {
-            LanguageMode::French => french,
-            LanguageMode::English => english,
-        }
+    fn parse_loop_counter(&mut self, declaration_start: Span) -> Option<LoopCounterDecl> {
+        let ty = self.parse_type()?;
+        let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+        Some(LoopCounterDecl {
+            ty,
+            name,
+            name_span,
+            span: Span::new(declaration_start.start, name_span.end),
+        })
     }
 
-    fn at_loop_word(&self, french: &'static str, english: &'static str) -> bool {
+    fn contextual_spelling(&self, identity: ContextualIdentity) -> &'static str {
+        keywords::contextual_spelling(self.language, identity).unwrap_or("?")
+    }
+
+    fn at_contextual(&self, identity: ContextualIdentity) -> bool {
         self.peek()
             .map(|token| {
                 matches!(token.kind, TokenKind::Identifier)
-                    && self.text(token.span) == self.loop_word(french, english)
+                    && self.text(token.span) == self.contextual_spelling(identity)
             })
             .unwrap_or(false)
     }
 
-    fn expect_loop_word(&mut self, french: &'static str, english: &'static str) -> Option<Span> {
-        let expected = self.loop_word(french, english);
-        if self.at_loop_word(french, english) {
+    fn contextual_variant(&self, identity: ContextualIdentity) -> Option<String> {
+        let token = self.peek()?;
+        if !matches!(token.kind, TokenKind::Identifier) {
+            return None;
+        }
+        let found = self.text(token.span);
+        let expected = self.contextual_spelling(identity);
+        (found != expected && found.eq_ignore_ascii_case(expected)).then(|| found.to_string())
+    }
+
+    fn report_contextual_variant(&mut self, identity: ContextualIdentity) {
+        let expected = self.contextual_spelling(identity);
+        let found = self
+            .contextual_variant(identity)
+            .unwrap_or_else(|| self.text(self.peek_span()).to_string());
+        self.report(
+            ParserMessage::IncorrectKeywordCapitalization {
+                found,
+                expected: expected.to_string(),
+            },
+            self.peek_span(),
+        );
+    }
+
+    fn expect_contextual(&mut self, identity: ContextualIdentity) -> Option<Span> {
+        if self.at_contextual(identity) {
             return self.bump().map(|token| token.span);
         }
-        if let Some(token) = self.peek() {
-            if matches!(token.kind, TokenKind::Identifier) {
-                let found = self.text(token.span).to_string();
-                if found.eq_ignore_ascii_case(expected) {
-                    self.report(
-                        ParserMessage::IncorrectKeywordCapitalization {
-                            found,
-                            expected: expected.to_string(),
-                        },
-                        token.span,
-                    );
-                    self.bump();
-                    return None;
-                }
-            }
+        if self.contextual_variant(identity).is_some() {
+            self.report_contextual_variant(identity);
+            self.bump();
+            return None;
         }
+        let expected = self.contextual_spelling(identity).to_string();
         let found = self.describe_here();
         let span = self.peek_span();
-        self.report(
-            ParserMessage::ExpectedLoopWord {
-                expected: expected.to_string(),
-                found,
-            },
-            span,
-        );
+        self.report(ParserMessage::ExpectedLoopWord { expected, found }, span);
         None
     }
 
@@ -952,13 +1022,27 @@ impl<'s> Parser<'s> {
         operators: &[(TokenKind, BinaryOp)],
     ) -> Option<Expr> {
         let mut left = next(self)?;
+        let mut count = 0usize;
         while let Some(op) = self
             .peek()
             .and_then(|token| operators.iter().find(|(kind, _)| &token.kind == kind))
             .map(|(_, op)| *op)
         {
+            if count >= MAX_BINARY_CHAIN {
+                self.report(ParserMessage::ExpressionTooComplex, self.peek_span());
+                while let Some(_op) = self
+                    .peek()
+                    .and_then(|token| operators.iter().find(|(kind, _)| &token.kind == kind))
+                    .map(|(_, op)| *op)
+                {
+                    self.bump();
+                    let _ = next(self);
+                }
+                break;
+            }
             self.bump();
             let right = next(self)?;
+            count += 1;
             let span = left.span().merge(right.span());
             left = Expr::Binary {
                 op,
@@ -1007,46 +1091,24 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_additive(&mut self) -> Option<Expr> {
-        let mut left = self.parse_multiplicative()?;
-        loop {
-            let op = match self.peek().map(|token| &token.kind) {
-                Some(TokenKind::Plus) => BinaryOp::Add,
-                Some(TokenKind::Minus) => BinaryOp::Subtract,
-                _ => break,
-            };
-            self.bump();
-            let right = self.parse_multiplicative()?;
-            let span = left.span().merge(right.span());
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-                span,
-            };
-        }
-        Some(left)
+        self.binary_chain(
+            Self::parse_multiplicative,
+            &[
+                (TokenKind::Plus, BinaryOp::Add),
+                (TokenKind::Minus, BinaryOp::Subtract),
+            ],
+        )
     }
 
     fn parse_multiplicative(&mut self) -> Option<Expr> {
-        let mut left = self.parse_unary()?;
-        loop {
-            let op = match self.peek().map(|token| &token.kind) {
-                Some(TokenKind::Star) => BinaryOp::Multiply,
-                Some(TokenKind::Slash) => BinaryOp::Divide,
-                Some(TokenKind::Percent) => BinaryOp::Remainder,
-                _ => break,
-            };
-            self.bump();
-            let right = self.parse_unary()?;
-            let span = left.span().merge(right.span());
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-                span,
-            };
-        }
-        Some(left)
+        self.binary_chain(
+            Self::parse_unary,
+            &[
+                (TokenKind::Star, BinaryOp::Multiply),
+                (TokenKind::Slash, BinaryOp::Divide),
+                (TokenKind::Percent, BinaryOp::Remainder),
+            ],
+        )
     }
 
     fn parse_unary(&mut self) -> Option<Expr> {
@@ -1094,12 +1156,51 @@ impl<'s> Parser<'s> {
     }
 
     #[inline(never)]
+    fn parse_named_initializer(&mut self, type_name: String, type_span: Span) -> Option<Expr> {
+        self.bump();
+        let mut fields = Vec::new();
+        if !self.check(&TokenKind::CloseBrace) {
+            loop {
+                let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
+                self.expect(TokenKind::Colon, ExpectedWhat::Colon)?;
+                let value = self.parse_expr()?;
+                let span = Span::new(name_span.start, value.span().end);
+                fields.push(NamedField {
+                    name,
+                    name_span,
+                    value,
+                    span,
+                });
+                if self.check(&TokenKind::Comma) {
+                    self.bump();
+                    continue;
+                }
+                break;
+            }
+        }
+        let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
+        Some(Expr::NamedInitializer {
+            type_name,
+            type_span,
+            fields,
+            span: Span::new(type_span.start, close.span.end),
+        })
+    }
+
+    #[inline(never)]
     fn parse_initializer_list(&mut self, open: Span) -> Option<Expr> {
         self.bump();
         let mut elements = Vec::new();
+        let mut overflow_reported = false;
         if !self.check(&TokenKind::CloseBrace) {
             loop {
-                elements.push(self.parse_expr()?);
+                let element = self.parse_expr()?;
+                if elements.len() < MAX_INITIALIZER_ELEMENTS {
+                    elements.push(element);
+                } else if !overflow_reported {
+                    self.report(ParserMessage::ExpressionTooComplex, self.peek_span());
+                    overflow_reported = true;
+                }
                 if self.check(&TokenKind::Comma) {
                     self.bump();
                     continue;
@@ -1246,6 +1347,8 @@ impl<'s> Parser<'s> {
                         args,
                         span: Span::new(token.span.start, close.span.end),
                     })
+                } else if self.check(&TokenKind::OpenBrace) {
+                    self.parse_named_initializer(name, token.span)
                 } else {
                     Some(Expr::Identifier {
                         name,
@@ -1969,6 +2072,26 @@ function main() {
             "@lang fr;\nfonction principal() { Boucle (de 0 a 2) { afficher compter; } returner 0; }\n",
         );
         assert!(codes(&french_loop).contains(&"E-P0112"));
+        let english_define = parse_lenient(
+            "@lang en;\nfunction main() { loop (Define integer i from 0 to 2) { display i; } return 0; }\n",
+        );
+        assert!(codes(&english_define).contains(&"E-P0112"));
+        let french_define = parse_lenient(
+            "@lang fr;\nfonction principal() { boucle (Definir entier i de 0 a 2) { afficher i; } returner 0; }\n",
+        );
+        assert!(codes(&french_define).contains(&"E-P0112"));
+        let english_step = parse_lenient(
+            "@lang en;\nfunction main() { loop (from 0 to 2 Step 1) { display counter; } return 0; }\n",
+        );
+        assert!(codes(&english_step).contains(&"E-P0112"));
+        let french_step = parse_lenient(
+            "@lang fr;\nfonction principal() { boucle (de 0 a 2 Pas 1) { afficher compter; } returner 0; }\n",
+        );
+        assert!(codes(&french_step).contains(&"E-P0112"));
+        let english_end = parse_lenient(
+            "@lang en;\nfunction main() { loop (from 0 To 2) { display counter; } return 0; }\n",
+        );
+        assert!(codes(&english_end).contains(&"E-P0112"));
         let missing = parse_lenient(
             "@lang en;\nfunction main() { loop (from 0 2) { display counter; } return 0; }\n",
         );
@@ -2016,6 +2139,27 @@ mod robustness_tests {
     }
 
     #[test]
+    fn pathological_expression_and_initializer_sizes_are_diagnosed() {
+        let mut expression = String::from("1");
+        for _ in 0..5000 {
+            expression.push_str(" + 1");
+        }
+        let source = format!("@lang en;\nfunction main() {{ display {expression}; return 0; }}\n");
+        let output = parse_lenient(&source);
+        assert!(output.diagnostics.iter().any(|d| d.code == "E-P0113"));
+
+        let mut initializer = String::from("0");
+        for _ in 0..5000 {
+            initializer.push_str(", 0");
+        }
+        let source = format!(
+            "@lang en;\nfunction main() {{ define integer values[5000] = {{{initializer}}}; return 0; }}\n"
+        );
+        let output = parse_lenient(&source);
+        assert!(output.diagnostics.iter().any(|d| d.code == "E-P0113"));
+    }
+
+    #[test]
     fn large_statement_lists_parse_without_error() {
         let mut body = String::new();
         for index in 0..500 {
@@ -2047,6 +2191,25 @@ function main() {
         assert!(canonical.contains("(index "));
         assert!(canonical.contains("(member "));
         assert!(canonical.contains("(init "));
+    }
+
+    #[test]
+    fn aggregate_parameters_returns_and_named_initializers_parse() {
+        let output = parse_lenient(
+            r#"@lang en;
+struct Point { integer x; integer y; }
+function integer[3] values(integer input[3]) {
+    define Point point = Point { y: 2, x: 1 };
+    define integer result[3] = {input[0], point.x, point.y};
+    return result;
+}
+"#,
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let canonical = output.program.canonical();
+        assert!(canonical.contains("(returns integer (dim (int 3)))"));
+        assert!(canonical.contains("(param input (array integer) (dim (int 3)))"));
+        assert!(canonical.contains("(named-init Point"));
     }
 
     #[test]

@@ -99,8 +99,10 @@ Milestone numbers refer to the Master Development Specification v1.0.
   **ADR-028** (loop lowering/definite returns), **ADR-029** (control-flow state
   analysis), **ADR-030** (rollback recovery), **ADR-031** (fixed arrays),
   **ADR-032** (structures), **ADR-033** (aggregate lowering/bounds),
-  **ADR-034** (case sensitivity/registry) and **ADR-035** (simplified range
-  iteration) added.
+  **ADR-034** (case sensitivity/registry), **ADR-035** (simplified range
+  iteration), **ADR-036** (aggregate ABI), **ADR-037** (named initialization
+  and addressability) and **ADR-038** (aggregate correctness/resource bounds)
+  added.
 - README, language specification, type system, architecture, status, M05 record
   and release preparation updated for native execution.
 
@@ -140,6 +142,32 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Tests at M07 local gate: **337**.
 
 ## [Unreleased]
+
+### Added — DO010 correctness recovery and aggregate completion
+
+- Aggregate initializer expressions are zero-initialized then materialized
+  left-to-right exactly once, independent of C17 initializer evaluation order.
+- Indexed storage locations evaluate indices once, bounds-check immediately,
+  resolve nested locations in order, and resolve assignment targets before RHS
+  evaluation.
+- Native aggregate layout now accounts for alignment and padding, with C17
+  size/offset static assertions and a 64 KiB aggregate limit.
+- Controlled compiler resource limits: 256 KiB function storage, 16 MiB source,
+  64 MiB generated C, 192-level semantic expression depth, 256-operator binary
+  chains, 4096 initializer elements, 200 retained diagnostics and truncated
+  diagnostic source lines.
+- Publication reports both executable and generated-C recovery artifacts when
+  multiple recovery operations fail.
+- Contextual vocabulary now uses registry identities (`RangeStart`, `RangeEnd`,
+  `RangeStep`, `ImplicitCounter`) instead of parser/semantic spelling pairs.
+- Fixed arrays and structures are by-value types: copy/assignment, by-value
+  parameters and returns, including fixed-array parameters/returns.
+- Named structure initialization `Point { x: 1, y: 2 }` with source-order
+  evaluation and full-field validation.
+- Addressable structure fields and array elements with aggregate pointer
+  provenance and local-escape rejection.
+- Native aggregate ABI documentation and bilingual aggregate examples/tests.
+- Tests at DO010 local gate: **401**.
 
 ### Added — DO009 case sensitivity, registry and simplified iteration
 

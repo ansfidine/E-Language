@@ -1,6 +1,6 @@
 # ADR-032: Nominal structures and default initialization
 
-- **Status:** **Approved for M07** — Development Order 008 §7
+- **Status:** **Approved for M07** — Development Order 008 §7; by-value ABI/addressability/named init extended by ADR-036/037
 - **Date:** 2026-12-12
 - **Related:** ADR-004, ADR-012, ADR-024, ADR-031
 

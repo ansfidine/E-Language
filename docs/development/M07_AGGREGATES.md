@@ -1,5 +1,9 @@
 # M07 — Fixed Arrays and Structures
 
+> **DO010 extension:** array/structure by-value copy, parameters/returns,
+> named initialization and addressable fields/elements were completed under
+> ADR-036/037. M07 statements below describe the original M07 slice.
+
 - **Order:** Development Order 008
 - **Branch:** `feature/m07-aggregates`
 - **Correction base:** `74b4d96` (DO008 M06 correction gate)

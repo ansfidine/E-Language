@@ -60,6 +60,15 @@ pub struct ArrayDimension {
     pub span: Span,
 }
 
+/// One `field: value` entry in a named structure initializer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedField {
+    pub name: String,
+    pub name_span: Span,
+    pub value: Expr,
+    pub span: Span,
+}
+
 /// `#inclure<path>` / `#include<path>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludeDecl {
@@ -78,6 +87,8 @@ pub struct FunctionDecl {
     pub params: Vec<Param>,
     /// `None` for the entry point (implicit integer return).
     pub return_type: Option<TypeRef>,
+    /// Fixed-array dimensions on the return type (`function integer[3] f()`).
+    pub return_array_dimensions: Vec<ArrayDimension>,
     pub body: Block,
     pub span: Span,
 }
@@ -88,7 +99,10 @@ pub struct Param {
     pub name: String,
     pub name_span: Span,
     pub ty: TypeRef,
+    /// `true` for `[]` or for fixed `[N]` dimensions.
     pub is_array: bool,
+    /// Fixed dimensions; empty for the entry-point argument-vector suffix.
+    pub array_dimensions: Vec<ArrayDimension>,
     pub span: Span,
 }
 
@@ -377,6 +391,12 @@ pub enum Expr {
         elements: Vec<Expr>,
         span: Span,
     },
+    NamedInitializer {
+        type_name: String,
+        type_span: Span,
+        fields: Vec<NamedField>,
+        span: Span,
+    },
     Parenthesized {
         inner: Box<Expr>,
         span: Span,
@@ -402,6 +422,7 @@ impl Expr {
             | Self::Index { span, .. }
             | Self::Member { span, .. }
             | Self::InitializerList { span, .. }
+            | Self::NamedInitializer { span, .. }
             | Self::Parenthesized { span, .. } => *span,
         }
     }

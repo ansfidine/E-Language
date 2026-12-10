@@ -80,12 +80,18 @@ constant_expression = expression ;       (* validated as a positive compile-time
 (* --------------------------- Functions ------------------------------- *)
 
 function_definition = ( "fonction" | "function" ),
-                      ( identifier | ( "principal" | "main" ) ),
+                      ( return_type_declaration, identifier
+                      | ( "principal" | "main" ) ),
                       "(", [ parameter_list ], ")", block ;
+
+return_type_declaration
+                    = type, { "[", constant_expression, "]" } ; (* DO010 *)
 
 parameter_list      = parameter, { ",", parameter } ;
 
-parameter           = type, identifier, [ "[", "]" ] ;        (* APPROVED *)
+parameter           = type, identifier,
+                      ( "[", "]"                              (* entry-point argument vector *)
+                      | { "[", constant_expression, "]" } ) ; (* DO010 fixed arrays *)
 
 (* Entry-point-specific rules (APPROVED):
    - `principal` / `main` may take 0 parameters, `vide`/`void`, or two
@@ -219,6 +225,8 @@ primary             = integer_literal
                     | pointer_value_expression
                     | "{", [ initializer_element,
                       { ",", initializer_element } ], "}"       (* M07 declarations only *)
+                    | identifier, "{", [ identifier, ":", expression,
+                      { ",", identifier, ":", expression } ], "}" (* DO010 named init *)
                     | "(", expression, ")" ;                    (* APPROVED/IMPLEMENTED *)
 
 argument_list       = expression, { ",", expression } ;

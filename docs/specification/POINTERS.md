@@ -120,9 +120,9 @@ functions:
 
 ## 4.1 Aggregate integration (M07)
 
-- `Pointer<Struct>` is a normal typed pointer. Address-of remains restricted to
-  variables and parameters; address-of a temporary, field or element is
-  rejected with `E-T0010` in M07.
+- `Pointer<Struct>` is a normal typed pointer. `PointerAddress` accepts
+  variables, parameters, structure fields and array elements, including nested
+  lvalues (DO010/ADR-037). Address-of a temporary is rejected with `E-T0010`.
 - `PointerValue(pointer).field` reads and writes a structure member through a
   pointer and participates in expression/assignment typing.
 - Structures and arrays may be local values; pointer fields, arrays of pointers

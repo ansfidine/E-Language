@@ -1746,3 +1746,264 @@ fn simplified_loop_debug_and_release_are_equivalent() {
     assert!(release.status.success());
     assert_eq!(debug.stdout, release.stdout);
 }
+
+#[test]
+fn automatic_counter_binds_bilingually_through_native_execution() {
+    if !ensure_native() {
+        return;
+    }
+    let french = run_source(
+        "auto-counter-fr",
+        "@lang fr;\nfonction principal() { boucle (de 1 a 3) { afficher compter; } returner 0; }\n",
+    );
+    assert_stdout(&french, "1\n2\n3\n");
+    let english = run_source(
+        "auto-counter-en",
+        "@lang en;\nfunction main() { loop (from 1 to 3) { display counter; } return 0; }\n",
+    );
+    assert_stdout(&english, "1\n2\n3\n");
+}
+
+#[test]
+fn simplified_loop_checks_all_integer_counter_boundaries() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-all-boundaries",
+        r#"@lang en;
+function main() {
+    loop (define byte b from 0 to 2) { display b; }
+    loop (define byte b from 2 to 0) { display b; }
+    loop (define byte b from 255 to 255) { display b; }
+    loop (define short s from -32768 to -32765) { display s; }
+    loop (define short s from 32767 to 32764) { display s; }
+    loop (from -2 to 2) { display counter; }
+    loop (define long l from -9223372036854775806 to -9223372036854775808) { display l; }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(
+        &output,
+        "0\n1\n2\n2\n1\n0\n255\n\
+         -32768\n-32767\n-32766\n-32765\n\
+         32767\n32766\n32765\n32764\n\
+         -2\n-1\n0\n1\n2\n\
+         -9223372036854775806\n-9223372036854775807\n-9223372036854775808\n",
+    );
+}
+
+#[test]
+fn simplified_loop_captures_range_sources_before_body_mutation() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "loop-capture",
+        r#"@lang en;
+function main() {
+    define integer end = 3;
+    loop (from 0 to end) {
+        end = -1;
+        display counter;
+    }
+    display end;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n2\n3\n-1\n");
+}
+
+#[test]
+fn array_lvalue_resolution_precedes_rhs_and_nested_indices_are_ordered() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "lvalue-order",
+        r#"@lang en;
+struct State { integer next; }
+function integer next(Pointer<State> state) {
+    define integer value = PointerValue(state).next;
+    PointerValue(state).next = value + 1;
+    return value;
+}
+function main() {
+    define State state = {0};
+    define integer values[3] = {10, 20, 30};
+    values[next(PointerAddress(state))] = next(PointerAddress(state));
+    display values[0];
+    display state.next;
+
+    define integer matrix[2][2] = {{1, 2}, {3, 4}};
+    state.next = 0;
+    display matrix[next(PointerAddress(state))][next(PointerAddress(state))];
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "1\n2\n2\n");
+}
+
+#[test]
+fn aggregate_initializers_materialize_left_to_right_exactly_once() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "initializer-order",
+        r#"@lang en;
+struct State { integer next; }
+struct Pair { integer first; integer second; }
+function integer bump(Pointer<State> state) {
+    define integer value = PointerValue(state).next;
+    PointerValue(state).next = value + 1;
+    return value;
+}
+function main() {
+    define State state = {0};
+    define Pair pair = {bump(PointerAddress(state)), bump(PointerAddress(state))};
+    define integer values[3] = {
+        bump(PointerAddress(state)),
+        bump(PointerAddress(state)),
+        bump(PointerAddress(state))
+    };
+    display pair.first;
+    display pair.second;
+    display values[0];
+    display values[1];
+    display values[2];
+    display state.next;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n2\n3\n4\n5\n");
+}
+
+#[test]
+fn aggregate_parameters_returns_and_array_copies_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "aggregate-abi",
+        r#"@lang en;
+struct Point { integer x; integer y; integer scores[2]; }
+function Point make(integer value) {
+    return Point { y: value + 1, x: value, scores: {value * 10, value * 20} };
+}
+function integer total(Point point) {
+    point.x = 1000;
+    return point.x + point.y + point.scores[0] + point.scores[1];
+}
+function integer[3] triple(integer value) {
+    define integer values[3] = {value, value * 2, value * 3};
+    return values;
+}
+function integer first(integer values[3]) {
+    values[0] = 999;
+    return values[0];
+}
+function main() {
+    define Point point = make(1);
+    define Point copy = point;
+    copy.x = 9;
+    display point.x;
+    display copy.x;
+    display total(point);
+    display point.x;
+    define integer values[3] = triple(2);
+    display first(values);
+    display values[0];
+    define integer duplicate[3] = values;
+    duplicate[0] = 88;
+    display values[0];
+    display duplicate[0];
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "1\n9\n1032\n1\n999\n2\n2\n88\n");
+}
+
+#[test]
+fn named_structure_initializers_evaluate_in_source_order() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "named-init-order",
+        r#"@lang en;
+struct State { integer next; }
+struct Point { integer x; integer y; }
+function integer bump(Pointer<State> state) {
+    define integer value = PointerValue(state).next;
+    PointerValue(state).next = value + 1;
+    return value;
+}
+function main() {
+    define State state = {0};
+    define Point point = Point { y: bump(PointerAddress(state)), x: bump(PointerAddress(state)) };
+    display point.y;
+    display point.x;
+    display state.next;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "0\n1\n2\n");
+}
+
+#[test]
+fn aggregate_fields_and_elements_are_addressable() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "aggregate-address",
+        r#"@lang en;
+struct Point { integer x; integer y; integer scores[2]; }
+function main() {
+    define Point point = {1, 2, {3, 4}};
+    define Pointer<integer> field = PointerAddress(point.y);
+    PointerValue(field) = 7;
+    define Pointer<integer> element = PointerAddress(point.scores[1]);
+    PointerValue(element) = 8;
+    display point.y;
+    display point.scores[1];
+    display point.y + point.scores[1];
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "7\n8\n15\n");
+}
+
+#[test]
+fn temporary_aggregate_results_can_be_read() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "aggregate-rvalue",
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function Point makePoint(integer value) { return Point { x: value, y: value + 1 }; }
+function integer[2] makeValues(integer value) {
+    define integer values[2] = {value, value + 1};
+    return values;
+}
+function main() {
+    display makePoint(3).x;
+    display makePoint(3).y;
+    display makeValues(5)[0];
+    display makeValues(5)[1];
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "3\n4\n5\n6\n");
+}

@@ -45,6 +45,16 @@ pub enum KeywordClass {
     Proposed,
 }
 
+/// Stable internal identities for contextual vocabulary. These are not public
+/// keywords and are never tokenized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextualIdentity {
+    RangeStart,
+    RangeEnd,
+    RangeStep,
+    ImplicitCounter,
+}
+
 /// Where a registry entry is meaningful.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeywordScope {
@@ -93,6 +103,8 @@ pub struct Keyword {
     pub milestone: &'static str,
     /// Identifier-conflict or capitalization note.
     pub conflicts: &'static str,
+    /// Internal identity for contextual vocabulary.
+    pub contextual: Option<ContextualIdentity>,
 }
 
 impl Keyword {
@@ -116,6 +128,7 @@ macro_rules! reserved {
             status: KeywordStatus::Implemented,
             milestone: $milestone,
             conflicts: $conflicts,
+            contextual: None,
         }
     };
 }
@@ -131,6 +144,7 @@ macro_rules! reserved_future {
             status: KeywordStatus::Reserved,
             milestone: $milestone,
             conflicts: $conflicts,
+            contextual: None,
         }
     };
 }
@@ -147,6 +161,7 @@ macro_rules! primitive {
             milestone: $milestone,
             conflicts:
                 "type names are reserved; differently-cased spellings are ordinary identifiers",
+            contextual: None,
         }
     };
 }
@@ -162,12 +177,13 @@ macro_rules! intrinsic {
             status: KeywordStatus::Implemented,
             milestone: $milestone,
             conflicts: "exact capitalization is required; lower-case variants are identifiers",
+            contextual: None,
         }
     };
 }
 
 macro_rules! contextual {
-    ($fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+    ($identity:ident, $fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
         Keyword {
             french: $fr,
             english: $en,
@@ -177,12 +193,13 @@ macro_rules! contextual {
             status: KeywordStatus::Implemented,
             milestone: $milestone,
             conflicts: $conflicts,
+            contextual: Some(ContextualIdentity::$identity),
         }
     };
 }
 
 macro_rules! contextual_identifier {
-    ($fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+    ($identity:ident, $fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
         Keyword {
             french: $fr,
             english: $en,
@@ -192,6 +209,7 @@ macro_rules! contextual_identifier {
             status: KeywordStatus::Implemented,
             milestone: $milestone,
             conflicts: $conflicts,
+            contextual: Some(ContextualIdentity::$identity),
         }
     };
 }
@@ -207,6 +225,7 @@ macro_rules! prelude {
             status: KeywordStatus::Implemented,
             milestone: $milestone,
             conflicts: "ordinary Prelude function; may be shadowed by an ordinary declaration",
+            contextual: None,
         }
     };
 }
@@ -222,6 +241,7 @@ macro_rules! proposed {
             status: KeywordStatus::Proposed,
             milestone: $milestone,
             conflicts: $conflicts,
+            contextual: None,
         }
     };
 }
@@ -476,24 +496,28 @@ pub const REGISTRY: &[Keyword] = &[
         "`Boucle`/`Loop` remain ordinary identifiers"
     ),
     contextual!(
+        RangeStart,
         "de",
         "from",
         "DO009",
         "ordinary identifier outside a simplified-loop header"
     ),
     contextual!(
+        RangeEnd,
         "a",
         "to",
         "DO009",
         "MUST remain available as an ordinary identifier"
     ),
     contextual!(
+        RangeStep,
         "pas",
         "step",
         "DO009",
         "ordinary identifier outside a simplified-loop header"
     ),
     contextual_identifier!(
+        ImplicitCounter,
         "compter",
         "counter",
         "DO009",
@@ -648,6 +672,16 @@ pub fn spelling(mode: LanguageMode, kind: &TokenKind) -> Option<&'static str> {
     REGISTRY
         .iter()
         .find_map(|keyword| (keyword.token.as_ref() == Some(kind)).then(|| keyword.spelling(mode)))
+}
+
+/// Exact spelling of a contextual internal identity in the active mode.
+pub fn contextual_spelling(
+    mode: LanguageMode,
+    identity: ContextualIdentity,
+) -> Option<&'static str> {
+    REGISTRY
+        .iter()
+        .find_map(|keyword| (keyword.contextual == Some(identity)).then(|| keyword.spelling(mode)))
 }
 
 /// All registry entries that the lexer tokenizes.
@@ -872,6 +906,9 @@ mod tests {
                 || keyword.class == KeywordClass::ContextualIdentifier
             {
                 assert!(keyword.token.is_none());
+                assert!(keyword.contextual.is_some());
+            } else {
+                assert!(keyword.contextual.is_none());
             }
         }
     }
@@ -964,6 +1001,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn contextual_identities_resolve_to_exact_spellings() {
+        use super::{contextual_spelling, ContextualIdentity};
+        assert_eq!(
+            contextual_spelling(LanguageMode::French, ContextualIdentity::RangeStart),
+            Some("de")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::English, ContextualIdentity::RangeStart),
+            Some("from")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::French, ContextualIdentity::RangeEnd),
+            Some("a")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::English, ContextualIdentity::RangeEnd),
+            Some("to")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::French, ContextualIdentity::RangeStep),
+            Some("pas")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::English, ContextualIdentity::RangeStep),
+            Some("step")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::French, ContextualIdentity::ImplicitCounter),
+            Some("compter")
+        );
+        assert_eq!(
+            contextual_spelling(LanguageMode::English, ContextualIdentity::ImplicitCounter),
+            Some("counter")
+        );
     }
 
     #[test]

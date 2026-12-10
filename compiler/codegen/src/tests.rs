@@ -303,10 +303,10 @@ function main() {
     );
     let c = output.c_source;
     assert!(c.contains("typedef struct ec_struct_0_Point"));
-    assert!(c.contains("int32_t ec_f_2_marks[2];"));
+    assert!(c.contains("ec_array_"));
     assert!(c.contains("ec_struct_0_Point"));
     assert!(c.contains("int32_t ec_v_"));
-    assert!(c.contains("[3] = {"));
+    assert!(c.contains("ec_array_"));
     assert!(c.contains("= {0};"));
     assert!(c.contains("ec_check_index("));
     assert!(c.contains(".ec_f_2_marks)"));
@@ -314,16 +314,12 @@ function main() {
 }
 
 #[test]
-fn aggregate_parameter_and_return_errors_are_reported_before_codegen() {
-    let source = "@lang en;\nstruct Point { integer x; }\nfunction void copy(Point value) { return; }\nfunction main() { return 0; }\n";
-    let lexed = lex_str(source);
-    let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
-    let output = analyze(&parsed.program, lexed.diagnostic_locale);
-    assert!(output.diagnostics.has_errors());
-    assert!(output
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "E-T0032"));
+fn aggregate_parameters_and_returns_lower_by_value() {
+    let output = generated(
+        "@lang en;\nstruct Point { integer x; }\nfunction Point copy(Point value) { return value; }\nfunction main() { define Point p = {1}; define Point q = copy(p); display q.x; return 0; }\n",
+    );
+    assert!(output.c_source.contains("ec_struct_0_Point ec_fn_copy_"));
+    assert!(output.c_source.contains("ec_struct_0_Point ec_v_"));
 }
 
 #[test]
@@ -346,4 +342,130 @@ function main() {
     assert!(c.contains("? (ec_v_"));
     assert!(c.contains("goto ec_loop_continue_"));
     assert!(c.contains("ec_loop_continue_"));
+}
+
+#[test]
+fn cumulative_function_storage_has_a_controlled_backend_limit() {
+    let source = "@lang en;\nfunction main() { define byte a[60000]; define byte b[60000]; define byte c[60000]; define byte d[60000]; define byte e[60000]; return 0; }\n";
+    let error = generate_source(source).expect_err("storage limit");
+    assert_eq!(error.code, "E-C0009");
+    assert!(error.message.contains("local storage"));
+}
+
+#[test]
+fn aggregate_layout_size_accounts_for_padding() {
+    let output = generated(
+        "@lang en;\nstruct Mixed { byte first; integer second; short third; }\nfunction main() { display 1; return 0; }\n",
+    );
+    let c = output.c_source;
+    assert!(c.contains("_Static_assert(sizeof(ec_struct_0_Mixed) == 12"));
+    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_0_first) == 0"));
+    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_1_second) == 4"));
+    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_2_third) == 8"));
+}
+
+#[test]
+fn storage_location_checks_precede_rhs_side_effects() {
+    let output = generated(
+        r#"@lang en;
+function integer first() { return 0; }
+function integer second() { return 1; }
+function main() {
+    define integer values[2] = {10, 20};
+    values[first()] = second();
+    display values[0];
+    return 0;
+}
+"#,
+    );
+    let main = output
+        .c_source
+        .rsplit("int main(void)")
+        .next()
+        .expect("main");
+    let check = main.find("ec_check_index").expect("bounds check");
+    let rhs = main.find("ec_fn_second_").expect("rhs call");
+    assert!(check < rhs, "bounds check must precede RHS evaluation");
+}
+
+#[test]
+fn aggregate_initializers_lower_to_ordered_assignments() {
+    let output = generated(
+        r#"@lang en;
+struct Pair { integer first; integer second; }
+function integer first() { return 1; }
+function integer second() { return 2; }
+function main() {
+    define Pair pair = {first(), second()};
+    define integer values[2] = {first(), second()};
+    return 0;
+}
+"#,
+    );
+    let main = output
+        .c_source
+        .rsplit("int main(void)")
+        .next()
+        .expect("main");
+    let first = main.find("ec_fn_first_").expect("first");
+    let second = main.find("ec_fn_second_").expect("second");
+    assert!(first < second);
+    assert!(!main.contains("= { ec_fn_first_"));
+    assert!(main.contains("ec_v_") && main.contains("= {0};"));
+}
+
+#[test]
+fn fixed_arrays_lower_to_wrapper_structs_for_value_semantics() {
+    let output = generated(
+        r#"@lang en;
+struct Point { integer x; }
+function integer[3] make(integer value) {
+    define integer values[3] = {value, value, value};
+    return values;
+}
+function integer first(integer values[3]) { return values[0]; }
+function main() {
+    define integer values[3] = make(1);
+    define integer copy[3] = values;
+    display first(copy);
+    return 0;
+}
+"#,
+    );
+    let c = output.c_source;
+    assert!(c.contains("typedef struct {\n    int32_t data[3];\n} ec_array_"));
+    assert!(c.contains("ec_array_"));
+    assert!(c.contains(" ec_fn_make_"));
+    assert!(c.contains(" ec_fn_first_"));
+    assert!(c.contains(".data["));
+}
+
+#[test]
+fn named_initializers_and_aggregate_addresses_lower_explicitly() {
+    let output = generated(
+        r#"@lang en;
+struct Point { integer x; integer y; }
+function main() {
+    define Point point = Point { y: 2, x: 1 };
+    define Pointer<integer> field = PointerAddress(point.y);
+    define Pointer<integer> element = PointerAddress(point.x);
+    PointerValue(field) = 3;
+    display point.x + point.y + PointerValue(element);
+    return 0;
+}
+"#,
+    );
+    let main = output
+        .c_source
+        .rsplit("int main(void)")
+        .next()
+        .expect("main");
+    assert!(main.contains("= {0};"));
+    assert!(main.contains(".ec_f_1_y ="));
+    assert!(main.contains(".ec_f_0_x ="));
+    let y = main.find(".ec_f_1_y =");
+    let x = main.find(".ec_f_0_x =");
+    assert!(y < x, "named fields must be materialized in source order");
+    assert!(main.contains("&((ec_v_"));
+    assert!(main.contains(".ec_f_1_y)"));
 }

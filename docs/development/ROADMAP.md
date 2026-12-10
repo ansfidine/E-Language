@@ -52,6 +52,7 @@ adjusted through project governance.
 | M06 | Conditions, else-if, comparisons, logical/short-circuit operators, while/for/do, break/continue, definite returns, recursion | **Implemented** (Development Order 007) |
 | M07 | Fixed-size arrays, checked indexing, nominal structures, nested aggregates, positional/default initialization | **Implemented** (Development Order 008) |
 | M08 | Case-sensitive vocabulary registry and native simplified range iteration (`boucle`/`loop`) | **Implemented** (Development Order 009) |
+| DO010 | Correctness recovery, aggregate value semantics/ABI, named initialization, addressable aggregates and resource limits | **Implemented** (Development Order 010) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -148,9 +149,9 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of DO009 case sensitivity, the registry and
-   simplified iteration.
-2. Commit/push DO009 and verify tri-platform CI; no merge without explicit
+1. Owner/architect review of DO010 correctness recovery and aggregate
+   completion.
+2. Commit/push DO010 and verify tri-platform CI; no merge without explicit
    authorization.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization, keeping the
    M06 release baseline separate from unfinished M07/M08 work.

@@ -116,6 +116,14 @@ run_success tests/native/sanitizer_simplified_loops.e \
 4
 0
 ' sanitizer-simplified-loops
+run_success tests/native/sanitizer_aggregate_abi.e \
+'4
+9
+5
+7
+7
+8
+' sanitizer-aggregate-abi
 run_runtime_error tests/native/sanitizer_bounds.e E-R0010 sanitizer-bounds
 run_runtime_error tests/native/sanitizer_loop_step.e E-R0011 sanitizer-loop-step
 

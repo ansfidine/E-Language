@@ -14,7 +14,7 @@
 
 mod runtime;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ec_diagnostics::{Locale, SourceFile};
 use ec_lexer::{lex_str, LanguageMode};
@@ -27,6 +27,13 @@ use ec_semantic::{
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable};
 
 use runtime::runtime_preamble;
+
+/// Conservative cumulative local/temporary storage per generated function.
+/// Windows' default 1 MiB stack remains the tightest supported target.
+const MAX_FUNCTION_STORAGE_BYTES: usize = 256 * 1024;
+
+/// Upper bound on generated C text per translation unit.
+const MAX_GENERATED_C_BYTES: usize = 64 * 1024 * 1024;
 
 /// A deterministic backend failure. Codes are stable and distinct from
 /// lexical, syntax, semantic and runtime codes.
@@ -156,7 +163,17 @@ pub fn generate(input: CodegenInput<'_>) -> Result<GeneratedC, BackendError> {
     }
     let mut generator = Generator::new(input);
     generator.build_name_maps()?;
-    generator.render(entry_points.first().copied())
+    let generated = generator.render(entry_points.first().copied())?;
+    if generated.c_source.len() > MAX_GENERATED_C_BYTES {
+        return Err(BackendError::new(
+            "E-C0010",
+            format!(
+                "generated C is {} bytes; the compiler limit is {MAX_GENERATED_C_BYTES} bytes",
+                generated.c_source.len()
+            ),
+        ));
+    }
+    Ok(generated)
 }
 
 struct Generator<'a> {
@@ -382,6 +399,7 @@ impl<'a> Generator<'a> {
             function.is_entry_point,
             prelude,
         );
+        writer.reserve_parameters(function)?;
         writer.push_line(format!(
             "#line {} \"{}\"",
             source.line_col(function.span.start).0,
@@ -396,9 +414,7 @@ impl<'a> Generator<'a> {
             writer.push_line("ec_init_runtime();");
         }
         for param in &function.params {
-            if !param.is_array {
-                writer.push_line(format!("(void){};", writer.variable(param.symbol)));
-            }
+            writer.push_line(format!("(void){};", writer.variable(param.symbol)));
         }
         writer.lower_function_body(&function.body)?;
         writer.push_line("}");
@@ -413,15 +429,6 @@ impl<'a> Generator<'a> {
     ) -> Result<Vec<String>, BackendError> {
         let mut params = Vec::new();
         for param in &function.params {
-            if param.is_array {
-                return Err(BackendError::new(
-                    "E-C0004",
-                    format!(
-                        "array parameter `{}` is not lowered by the native backend yet",
-                        param.name
-                    ),
-                ));
-            }
             if !symbols
                 .symbol(param.symbol)
                 .map(|symbol| symbol.kind == SymbolKind::Parameter)
@@ -442,30 +449,125 @@ impl<'a> Generator<'a> {
     }
 
     fn render_structures(&self, out: &mut String) -> Result<(), BackendError> {
-        if self.input.types.structures().is_empty() {
+        let mut emitted = HashSet::new();
+        let mut visiting = HashSet::new();
+        for structure in self.input.types.structures() {
+            let ty = self
+                .input
+                .types
+                .structure_type_id(structure.id)
+                .ok_or_else(|| {
+                    BackendError::new(
+                        "E-C0009",
+                        format!("missing type id for structure `{}`", structure.name),
+                    )
+                })?;
+            self.emit_aggregate_type(out, ty, &mut emitted, &mut visiting)?;
+        }
+        for (ty, _, _) in self.input.types.array_types() {
+            self.emit_aggregate_type(out, ty, &mut emitted, &mut visiting)?;
+        }
+        Ok(())
+    }
+
+    fn emit_aggregate_type(
+        &self,
+        out: &mut String,
+        ty: TypeId,
+        emitted: &mut HashSet<TypeId>,
+        visiting: &mut HashSet<TypeId>,
+    ) -> Result<(), BackendError> {
+        if emitted.contains(&ty) {
             return Ok(());
         }
-        for structure in self.input.types.structures() {
-            out.push_str(&format!(
-                "typedef struct ec_struct_{}_{} {{\n",
-                structure.id.index(),
-                sanitize_identifier(&structure.name)
-            ));
-            for (index, field) in structure.fields.iter().enumerate() {
-                out.push_str("    ");
-                out.push_str(&self.declarator(
-                    self.input.types,
-                    field.ty,
-                    &c_field_name(index, &field.name),
-                )?);
-                out.push_str(";\n");
-            }
-            out.push_str(&format!(
-                "}} ec_struct_{}_{};\n\n",
-                structure.id.index(),
-                sanitize_identifier(&structure.name)
+        let Some(kind) = self.input.types.kind(ty) else {
+            return Ok(());
+        };
+        if !matches!(kind, TypeKind::Array(_, _) | TypeKind::Struct(_)) {
+            return Ok(());
+        }
+        if !visiting.insert(ty) {
+            return Err(BackendError::new(
+                "E-C0009",
+                "recursive aggregate layout reached code generation",
             ));
         }
+        match kind {
+            TypeKind::Array(element, length) => {
+                self.emit_aggregate_type(out, element, emitted, visiting)?;
+                out.push_str(&format!(
+                    "typedef struct {{\n    {} data[{}];\n}} ec_array_{};\n\n",
+                    self.c_type(self.input.types, element)?,
+                    length,
+                    ty.index()
+                ));
+            }
+            TypeKind::Struct(struct_id) => {
+                let structure = self.input.types.structure_info(struct_id).ok_or_else(|| {
+                    BackendError::new("E-C0005", "structure definition is missing")
+                })?;
+                for field in &structure.fields {
+                    self.emit_aggregate_type(out, field.ty, emitted, visiting)?;
+                }
+                let c_name = format!(
+                    "ec_struct_{}_{}",
+                    structure.id.index(),
+                    sanitize_identifier(&structure.name)
+                );
+                out.push_str(&format!("typedef struct {c_name} {{\n"));
+                for (index, field) in structure.fields.iter().enumerate() {
+                    out.push_str("    ");
+                    out.push_str(&self.declarator(
+                        self.input.types,
+                        field.ty,
+                        &c_field_name(index, &field.name),
+                    )?);
+                    out.push_str(";\n");
+                }
+                out.push_str(&format!("}} {c_name};\n"));
+                let layout = self
+                    .input
+                    .types
+                    .structure_layout(structure.id)
+                    .ok_or_else(|| {
+                        BackendError::new(
+                            "E-C0009",
+                            format!(
+                                "cannot compute a native layout for structure `{}`",
+                                structure.name
+                            ),
+                        )
+                    })?;
+                out.push_str(&format!(
+                    "_Static_assert(sizeof({c_name}) == {}, \"EC aggregate layout size mismatch\");\n",
+                    layout.size
+                ));
+                let offsets = self
+                    .input
+                    .types
+                    .struct_field_offsets(structure.id)
+                    .ok_or_else(|| {
+                        BackendError::new(
+                            "E-C0009",
+                            format!(
+                                "cannot compute field offsets for structure `{}`",
+                                structure.name
+                            ),
+                        )
+                    })?;
+                for (index, field) in structure.fields.iter().enumerate() {
+                    out.push_str(&format!(
+                        "_Static_assert(offsetof({c_name}, {}) == {}, \"EC aggregate field offset mismatch\");\n",
+                        c_field_name(index, &field.name),
+                        offsets[index]
+                    ));
+                }
+                out.push('\n');
+            }
+            _ => {}
+        }
+        visiting.remove(&ty);
+        emitted.insert(ty);
         Ok(())
     }
 
@@ -475,13 +577,7 @@ impl<'a> Generator<'a> {
         ty: TypeId,
         name: &str,
     ) -> Result<String, BackendError> {
-        match types.kind(ty) {
-            Some(TypeKind::Array(element, length)) => {
-                let suffix = format!("[{length}]");
-                self.declarator(types, element, &format!("{name}{suffix}"))
-            }
-            _ => Ok(format!("{} {}", self.c_type(types, ty)?, name)),
-        }
+        Ok(format!("{} {}", self.c_type(types, ty)?, name))
     }
 
     fn c_type(&self, types: &TypeTable, ty: TypeId) -> Result<String, BackendError> {
@@ -497,7 +593,7 @@ impl<'a> Generator<'a> {
             Some(TypeKind::String) => "ec_string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
-            Some(TypeKind::Array(element, _)) => self.c_type(types, element)?,
+            Some(TypeKind::Array(_, _)) => format!("ec_array_{}", ty.index()),
             Some(TypeKind::Struct(id)) => {
                 let structure = types.structure_info(id).ok_or_else(|| {
                     BackendError::new("E-C0005", "structure definition is missing")
@@ -528,7 +624,9 @@ struct FunctionWriter<'g, 'a> {
     prelude: bool,
     lines: Vec<String>,
     temp: usize,
+    index_temp: usize,
     loop_label: usize,
+    local_bytes: usize,
     loops: Vec<ContinueTarget>,
 }
 
@@ -555,7 +653,9 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             prelude,
             lines: Vec::new(),
             temp: 0,
+            index_temp: 0,
             loop_label: 0,
+            local_bytes: 0,
             loops: Vec::new(),
         }
     }
@@ -919,26 +1019,123 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             ));
         }
         let name = self.variable(define.symbol);
+        self.reserve_type(define.ty, &format!("variable `{}`", define.name))?;
         let declaration = self.generator.declarator(self.types, define.ty, &name)?;
-        let value = self.lower_initializer(&define.initializer)?;
-        self.push_line(format!("{declaration} = {value};"));
+        match &define.initializer {
+            ec_semantic::HirInitializer::None => {
+                self.push_line(format!("{declaration} = {{0}};"));
+            }
+            ec_semantic::HirInitializer::Expr(value) => {
+                self.push_source_line(value.span);
+                let value = self.lower_expr(value)?;
+                self.push_line(format!("{declaration} = {value};"));
+            }
+            ec_semantic::HirInitializer::List(elements) => {
+                // C17 does not guarantee initializer-list evaluation order.
+                // Zero-initialize the storage, then materialize every element
+                // left-to-right as an ordinary assignment.
+                self.push_line(format!("{declaration} = {{0}};"));
+                self.lower_initializer_into(&name, define.ty, elements)?;
+            }
+        }
         self.push_line(format!("(void){name};"));
         Ok(())
     }
 
-    fn lower_initializer(
+    fn declare_zero_initialized_temp(&mut self, ty: TypeId) -> Result<String, BackendError> {
+        self.reserve_type(ty, "named initializer temporary")?;
+        let name = format!("ec_t_{}", self.temp);
+        self.temp += 1;
+        let declaration = self.generator.declarator(self.types, ty, &name)?;
+        self.push_line(format!("{declaration} = {{0}};"));
+        Ok(name)
+    }
+
+    fn lower_named_initializer_into(
         &mut self,
-        initializer: &ec_semantic::HirInitializer,
-    ) -> Result<String, BackendError> {
-        match initializer {
-            ec_semantic::HirInitializer::None => Ok("{0}".to_string()),
-            ec_semantic::HirInitializer::Expr(value) => self.lower_expr(value),
-            ec_semantic::HirInitializer::List(elements) => {
-                let mut values = Vec::with_capacity(elements.len());
-                for element in elements {
-                    values.push(self.lower_initializer(element)?);
+        target: &str,
+        struct_id: ec_types::StructId,
+        fields: &[(usize, ec_semantic::HirInitializer)],
+    ) -> Result<(), BackendError> {
+        let structure = self
+            .types
+            .structure_info(struct_id)
+            .ok_or_else(|| BackendError::new("E-C0005", "structure definition is missing"))?;
+        let field_info = structure.fields.clone();
+        for (index, initializer) in fields {
+            let field = field_info.get(*index).ok_or_else(|| {
+                BackendError::new("E-C0005", "named initializer field index is invalid")
+            })?;
+            let field_target = format!("({target}).{}", c_field_name(*index, &field.name));
+            self.lower_initializer_element(&field_target, field.ty, initializer)?;
+        }
+        Ok(())
+    }
+
+    fn lower_initializer_into(
+        &mut self,
+        target: &str,
+        ty: TypeId,
+        elements: &[ec_semantic::HirInitializer],
+    ) -> Result<(), BackendError> {
+        match self.types.kind(ty) {
+            Some(TypeKind::Array(element, length)) => {
+                if elements.len() != length {
+                    return Err(BackendError::new(
+                        "E-C0005",
+                        "array initializer length mismatch reached code generation",
+                    ));
                 }
-                Ok(format!("{{ {} }}", values.join(", ")))
+                for (index, initializer) in elements.iter().enumerate() {
+                    let element_target = format!("({target}).data[{index}]");
+                    self.lower_initializer_element(&element_target, element, initializer)?;
+                }
+            }
+            Some(TypeKind::Struct(struct_id)) => {
+                let fields = self
+                    .types
+                    .structure_info(struct_id)
+                    .map(|structure| structure.fields.clone())
+                    .ok_or_else(|| {
+                        BackendError::new("E-C0005", "structure definition is missing")
+                    })?;
+                if elements.len() != fields.len() {
+                    return Err(BackendError::new(
+                        "E-C0005",
+                        "structure initializer field mismatch reached code generation",
+                    ));
+                }
+                for (index, (field, initializer)) in fields.iter().zip(elements).enumerate() {
+                    let field_target = format!("({target}).{}", c_field_name(index, &field.name));
+                    self.lower_initializer_element(&field_target, field.ty, initializer)?;
+                }
+            }
+            _ => {
+                return Err(BackendError::new(
+                    "E-C0005",
+                    "initializer list applied to a non-aggregate type",
+                ))
+            }
+        }
+        Ok(())
+    }
+
+    fn lower_initializer_element(
+        &mut self,
+        target: &str,
+        ty: TypeId,
+        initializer: &ec_semantic::HirInitializer,
+    ) -> Result<(), BackendError> {
+        match initializer {
+            ec_semantic::HirInitializer::None => Ok(()),
+            ec_semantic::HirInitializer::Expr(value) => {
+                self.push_source_line(value.span);
+                let value = self.lower_expr(value)?;
+                self.push_line(format!("{target} = {value};"));
+                Ok(())
+            }
+            ec_semantic::HirInitializer::List(elements) => {
+                self.lower_initializer_into(target, ty, elements)
             }
         }
     }
@@ -965,7 +1162,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 self.push_line(format!("(*{pointer}) = {value};"));
             }
             ec_semantic::HirAssignTarget::Expression { expression, .. } => {
-                let target = self.lower_expr(expression)?;
+                let target = self.lower_lvalue(expression)?;
                 let value = self.lower_expr(&assign.value)?;
                 self.push_line(format!("{target} = {value};"));
             }
@@ -1122,44 +1319,79 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 explicit,
                 from,
             } => self.lower_conversion(value, *from, expression.ty, *explicit, expression.span),
-            HirExprKind::PointerAddress { operand } => match &operand.kind {
-                HirExprKind::Identifier { symbol, .. } => {
-                    let name = symbol
-                        .map(|symbol| self.variable(symbol))
-                        .ok_or_else(|| BackendError::new("E-C0006", "unresolved address target"))?;
-                    Ok(format!("(&{name})"))
+            HirExprKind::PointerAddress { operand } => {
+                let target = self.lower_lvalue(operand)?;
+                if matches!(operand.kind, HirExprKind::Identifier { .. }) {
+                    Ok(format!("(&{target})"))
+                } else {
+                    Ok(format!("(&({target}))"))
                 }
-                _ => Err(BackendError::new(
-                    "E-C0005",
-                    "address-of lowering requires a resolved variable",
-                )),
-            },
+            }
+            HirExprKind::PointerValue { operand } => {
+                let pointer = self.lower_expr(operand)?;
+                let pointer = self.spill(pointer, operand.ty)?;
+                Ok(format!("(*{pointer})"))
+            }
+            HirExprKind::Index { .. } | HirExprKind::Member { .. } => self.lower_lvalue(expression),
+            HirExprKind::InitializerList { .. } => Err(BackendError::new(
+                "E-C0005",
+                "initializer lists are only lowered in declarations",
+            )),
+            HirExprKind::NamedInitializer { struct_id, fields } => {
+                let name = self.declare_zero_initialized_temp(expression.ty)?;
+                self.lower_named_initializer_into(&name, *struct_id, fields)?;
+                Ok(name)
+            }
+        }
+    }
+
+    /// Resolve a writable/readable storage location. Index expressions are
+    /// evaluated once, checked immediately, and materialized before any later
+    /// expression (including an assignment RHS) is evaluated.
+    fn lower_lvalue(&mut self, expression: &HirExpr) -> Result<String, BackendError> {
+        match &expression.kind {
+            HirExprKind::Identifier { .. } => self.lower_expr(expression),
+            HirExprKind::Parenthesized { inner } => self.lower_lvalue(inner),
             HirExprKind::PointerValue { operand } => {
                 let pointer = self.lower_expr(operand)?;
                 let pointer = self.spill(pointer, operand.ty)?;
                 Ok(format!("(*{pointer})"))
             }
             HirExprKind::Index { base, index } => {
-                let array = self.types.array_info(base.ty).ok_or_else(|| {
+                let base_value = if hir_is_lvalue(base) {
+                    self.lower_lvalue(base)?
+                } else {
+                    let value = self.lower_expr(base)?;
+                    self.spill(value, base.ty)?
+                };
+                let (_, length) = self.types.array_info(base.ty).ok_or_else(|| {
                     BackendError::new("E-C0005", "indexed expression is not an array")
                 })?;
                 let index_ty = index.ty;
-                let base = self.lower_expr(base)?;
-                let index = self.lower_expr(index)?;
-                let index = self.spill(index, index_ty)?;
-                Ok(format!(
-                    "({base})[ec_check_index((int64_t)({index}), (size_t){}, {}, {})]",
-                    array.1,
+                let index_value = self.lower_expr(index)?;
+                let index_value = self.spill(index_value, index_ty)?;
+                self.reserve_bytes(std::mem::size_of::<usize>(), "index temporary")?;
+                let checked = format!("ec_index_{}", self.index_temp);
+                self.index_temp += 1;
+                self.push_source_line(index.span);
+                self.push_line(format!(
+                    "size_t {checked} = ec_check_index((int64_t)({index_value}), (size_t){length}, {}, {});",
                     c_source_literal(self.source.name()),
-                    self.source.line_col(expression.span.start).0
-                ))
+                    self.source.line_col(index.span.start).0
+                ));
+                Ok(format!("({base_value}).data[{checked}]"))
             }
             HirExprKind::Member {
                 base,
                 struct_id,
                 field_index,
             } => {
-                let base = self.lower_expr(base)?;
+                let base_value = if hir_is_lvalue(base) {
+                    self.lower_lvalue(base)?
+                } else {
+                    let value = self.lower_expr(base)?;
+                    self.spill(value, base.ty)?
+                };
                 let structure = self.types.structure_info(*struct_id).ok_or_else(|| {
                     BackendError::new("E-C0005", "structure definition is missing")
                 })?;
@@ -1168,13 +1400,13 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                     .get(*field_index)
                     .ok_or_else(|| BackendError::new("E-C0005", "structure field is missing"))?;
                 Ok(format!(
-                    "({base}).{}",
+                    "({base_value}).{}",
                     c_field_name(*field_index, &field.name)
                 ))
             }
-            HirExprKind::InitializerList { .. } => Err(BackendError::new(
+            _ => Err(BackendError::new(
                 "E-C0005",
-                "initializer lists are only lowered in declarations",
+                "expression does not denote a storage location",
             )),
         }
     }
@@ -1352,7 +1584,46 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             .ok_or_else(|| BackendError::new("E-C0006", "callee symbol was not emitted"))
     }
 
+    fn reserve_bytes(&mut self, bytes: usize, context: &str) -> Result<(), BackendError> {
+        let total = self.local_bytes.checked_add(bytes).ok_or_else(|| {
+            BackendError::new(
+                "E-C0009",
+                format!(
+                    "local storage overflow while reserving {context} (limit {MAX_FUNCTION_STORAGE_BYTES} bytes)"
+                ),
+            )
+        })?;
+        if total > MAX_FUNCTION_STORAGE_BYTES {
+            return Err(BackendError::new(
+                "E-C0009",
+                format!(
+                    "function local storage exceeds {MAX_FUNCTION_STORAGE_BYTES} bytes while reserving {context}"
+                ),
+            ));
+        }
+        self.local_bytes = total;
+        Ok(())
+    }
+
+    fn reserve_type(&mut self, ty: TypeId, context: &str) -> Result<(), BackendError> {
+        let size = self.types.aggregate_size(ty).ok_or_else(|| {
+            BackendError::new(
+                "E-C0005",
+                format!("cannot compute native storage for {context}"),
+            )
+        })?;
+        self.reserve_bytes(size, context)
+    }
+
+    fn reserve_parameters(&mut self, function: &HirFunction) -> Result<(), BackendError> {
+        for parameter in &function.params {
+            self.reserve_type(parameter.ty, &format!("parameter `{}`", parameter.name))?;
+        }
+        Ok(())
+    }
+
     fn declare_temp(&mut self, ty: TypeId) -> Result<String, BackendError> {
+        self.reserve_type(ty, "temporary")?;
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
         self.push_line(format!(
@@ -1369,12 +1640,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 "void expression cannot be materialized in a temporary",
             ));
         }
-        if self.types.is_array(ty) {
-            return Err(BackendError::new(
-                "E-C0005",
-                "array values cannot be materialized in a temporary",
-            ));
-        }
+        self.reserve_type(ty, "expression temporary")?;
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
         self.push_line(format!(
@@ -1383,6 +1649,15 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             value
         ));
         Ok(name)
+    }
+}
+
+fn hir_is_lvalue(expression: &HirExpr) -> bool {
+    match &expression.kind {
+        HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. } => true,
+        HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => hir_is_lvalue(base),
+        HirExprKind::Parenthesized { inner } => hir_is_lvalue(inner),
+        _ => false,
     }
 }
 

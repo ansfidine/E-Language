@@ -42,7 +42,13 @@ fn write_function(out: &mut String, function: &FunctionDecl) {
         .as_ref()
         .map(type_ref)
         .unwrap_or_else(|| "none".to_string());
-    out.push_str(&format!(" (returns {returns}) "));
+    out.push_str(&format!(" (returns {returns}"));
+    for dimension in &function.return_array_dimensions {
+        out.push_str(" (dim ");
+        write_expr(out, &dimension.value);
+        out.push(')');
+    }
+    out.push_str(") ");
     write_block(out, &function.body);
     out.push(')');
 }
@@ -68,12 +74,18 @@ fn write_field(out: &mut String, field: &FieldDecl) {
 
 fn write_param(out: &mut String, param: &Param) {
     let ty = type_ref(&param.ty);
-    let ty = if param.is_array {
+    let ty = if param.is_array || !param.array_dimensions.is_empty() {
         format!("(array {ty})")
     } else {
         ty
     };
-    out.push_str(&format!(" (param {} {ty})", param.name));
+    out.push_str(&format!(" (param {} {ty}", param.name));
+    for dimension in &param.array_dimensions {
+        out.push_str(" (dim ");
+        write_expr(out, &dimension.value);
+        out.push(')');
+    }
+    out.push(')');
 }
 
 fn type_ref(ty: &TypeRef) -> String {
@@ -328,6 +340,18 @@ fn write_expr(out: &mut String, expression: &Expr) {
             for element in elements {
                 out.push(' ');
                 write_expr(out, element);
+            }
+            out.push(')');
+        }
+        Expr::NamedInitializer {
+            type_name, fields, ..
+        } => {
+            out.push_str(&format!("(named-init {type_name}"));
+            for field in fields {
+                out.push_str(&format!(" (field {}", field.name));
+                out.push(' ');
+                write_expr(out, &field.value);
+                out.push(')');
             }
             out.push(')');
         }
