@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
-use ec_lexer::LanguageMode;
+use ec_lexer::{keywords, LanguageMode};
 use ec_types::{
     FunctionSignature, Primitive, StructField, TypeId, TypeKind, TypeTable, MAX_AGGREGATE_BYTES,
 };
@@ -562,8 +562,13 @@ impl Analyzer {
             ast::TypeKind::Named(name) => match self.structures.get(name).copied() {
                 Some(ty) => ty,
                 None => {
+                    let suggestion =
+                        keywords::type_case_variant(self.language(), name).map(str::to_string);
                     self.report(
-                        SemanticMessage::UnknownStructure { name: name.clone() },
+                        SemanticMessage::UnknownStructure {
+                            name: name.clone(),
+                            suggestion,
+                        },
                         syntax.span,
                     );
                     self.types.error()
@@ -3096,6 +3101,13 @@ impl Analyzer {
                     | TypeKind::String
             )
         )
+    }
+
+    fn language(&self) -> LanguageMode {
+        match self.locale {
+            Locale::French => LanguageMode::French,
+            Locale::English => LanguageMode::English,
+        }
     }
 
     fn type_name(&self, ty: TypeId) -> String {

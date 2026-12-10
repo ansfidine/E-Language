@@ -2,8 +2,9 @@
 
 **Status:** Approved architecture (ADR-003, Master Specification §5).
 **Implementation status:** lexer token parity, parser/AST parity, M04.1
-symbol-resolution parity and M04.2 type/acceptance parity are implemented and
-test-enforced for the supported subset.
+symbol-resolution parity, M04.2 type/acceptance parity and DO009
+case-sensitive registry parity are implemented and test-enforced for the
+supported subset.
 
 ## 1. The parity contract
 
@@ -41,8 +42,8 @@ English source ─► EN keyword dictionary ─┘
 
 Rules:
 
-- **One** lexer implementation; the only mode-specific data is the keyword
-  spelling table.
+- **One** lexer implementation; the only mode-specific data is the centralized
+  keyword/vocabulary registry (ADR-034). Matching is exact and case-sensitive.
 - **One** parser, AST, semantic analyzer, type system and backend.
 - Generated C must be semantically equivalent for equivalent programs.
 - No forked code paths per language mode beyond wording (future bilingual
@@ -58,8 +59,9 @@ The registry lives in `compiler/lexer/src/keywords.rs`.
 | Both spellings map to the same `TokenKind` | same test |
 | No duplicate French spelling | `french_spellings_are_unique` |
 | No duplicate English spelling | `english_spellings_are_unique` |
-| Lookup is mode-specific (cross-mode words are identifiers) | `lookup_is_mode_specific` |
-| Pending/deferred vocabulary is not registered | `pending_and_deferred_vocabulary_is_not_registered` |
+| Lookup is mode-specific and case-sensitive (cross-mode/case variants are identifiers) | `lookup_is_mode_specific_and_case_sensitive` |
+| Pending/deferred vocabulary is not tokenized | `pending_and_deferred_vocabulary_is_not_tokenized` |
+| Every entry has classification, scope, status, milestone and conflict notes | `every_registry_entry_has_complete_metadata` |
 | Spelling ↔ kind round-trips in both modes | `spelling_round_trips` |
 
 ## 4. Mode selection
@@ -69,6 +71,8 @@ The registry lives in `compiler/lexer/src/keywords.rs`.
 - Missing/malformed directives are errors; recovery falls back to English but
   never accepts the program.
 - Keywords from the inactive mode are ordinary identifiers.
+- Case is significant in both modes: only the exact specified spelling is a
+  keyword; identifiers and keyword-like capitalizations are preserved.
 
 ## 5. Test matrix
 

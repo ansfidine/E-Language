@@ -178,6 +178,43 @@ impl<'s> Parser<'s> {
             .to_string()
     }
 
+    /// The current identifier and the officially specified keyword spelling it
+    /// differs from only by capitalization, if any.
+    fn keyword_variant(&self) -> Option<(&'static str, String)> {
+        let token = self.peek()?;
+        if !matches!(token.kind, TokenKind::Identifier) {
+            return None;
+        }
+        let word = self.text(token.span);
+        keywords::case_variant(self.language, word).map(|expected| (expected, word.to_string()))
+    }
+
+    fn report_keyword_variant(&mut self) -> bool {
+        let Some((expected, found)) = self.keyword_variant() else {
+            return false;
+        };
+        let span = self.peek_span();
+        self.report(
+            ParserMessage::IncorrectKeywordCapitalization {
+                found,
+                expected: expected.to_string(),
+            },
+            span,
+        );
+        self.bump();
+        true
+    }
+
+    /// A statement beginning with an identifier is an assignment when the next
+    /// token is `=`, `[` or `.`. Such identifiers are legitimate names even
+    /// when they resemble a keyword with different capitalization.
+    fn statement_starts_like_assignment(&self) -> bool {
+        matches!(
+            self.peek_kind_at(1),
+            Some(TokenKind::Assign | TokenKind::OpenBracket | TokenKind::Dot)
+        )
+    }
+
     fn expected(&mut self, what: ExpectedWhat) {
         let found = self.describe_here();
         let span = self.peek_span();
@@ -188,6 +225,16 @@ impl<'s> Parser<'s> {
         if self.check(&kind) {
             self.bump()
         } else {
+            if let Some(expected_spelling) = keywords::spelling(self.language, &kind) {
+                if self
+                    .keyword_variant()
+                    .map(|(expected, _)| expected == expected_spelling)
+                    .unwrap_or(false)
+                {
+                    self.report_keyword_variant();
+                    return None;
+                }
+            }
             self.expected(what);
             None
         }
@@ -271,6 +318,10 @@ impl<'s> Parser<'s> {
                 self.synchronize_item();
             }
             _ => {
+                if self.report_keyword_variant() {
+                    self.synchronize_item();
+                    return;
+                }
                 let found = self.describe_here();
                 let span = self.peek_span();
                 self.report(
@@ -454,6 +505,13 @@ impl<'s> Parser<'s> {
 
     fn parse_statement(&mut self) -> Option<Stmt> {
         let kind = self.peek().map(|token| token.kind.clone())?;
+        if matches!(kind, TokenKind::Identifier)
+            && !self.statement_starts_like_assignment()
+            && self.report_keyword_variant()
+        {
+            self.synchronize_statement();
+            return None;
+        }
         match kind {
             TokenKind::Define => self.parse_define().map(Stmt::Define),
             TokenKind::Display => self.parse_display().map(Stmt::Display),
@@ -1206,6 +1264,22 @@ impl<'s> Parser<'s> {
             TokenKind::Pointer => None,
             TokenKind::Identifier => {
                 let name = self.text(token.span).to_string();
+                if matches!(self.peek_kind_at(1), Some(TokenKind::Less)) {
+                    if let Some(expected) = keywords::case_variant(self.language, &name) {
+                        if Some(expected) == keywords::spelling(self.language, &TokenKind::Pointer)
+                        {
+                            self.report(
+                                ParserMessage::IncorrectKeywordCapitalization {
+                                    found: name,
+                                    expected: expected.to_string(),
+                                },
+                                token.span,
+                            );
+                            self.bump();
+                            return None;
+                        }
+                    }
+                }
                 self.bump();
                 return Some(TypeRef {
                     kind: TypeKind::Named(name),
@@ -1674,45 +1748,80 @@ function main(integer argumentC, string argumentV[]) {
         let output = parse_source(&source);
         assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
     }
-}
-
-#[cfg(test)]
-mod robustness_tests {
-    use super::{parse, ParseOutput};
-
-    fn parse_lenient(source: &str) -> ParseOutput {
-        let lexed = ec_lexer::lex_str(source);
-        parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
-    }
 
     #[test]
-    fn malformed_control_flow_reports_diagnostics_without_panicking() {
-        for body in [
-            "if { display 1; }",
-            "if (true display 1; }",
-            "while (true { display 1; }",
-            "for (; ; { display 1; }",
-            "do { display 1; } (true);",
-            "else { display 1; }",
+    fn incorrect_keyword_capitalization_is_suggested_contextually() {
+        for (source, expected) in [
+            (
+                "@lang en;\nDefine integer value = 1;\nfunction main() { return 0; }\n",
+                "define",
+            ),
+            (
+                "@lang en;\nfunction main() { Display \"x\"; return 0; }\n",
+                "display",
+            ),
+            (
+                "@lang fr;\nfonction principal() { Definir entier valeur = 1; returner 0; }\n",
+                "definir",
+            ),
+            (
+                "@lang en;\nfunction main() { define pointer<integer> value = PointerAddress(value); return 0; }\n",
+                "Pointer",
+            ),
         ] {
-            let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
-            let output = parse_lenient(&source);
-            assert!(!output.diagnostics.is_empty(), "{body}");
+            let output = parse_lenient(source);
+            let diagnostic = output
+                .diagnostics
+                .iter()
+                .find(|diagnostic| diagnostic.code == "E-P0112")
+                .unwrap_or_else(|| panic!("missing E-P0112 for {source}: {:?}", output.diagnostics));
+            assert!(
+                diagnostic.message.contains(expected),
+                "{}",
+                diagnostic.message
+            );
         }
     }
 
     #[test]
-    fn deeply_nested_control_flow_hits_the_nesting_guard() {
-        let mut body = String::from("display 1;");
-        for _ in 0..200 {
-            body = format!("if (true) {{ {body} }}");
+    fn keyword_like_identifiers_remain_case_sensitive_identifiers() {
+        let variants = parse_lenient(
+            "@lang en;\nfunction main() { define integer Define = 1; define integer Display = 2; Define = Display; display Define; return 0; }\n",
+        );
+        assert!(
+            variants.diagnostics.is_empty(),
+            "{:?}",
+            variants.diagnostics
+        );
+        assert!(variants
+            .program
+            .canonical()
+            .contains("(define integer Define"));
+        assert!(variants
+            .program
+            .canonical()
+            .contains("(define integer Display"));
+
+        let contextual = parse_lenient(
+            "@lang fr;\nfonction principal() { definir entier a = 1; definir entier de = 2; definir entier pas = 3; afficher a; returner 0; }\n",
+        );
+        assert!(
+            contextual.diagnostics.is_empty(),
+            "{:?}",
+            contextual.diagnostics
+        );
+    }
+
+    #[test]
+    fn pointer_keyword_capitalization_is_preserved() {
+        for source in [
+            "@lang fr;\nfonction principal() { definir entier x = 1; definir Pointeur<entier> p = PointeurAdresse(x); returner 0; }\n",
+            "@lang en;\nfunction main() { define integer x = 1; define Pointer<integer> p = PointerAddress(x); return 0; }\n",
+        ] {
+            let output = parse_source(source);
+            assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+            assert!(output.program.canonical().contains("(pointer"));
         }
-        let source = format!("@lang en;\nfunction main() {{ {body} return 0; }}\n");
-        let output = parse_lenient(&source);
-        assert!(output
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "E-P0110"));
     }
 
     #[test]

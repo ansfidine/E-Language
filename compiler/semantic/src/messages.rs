@@ -136,6 +136,7 @@ pub(crate) enum SemanticMessage {
     },
     UnknownStructure {
         name: String,
+        suggestion: Option<String>,
     },
     DuplicateStructure {
         name: String,
@@ -361,7 +362,12 @@ impl SemanticMessage {
             Self::ConstantIndexOutOfBounds { index, length } => format!(
                 "constant array index {index} is out of bounds for length {length}"
             ),
-            Self::UnknownStructure { name } => format!("unknown structure type `{name}`"),
+            Self::UnknownStructure { name, suggestion } => match suggestion {
+                Some(suggestion) => format!(
+                    "unknown structure type `{name}`; did you mean `{suggestion}`?"
+                ),
+                None => format!("unknown structure type `{name}`"),
+            },
             Self::DuplicateStructure { name } => {
                 format!("duplicate structure declaration `{name}`")
             }
@@ -511,7 +517,12 @@ impl SemanticMessage {
             Self::ConstantIndexOutOfBounds { index, length } => format!(
                 "l'indice constant {index} dépasse les bornes du tableau de longueur {length}"
             ),
-            Self::UnknownStructure { name } => format!("type de structure inconnu `{name}`"),
+            Self::UnknownStructure { name, suggestion } => match suggestion {
+                Some(suggestion) => format!(
+                    "type de structure inconnu `{name}` ; vouliez-vous dire `{suggestion}` ?"
+                ),
+                None => format!("type de structure inconnu `{name}`"),
+            },
             Self::DuplicateStructure { name } => {
                 format!("déclaration de structure dupliquée `{name}`")
             }

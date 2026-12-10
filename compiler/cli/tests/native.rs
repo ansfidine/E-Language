@@ -1394,3 +1394,71 @@ fn student_management_reference_examples_execute_bilingually() {
         );
     }
 }
+
+#[test]
+fn case_sensitive_identifiers_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "case-en",
+        "@lang en;\nfunction main() { define integer age = 25; define integer Age = 30; display age; display Age; return 0; }\n",
+    );
+    assert_stdout(&english, "25\n30\n");
+    let french = run_source(
+        "case-fr",
+        "@lang fr;\nfonction principal() { definir entier age = 25; definir entier Age = 30; afficher age; afficher Age; returner 0; }\n",
+    );
+    assert_stdout(&french, "25\n30\n");
+}
+
+#[test]
+fn incorrect_keyword_capitalization_is_rejected_with_a_suggestion() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "keyword-case-en",
+        "@lang en;\nDefine integer value = 1;\nfunction main() { return 0; }\n",
+    );
+    assert!(!english.status.success());
+    let stderr = String::from_utf8_lossy(&english.stderr);
+    assert!(stderr.contains("E-P0112"), "{stderr}");
+    assert!(stderr.contains("define"), "{stderr}");
+
+    let french = run_source(
+        "keyword-case-fr",
+        "@lang fr;\nfonction principal() { Definir entier valeur = 1; returner 0; }\n",
+    );
+    assert!(!french.status.success());
+    let stderr = String::from_utf8_lossy(&french.stderr);
+    assert!(stderr.contains("E-P0112"), "{stderr}");
+    assert!(stderr.contains("definir"), "{stderr}");
+}
+
+#[test]
+fn case_sensitive_structure_fields_and_function_names_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "case-structures",
+        r#"@lang en;
+struct Pair { integer value; integer Value; }
+struct pair { integer lower; }
+function integer Value() { return 10; }
+function integer value() { return 20; }
+function main() {
+    define Pair first = {1, 2};
+    define pair second = {3};
+    first.value = value();
+    first.Value = Value();
+    display first.value;
+    display first.Value;
+    display second.lower;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "20\n10\n3\n");
+}

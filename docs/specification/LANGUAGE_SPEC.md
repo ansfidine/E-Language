@@ -75,7 +75,22 @@ Two C-style comment forms are implemented as the proposed default:
 
 An unterminated block comment is an error (`E-L0101`).
 
-### 4.3 Identifiers
+### 4.3 Identifiers and case sensitivity
+
+All vocabulary is case-sensitive (ADR-034):
+
+- keywords, primitive/type names and intrinsics match exactly;
+- identifiers, function names, structure names and fields preserve case;
+- `age` and `Age` are different identifiers; `value` and `Value` are different
+  fields;
+- canonical pointer spellings (`Pointeur`, `Pointer`, `PointeurAdresse`,
+  `PointerAddress`, `PointeurValeur`, `PointerValue`) must not be lower-cased.
+
+An identifier that differs from a required keyword only by capitalization gets
+localized diagnostic `E-P0112` with a suggestion. Keyword-like identifiers in
+identifier positions remain legal (`define integer Define = 1;`).
+
+The complete registry and classification are in `KEYWORDS.md`.
 
 ```text
 identifier = ident_start, { ident_continue } ;
@@ -86,9 +101,10 @@ ident_continue = letter | digit | "_" ;
 - Letters include Unicode alphabetic characters (so `prénom` is a valid
   identifier); this supports French-writing programs.
 - Identifiers are case-sensitive.
-- Keywords are reserved in the active mode and are lower-case, except the
-  approved capitalized pointer vocabulary (`Pointeur`, `PointeurAdresse`,
-  `PointeurValeur`, `Pointer`, `PointerAddress`, `PointerValue`).
+- Keywords are reserved in the active mode only with their exact specified
+  spelling (ADR-034). Most are lower-case; the pointer vocabulary preserves
+  `Pointeur`, `PointeurAdresse`, `PointeurValeur`, `Pointer`,
+  `PointerAddress` and `PointerValue`.
 - The complete reserved-word list is `KEYWORDS.md`; the machine-readable
   registry is `compiler/lexer/src/keywords.rs`.
 
@@ -280,17 +296,6 @@ aggregates, positional initializer lists, aggregate default initialization,
 field/index access and checked bounds are parsed, typed and lowered to C17.
 Array assignment, array parameters/returns, structure parameters/returns,
 pointer fields and dynamic arrays remain deferred.
-
-**M05 implementation status:** declarations, assignment, return, display and
-blocks are parsed, type-checked and lowered to native C17. File writing remains
-explicitly rejected (`E-P0109`). Pending rows (input, conditionals, loops) and
-`fixe`/`const` remain explicit `E-P` rejections.
-
-Display policy in M05: one newline per statement; booleans are `vrai`/`faux` in
-French and `true`/`false` in English; integers use portable `inttypes.h`
-formats; `decimal` uses `%.9g`, `double` uses `%.17g`; strings are written by
-explicit byte length; characters are encoded as UTF-8. No user string is used
-as a format string.
 
 ## 9. Expressions (implemented subset)
 

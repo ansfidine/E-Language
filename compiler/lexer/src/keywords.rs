@@ -1,304 +1,738 @@
-//! The bilingual keyword registry.
+//! The bilingual keyword and vocabulary registry.
 //!
 //! This table is the single source of truth for approved keyword vocabulary.
+//! It also records contextual loop words, compiler intrinsics, ELib Prelude
+//! exports, reserved future vocabulary and proposed-but-unapproved features so
+//! that no separate dictionary can silently diverge.
+//!
 //! Invariants enforced by tests:
 //!
 //! 1. Every entry has exactly one French spelling and one English spelling.
-//! 2. Both spellings map to the same [`TokenKind`].
-//! 3. No spelling is registered twice within one mode.
+//! 2. Every token-bearing spelling is registered at most once per mode.
+//! 3. Token-bearing spellings are matched exactly and case-sensitively.
+//! 4. Contextual and Prelude vocabulary is not tokenized as a keyword.
+//! 5. Proposed vocabulary is never tokenized or suggested.
 //!
-//! Statuses are documented in `docs/specification/KEYWORDS.md`:
+//! Case sensitivity (DO009 §30) is absolute: `define`, `Define` and `DEFINE`
+//! are distinct spellings; only `define` is the English keyword. The canonical
+//! capitalization of pointer vocabulary (`Pointeur`, `Pointer`,
+//! `PointeurAdresse`, `PointerAddress`, `PointeurValeur`, `PointerValue`) is
+//! preserved.
 //!
-//! - Approved vocabulary is registered here.
-//! - Textual logical operators (`et`/`and`, `ou`/`or`, `non`/`not`) are
-//!   registered by Development Order 007 and map to the same token kinds as
-//!   `&&`, `||` and `!`.
-//! - OOP vocabulary (`modele`/`blueprint`, …) is deferred to the v2.0
-//!   milestone and is **not** registered.
-//! - Memory intrinsics (`MemoireAllouer`, …) are proposed for a later phase and
-//!   are **not** registered.
-//!
-//! `#inclure` / `#include` are directive syntax handled directly by the lexer,
-//! not standalone keywords, and are therefore not in this table.
+//! `#inclure` / `#include` and `@lang` are directive syntax handled directly by
+//! the lexer, not standalone keywords, and are therefore not in this table.
 
 use crate::token::{LanguageMode, TokenKind};
 
-/// One bilingual keyword entry.
-#[derive(Debug)]
-pub struct Keyword {
-    /// French spelling (used in `@lang fr;` files).
-    pub french: &'static str,
-    /// English spelling (used in `@lang en;` files).
-    pub english: &'static str,
-    /// Mode-independent token kind.
-    pub kind: TokenKind,
+/// The classification required by Development Order 009 §31.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeywordClass {
+    /// Globally reserved keyword with an implemented or reserved grammar.
+    Reserved,
+    /// A word with a special meaning only in a designated grammatical context.
+    Contextual,
+    /// A compiler-provided contextual binding (for example an implicit counter).
+    ContextualIdentifier,
+    /// A primitive, pointer or aggregate type name.
+    PrimitiveType,
+    /// A compiler intrinsic.
+    CompilerIntrinsic,
+    /// An ELib Prelude function; an ordinary library function, not a keyword.
+    PreludeFunction,
+    /// Reserved for a future feature and rejected until its milestone.
+    ReservedFuture,
+    /// Proposed but unapproved; must not be tokenized or implemented.
+    Proposed,
 }
 
-/// All approved keywords, in blueprint order.
-pub const KEYWORDS: &[Keyword] = &[
-    // Core keywords.
-    Keyword {
-        french: "fonction",
-        english: "function",
-        kind: TokenKind::Function,
-    },
-    Keyword {
-        french: "principal",
-        english: "main",
-        kind: TokenKind::EntryPoint,
-    },
-    Keyword {
-        french: "definir",
-        english: "define",
-        kind: TokenKind::Define,
-    },
-    Keyword {
-        french: "returner",
-        english: "return",
-        kind: TokenKind::Return,
-    },
-    Keyword {
-        french: "afficher",
-        english: "display",
-        kind: TokenKind::Display,
-    },
-    Keyword {
-        french: "ecrire",
-        english: "write",
-        kind: TokenKind::Write,
-    },
-    Keyword {
-        french: "lire",
-        english: "read",
-        kind: TokenKind::Read,
-    },
-    Keyword {
-        french: "fixe",
-        english: "const",
-        kind: TokenKind::Const,
-    },
-    Keyword {
-        french: "convertir",
-        english: "convert",
-        kind: TokenKind::Convert,
-    },
-    // Primitive types.
-    Keyword {
-        french: "entier",
-        english: "integer",
-        kind: TokenKind::TypeInteger,
-    },
-    Keyword {
-        french: "decimal",
-        english: "decimal",
-        kind: TokenKind::TypeDecimal,
-    },
-    Keyword {
-        french: "double",
-        english: "double",
-        kind: TokenKind::TypeDouble,
-    },
-    Keyword {
-        french: "caractere",
-        english: "character",
-        kind: TokenKind::TypeCharacter,
-    },
-    Keyword {
-        french: "texte",
-        english: "string",
-        kind: TokenKind::TypeString,
-    },
-    Keyword {
-        french: "booleen",
-        english: "boolean",
-        kind: TokenKind::TypeBoolean,
-    },
-    Keyword {
-        french: "vide",
-        english: "void",
-        kind: TokenKind::TypeVoid,
-    },
-    Keyword {
-        french: "octet",
-        english: "byte",
-        kind: TokenKind::TypeByte,
-    },
-    Keyword {
-        french: "court",
-        english: "short",
-        kind: TokenKind::TypeShort,
-    },
-    Keyword {
-        french: "long",
-        english: "long",
-        kind: TokenKind::TypeLong,
-    },
-    // Literal keywords.
-    Keyword {
-        french: "vrai",
-        english: "true",
-        kind: TokenKind::True,
-    },
-    Keyword {
-        french: "faux",
-        english: "false",
-        kind: TokenKind::False,
-    },
-    Keyword {
-        french: "nul",
-        english: "null",
-        kind: TokenKind::Null,
-    },
-    // Conditionals.
-    Keyword {
-        french: "si",
-        english: "if",
-        kind: TokenKind::If,
-    },
-    Keyword {
-        french: "sinon",
-        english: "else",
-        kind: TokenKind::Else,
-    },
-    Keyword {
-        french: "choisir",
-        english: "switch",
-        kind: TokenKind::Switch,
-    },
-    Keyword {
-        french: "cas",
-        english: "case",
-        kind: TokenKind::Case,
-    },
-    Keyword {
-        french: "defaut",
-        english: "default",
-        kind: TokenKind::Default,
-    },
-    // Loops.
-    Keyword {
-        french: "pour",
-        english: "for",
-        kind: TokenKind::For,
-    },
-    Keyword {
-        french: "tantque",
-        english: "while",
-        kind: TokenKind::While,
-    },
-    Keyword {
-        french: "faire",
-        english: "do",
-        kind: TokenKind::Do,
-    },
-    Keyword {
-        french: "arreter",
-        english: "break",
-        kind: TokenKind::Break,
-    },
-    Keyword {
-        french: "suivant",
-        english: "continue",
-        kind: TokenKind::Continue,
-    },
-    // Logical operators (DO007): named and symbolic forms share token kinds.
-    Keyword {
-        french: "et",
-        english: "and",
-        kind: TokenKind::AndAnd,
-    },
-    Keyword {
-        french: "ou",
-        english: "or",
-        kind: TokenKind::OrOr,
-    },
-    Keyword {
-        french: "non",
-        english: "not",
-        kind: TokenKind::Bang,
-    },
-    // Data structures.
-    Keyword {
-        french: "structure",
-        english: "struct",
-        kind: TokenKind::Struct,
-    },
-    Keyword {
-        french: "enumeration",
-        english: "enum",
-        kind: TokenKind::Enum,
-    },
-    Keyword {
-        french: "union",
-        english: "union",
-        kind: TokenKind::Union,
-    },
-    Keyword {
-        french: "alias",
-        english: "alias",
-        kind: TokenKind::Alias,
-    },
-    // Pointers.
-    Keyword {
-        french: "Pointeur",
-        english: "Pointer",
-        kind: TokenKind::Pointer,
-    },
-    Keyword {
-        french: "PointeurAdresse",
-        english: "PointerAddress",
-        kind: TokenKind::PointerAddress,
-    },
-    Keyword {
-        french: "PointeurValeur",
-        english: "PointerValue",
-        kind: TokenKind::PointerValue,
-    },
+/// Where a registry entry is meaningful.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeywordScope {
+    /// Valid anywhere the grammar accepts it.
+    Global,
+    /// Meaningful only inside a simplified-loop header.
+    LoopHeader,
+    /// A type position.
+    Type,
+    /// The automatically imported Prelude scope.
+    Prelude,
+    /// A future language milestone.
+    Future,
+}
+
+/// Implementation status for a registry entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeywordStatus {
+    /// Recognized and implemented by the current compiler.
+    Implemented,
+    /// Approved vocabulary whose grammar is waiting for its milestone/approval.
+    ApprovedPendingGrammar,
+    /// Reserved and explicitly rejected until its milestone.
+    Reserved,
+    /// Proposed only; not approved and not tokenized.
+    Proposed,
+}
+
+/// One bilingual registry entry.
+#[derive(Debug, Clone)]
+pub struct Keyword {
+    /// French spelling, exactly as specified.
+    pub french: &'static str,
+    /// English spelling, exactly as specified.
+    pub english: &'static str,
+    /// Token kind when the lexer recognizes the spelling as a keyword.
+    /// Contextual, Prelude and proposed vocabulary uses `None`.
+    pub token: Option<TokenKind>,
+    /// Registry classification.
+    pub class: KeywordClass,
+    /// Where the entry is meaningful.
+    pub scope: KeywordScope,
+    /// Implementation status.
+    pub status: KeywordStatus,
+    /// Milestone or order that introduced the entry.
+    pub milestone: &'static str,
+    /// Identifier-conflict or capitalization note.
+    pub conflicts: &'static str,
+}
+
+impl Keyword {
+    /// Spelling for the active language mode.
+    pub fn spelling(&self, mode: LanguageMode) -> &'static str {
+        match mode {
+            LanguageMode::French => self.french,
+            LanguageMode::English => self.english,
+        }
+    }
+}
+
+macro_rules! reserved {
+    ($fr:expr, $en:expr, $kind:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: Some($kind),
+            class: KeywordClass::Reserved,
+            scope: KeywordScope::Global,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+macro_rules! reserved_pending_token {
+    ($fr:expr, $en:expr, $kind:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: Some($kind),
+            class: KeywordClass::Reserved,
+            scope: KeywordScope::Global,
+            status: KeywordStatus::Reserved,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+macro_rules! reserved_future {
+    ($fr:expr, $en:expr, $kind:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: Some($kind),
+            class: KeywordClass::ReservedFuture,
+            scope: KeywordScope::Global,
+            status: KeywordStatus::Reserved,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+macro_rules! primitive {
+    ($fr:expr, $en:expr, $kind:expr, $milestone:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: Some($kind),
+            class: KeywordClass::PrimitiveType,
+            scope: KeywordScope::Type,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts:
+                "type names are reserved; differently-cased spellings are ordinary identifiers",
+        }
+    };
+}
+
+macro_rules! intrinsic {
+    ($fr:expr, $en:expr, $kind:expr, $milestone:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: Some($kind),
+            class: KeywordClass::CompilerIntrinsic,
+            scope: KeywordScope::Global,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: "exact capitalization is required; lower-case variants are identifiers",
+        }
+    };
+}
+
+macro_rules! contextual {
+    ($fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: None,
+            class: KeywordClass::Contextual,
+            scope: KeywordScope::LoopHeader,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+macro_rules! contextual_identifier {
+    ($fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: None,
+            class: KeywordClass::ContextualIdentifier,
+            scope: KeywordScope::LoopHeader,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+macro_rules! prelude {
+    ($fr:expr, $en:expr, $milestone:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: None,
+            class: KeywordClass::PreludeFunction,
+            scope: KeywordScope::Prelude,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: "ordinary Prelude function; may be shadowed by an ordinary declaration",
+        }
+    };
+}
+
+macro_rules! proposed {
+    ($fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: None,
+            class: KeywordClass::Proposed,
+            scope: KeywordScope::Future,
+            status: KeywordStatus::Proposed,
+            milestone: $milestone,
+            conflicts: $conflicts,
+        }
+    };
+}
+
+/// The complete centralized vocabulary registry.
+///
+/// Entries with `token: Some(...)` are recognized case-sensitively by the
+/// lexer. Entries with `token: None` are contextual, library, future or
+/// proposed vocabulary and remain ordinary identifiers at the lexical level.
+pub const REGISTRY: &[Keyword] = &[
+    // --- Core reserved keywords -----------------------------------------
+    reserved!(
+        "fonction",
+        "function",
+        TokenKind::Function,
+        "M03",
+        "function names remain case-sensitive identifiers"
+    ),
+    reserved!(
+        "principal",
+        "main",
+        TokenKind::EntryPoint,
+        "M03",
+        "`Main`/`Principal` are ordinary identifiers"
+    ),
+    reserved!(
+        "definir",
+        "define",
+        TokenKind::Define,
+        "M03",
+        "`Definir`/`Define` are not keywords"
+    ),
+    reserved!(
+        "returner",
+        "return",
+        TokenKind::Return,
+        "M03",
+        "preserve the exact French spelling `returner`"
+    ),
+    reserved!(
+        "afficher",
+        "display",
+        TokenKind::Display,
+        "M03/M03.1",
+        "console output only; not a function name"
+    ),
+    reserved!(
+        "convertir",
+        "convert",
+        TokenKind::Convert,
+        "M04.2",
+        "`Convert`/`Convertir` are not keywords"
+    ),
+    // --- Primitive and pointer type names --------------------------------
+    primitive!("entier", "integer", TokenKind::TypeInteger, "M04.2"),
+    primitive!("decimal", "decimal", TokenKind::TypeDecimal, "M04.2"),
+    primitive!("double", "double", TokenKind::TypeDouble, "M04.2"),
+    primitive!("caractere", "character", TokenKind::TypeCharacter, "M04.2"),
+    primitive!("texte", "string", TokenKind::TypeString, "M04.2"),
+    primitive!("booleen", "boolean", TokenKind::TypeBoolean, "M04.2"),
+    primitive!("vide", "void", TokenKind::TypeVoid, "M04.2"),
+    primitive!("octet", "byte", TokenKind::TypeByte, "M04.2"),
+    primitive!("court", "short", TokenKind::TypeShort, "M04.2"),
+    primitive!("long", "long", TokenKind::TypeLong, "M04.2"),
+    primitive!("Pointeur", "Pointer", TokenKind::Pointer, "M04.2"),
+    // --- Literals --------------------------------------------------------
+    reserved!(
+        "vrai",
+        "true",
+        TokenKind::True,
+        "M04.2",
+        "`True` is an ordinary identifier"
+    ),
+    reserved!(
+        "faux",
+        "false",
+        TokenKind::False,
+        "M04.2",
+        "`False` is an ordinary identifier"
+    ),
+    reserved_future!(
+        "nul",
+        "null",
+        TokenKind::Null,
+        "OQ-17",
+        "null semantics are pending; exact spelling is reserved"
+    ),
+    // --- Conditionals ----------------------------------------------------
+    reserved!(
+        "si",
+        "if",
+        TokenKind::If,
+        "M06",
+        "`If` is an ordinary identifier and a valid variable name"
+    ),
+    reserved!(
+        "sinon",
+        "else",
+        TokenKind::Else,
+        "M06",
+        "`Else` is an ordinary identifier"
+    ),
+    reserved_future!(
+        "choisir",
+        "switch",
+        TokenKind::Switch,
+        "M06+",
+        "reserved for the deferred switch feature"
+    ),
+    reserved_future!(
+        "cas",
+        "case",
+        TokenKind::Case,
+        "M06+",
+        "reserved for the deferred switch feature"
+    ),
+    reserved_future!(
+        "defaut",
+        "default",
+        TokenKind::Default,
+        "M06+",
+        "reserved for the deferred switch feature"
+    ),
+    // --- Traditional loops ----------------------------------------------
+    reserved!(
+        "pour",
+        "for",
+        TokenKind::For,
+        "M06",
+        "`For` is an ordinary identifier"
+    ),
+    reserved!(
+        "tantque",
+        "while",
+        TokenKind::While,
+        "M06",
+        "`While` is an ordinary identifier"
+    ),
+    reserved!(
+        "faire",
+        "do",
+        TokenKind::Do,
+        "M06",
+        "`Do` is an ordinary identifier"
+    ),
+    reserved!(
+        "arreter",
+        "break",
+        TokenKind::Break,
+        "M06",
+        "`Break` is an ordinary identifier"
+    ),
+    reserved!(
+        "suivant",
+        "continue",
+        TokenKind::Continue,
+        "M06",
+        "`Continue` is an ordinary identifier"
+    ),
+    // --- Logical operators ----------------------------------------------
+    reserved!(
+        "et",
+        "and",
+        TokenKind::AndAnd,
+        "DO007",
+        "shares `&&`; case-sensitive"
+    ),
+    reserved!(
+        "ou",
+        "or",
+        TokenKind::OrOr,
+        "DO007",
+        "shares `||`; case-sensitive"
+    ),
+    reserved!(
+        "non",
+        "not",
+        TokenKind::Bang,
+        "DO007",
+        "shares `!`; case-sensitive"
+    ),
+    // --- Structures and future data structures ---------------------------
+    reserved!(
+        "structure",
+        "struct",
+        TokenKind::Struct,
+        "M07",
+        "`Structure`/`Struct` are ordinary identifiers"
+    ),
+    reserved_future!(
+        "enumeration",
+        "enum",
+        TokenKind::Enum,
+        "M09",
+        "reserved; grammar deferred"
+    ),
+    reserved_future!(
+        "union",
+        "union",
+        TokenKind::Union,
+        "M09",
+        "reserved; grammar deferred"
+    ),
+    reserved_future!(
+        "alias",
+        "alias",
+        TokenKind::Alias,
+        "M09",
+        "reserved; grammar deferred"
+    ),
+    // --- Compiler intrinsics --------------------------------------------
+    intrinsic!(
+        "PointeurAdresse",
+        "PointerAddress",
+        TokenKind::PointerAddress,
+        "M04.2"
+    ),
+    intrinsic!(
+        "PointeurValeur",
+        "PointerValue",
+        TokenKind::PointerValue,
+        "M04.2"
+    ),
+    // --- Reserved file/input/constant vocabulary -------------------------
+    reserved_future!(
+        "ecrire",
+        "write",
+        TokenKind::Write,
+        "OQ-27",
+        "not console output; reserved for file writing"
+    ),
+    reserved_future!(
+        "lire",
+        "read",
+        TokenKind::Read,
+        "OQ-08",
+        "reserved for input"
+    ),
+    reserved_future!(
+        "fixe",
+        "const",
+        TokenKind::Const,
+        "OQ-07",
+        "reserved for constants"
+    ),
+    // --- Simplified loop vocabulary (DO009) ------------------------------
+    reserved_pending_token!(
+        "boucle",
+        "loop",
+        TokenKind::Loop,
+        "DO009",
+        "`Boucle`/`Loop` remain ordinary identifiers; grammar awaits Phase E"
+    ),
+    contextual!(
+        "de",
+        "from",
+        "DO009",
+        "ordinary identifier outside a simplified-loop header"
+    ),
+    contextual!(
+        "a",
+        "to",
+        "DO009",
+        "MUST remain available as an ordinary identifier"
+    ),
+    contextual!(
+        "pas",
+        "step",
+        "DO009",
+        "ordinary identifier outside a simplified-loop header"
+    ),
+    contextual_identifier!(
+        "compter",
+        "counter",
+        "DO009",
+        "ordinary identifier outside automatic loops; implicitly shadowed inside them"
+    ),
+    // --- ELib Prelude exports (ordinary functions, not keywords) ---------
+    prelude!("addition", "addition", "M05"),
+    prelude!("soustraction", "subtraction", "M05"),
+    prelude!("multiplication", "multiplication", "M05"),
+    prelude!("division", "division", "M05"),
+    prelude!("modulo", "modulo", "M05"),
+    // --- Proposed OOP vocabulary (v2.0; NOT registered) -----------------
+    proposed!(
+        "modele",
+        "blueprint",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "nouveau",
+        "new",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "constructeur",
+        "constructor",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "destructeur",
+        "destructor",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "ceci",
+        "this",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "public",
+        "public",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "prive",
+        "private",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "protege",
+        "protected",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "herite",
+        "extends",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "interface",
+        "interface",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "abstrait",
+        "abstract",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "virtuel",
+        "virtual",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "redefinir",
+        "override",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    proposed!(
+        "statique",
+        "static",
+        "v2.0",
+        "proposed; ordinary identifiers until approved"
+    ),
+    // --- Proposed memory vocabulary (Phase 4; NOT registered) -----------
+    proposed!(
+        "MemoireAllouer",
+        "MemoryAllocate",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireReallouer",
+        "MemoryReallocate",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireLiberer",
+        "MemoryFree",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireTaille",
+        "MemorySize",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireCopier",
+        "MemoryCopy",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireDeplacer",
+        "MemoryMove",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
+    proposed!(
+        "MemoireRemplir",
+        "MemoryFill",
+        "Phase 4",
+        "proposed intrinsic; ordinary identifier until approved"
+    ),
 ];
 
-/// Look up a keyword spelling for the given mode.
+/// Look up an exact, case-sensitive keyword spelling for the given mode.
 pub fn lookup(mode: LanguageMode, word: &str) -> Option<TokenKind> {
-    KEYWORDS
-        .iter()
-        .find(|keyword| match mode {
-            LanguageMode::French => keyword.french == word,
-            LanguageMode::English => keyword.english == word,
-        })
-        .map(|keyword| keyword.kind.clone())
+    REGISTRY.iter().find_map(|keyword| {
+        let token = keyword.token.as_ref()?;
+        (keyword.spelling(mode) == word).then(|| token.clone())
+    })
 }
 
-/// The spelling of a keyword kind in the given mode (for tooling and tests).
+/// The spelling of a token kind in the given mode (for tooling and tests).
 pub fn spelling(mode: LanguageMode, kind: &TokenKind) -> Option<&'static str> {
-    KEYWORDS
+    REGISTRY
         .iter()
-        .find(|keyword| &keyword.kind == kind)
-        .map(|keyword| match mode {
-            LanguageMode::French => keyword.french,
-            LanguageMode::English => keyword.english,
-        })
+        .find_map(|keyword| (keyword.token.as_ref() == Some(kind)).then(|| keyword.spelling(mode)))
+}
+
+/// All registry entries that the lexer tokenizes.
+pub fn token_entries() -> impl Iterator<Item = &'static Keyword> {
+    REGISTRY.iter().filter(|keyword| keyword.token.is_some())
+}
+
+/// Suggest the officially specified spelling when `word` differs only by
+/// capitalization from an implemented or reserved keyword in `mode`.
+///
+/// Proposed, unimplemented and contextual-identifier vocabulary is excluded so
+/// that legitimate identifiers are never rejected or rewritten.
+pub fn case_variant(mode: LanguageMode, word: &str) -> Option<&'static str> {
+    REGISTRY.iter().find_map(|keyword| {
+        if matches!(
+            keyword.class,
+            KeywordClass::Proposed | KeywordClass::Contextual | KeywordClass::ContextualIdentifier
+        ) || matches!(
+            keyword.status,
+            KeywordStatus::Proposed | KeywordStatus::ApprovedPendingGrammar
+        ) {
+            return None;
+        }
+        let spelling = keyword.spelling(mode);
+        (spelling != word && spelling.eq_ignore_ascii_case(word)).then_some(spelling)
+    })
+}
+
+/// Suggest the officially specified spelling when an unknown type name differs
+/// only by capitalization from an implemented type keyword.
+pub fn type_case_variant(mode: LanguageMode, word: &str) -> Option<&'static str> {
+    REGISTRY.iter().find_map(|keyword| {
+        if keyword.class != KeywordClass::PrimitiveType
+            || keyword.status != KeywordStatus::Implemented
+        {
+            return None;
+        }
+        let spelling = keyword.spelling(mode);
+        (spelling != word && spelling.eq_ignore_ascii_case(word)).then_some(spelling)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use super::{lookup, spelling, KEYWORDS};
+    use super::{
+        case_variant, lookup, spelling, token_entries, type_case_variant, KeywordClass,
+        KeywordStatus, REGISTRY,
+    };
     use crate::token::{LanguageMode, TokenKind};
 
+    fn token_registry() -> Vec<&'static super::Keyword> {
+        token_entries().collect()
+    }
+
     #[test]
-    fn every_keyword_has_both_spellings_with_identical_kind() {
-        for keyword in KEYWORDS {
+    fn every_token_entry_has_both_spellings_with_identical_kind() {
+        for keyword in token_entries() {
             assert!(!keyword.french.is_empty());
             assert!(!keyword.english.is_empty());
             assert_eq!(
                 lookup(LanguageMode::French, keyword.french),
-                Some(keyword.kind.clone()),
+                keyword.token.clone(),
                 "French spelling `{}` does not map back to its kind",
                 keyword.french
             );
             assert_eq!(
                 lookup(LanguageMode::English, keyword.english),
-                Some(keyword.kind.clone()),
+                keyword.token.clone(),
                 "English spelling `{}` does not map back to its kind",
                 keyword.english
             );
@@ -308,7 +742,7 @@ mod tests {
     #[test]
     fn french_spellings_are_unique() {
         let mut seen = HashSet::new();
-        for keyword in KEYWORDS {
+        for keyword in REGISTRY {
             assert!(
                 seen.insert(keyword.french),
                 "duplicate French spelling `{}`",
@@ -320,7 +754,7 @@ mod tests {
     #[test]
     fn english_spellings_are_unique() {
         let mut seen = HashSet::new();
-        for keyword in KEYWORDS {
+        for keyword in REGISTRY {
             assert!(
                 seen.insert(keyword.english),
                 "duplicate English spelling `{}`",
@@ -330,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn lookup_is_mode_specific() {
+    fn lookup_is_mode_specific_and_case_sensitive() {
         assert_eq!(lookup(LanguageMode::English, "fonction"), None);
         assert_eq!(lookup(LanguageMode::French, "function"), None);
         assert_eq!(
@@ -341,6 +775,34 @@ mod tests {
             lookup(LanguageMode::English, "define"),
             Some(TokenKind::Define)
         );
+        for variant in ["Define", "DEFINE", "Definir", "DEFINIR", "DefIne"] {
+            assert_eq!(lookup(LanguageMode::English, variant), None, "{variant}");
+            assert_eq!(lookup(LanguageMode::French, variant), None, "{variant}");
+        }
+        for variant in ["POINTEUR", "pointeur"] {
+            assert_eq!(lookup(LanguageMode::French, variant), None, "{variant}");
+        }
+        assert_eq!(
+            lookup(LanguageMode::French, "Pointeur"),
+            Some(TokenKind::Pointer)
+        );
+        assert_eq!(
+            lookup(LanguageMode::English, "Pointer"),
+            Some(TokenKind::Pointer)
+        );
+    }
+
+    #[test]
+    fn simplified_loop_keywords_are_reserved_and_case_sensitive() {
+        assert_eq!(
+            lookup(LanguageMode::French, "boucle"),
+            Some(TokenKind::Loop)
+        );
+        assert_eq!(lookup(LanguageMode::English, "loop"), Some(TokenKind::Loop));
+        for variant in ["Boucle", "BOUCLE", "Loop", "LOOP"] {
+            assert_eq!(lookup(LanguageMode::French, variant), None, "{variant}");
+            assert_eq!(lookup(LanguageMode::English, variant), None, "{variant}");
+        }
     }
 
     #[test]
@@ -353,21 +815,80 @@ mod tests {
     }
 
     #[test]
-    fn pending_and_deferred_vocabulary_is_not_registered() {
-        // OOP vocabulary: deferred to v2.0.
-        for word in ["modele", "blueprint", "classe", "class"] {
+    fn pending_and_deferred_vocabulary_is_not_tokenized() {
+        for word in [
+            "modele",
+            "blueprint",
+            "classe",
+            "class",
+            "de",
+            "from",
+            "a",
+            "to",
+            "pas",
+            "step",
+            "compter",
+            "counter",
+        ] {
             assert_eq!(lookup(LanguageMode::French, word), None, "{word}");
             assert_eq!(lookup(LanguageMode::English, word), None, "{word}");
         }
     }
 
     #[test]
-    fn registry_contains_42_approved_keywords() {
-        // M04.2 added conversion syntax. DO007 adds the three textual logical
-        // operators. 8 core + 1 conversion + 10 types + 3 literals
-        // + 5 conditionals + 5 loops + 3 logical + 4 structures
-        // + 3 pointer keywords.
-        assert_eq!(KEYWORDS.len(), 42);
+    fn registry_contains_43_token_keywords() {
+        assert_eq!(token_registry().len(), 43);
+        assert_eq!(
+            token_registry()
+                .iter()
+                .filter(|keyword| keyword.class == KeywordClass::Reserved)
+                .count(),
+            20
+        );
+        assert_eq!(
+            token_registry()
+                .iter()
+                .filter(|keyword| keyword.class == KeywordClass::PrimitiveType)
+                .count(),
+            11
+        );
+        assert_eq!(
+            token_registry()
+                .iter()
+                .filter(|keyword| keyword.class == KeywordClass::CompilerIntrinsic)
+                .count(),
+            2
+        );
+        assert_eq!(
+            token_registry()
+                .iter()
+                .filter(|keyword| keyword.class == KeywordClass::ReservedFuture)
+                .count(),
+            10
+        );
+    }
+
+    #[test]
+    fn every_registry_entry_has_complete_metadata() {
+        for keyword in REGISTRY {
+            assert!(!keyword.french.is_empty());
+            assert!(!keyword.english.is_empty());
+            assert!(!keyword.milestone.is_empty());
+            assert!(!keyword.conflicts.is_empty());
+            if keyword.class == KeywordClass::Proposed {
+                assert_eq!(keyword.status, KeywordStatus::Proposed);
+                assert!(keyword.token.is_none());
+            }
+            if keyword.class == KeywordClass::PreludeFunction {
+                assert!(keyword.token.is_none());
+                assert_eq!(keyword.status, KeywordStatus::Implemented);
+            }
+            if keyword.class == KeywordClass::Contextual
+                || keyword.class == KeywordClass::ContextualIdentifier
+            {
+                assert!(keyword.token.is_none());
+            }
+        }
     }
 
     #[test]
@@ -420,8 +941,6 @@ mod tests {
 
     #[test]
     fn prelude_functions_are_not_keywords() {
-        // ADR-017/018/019: named arithmetic functions come from ELib Prelude and
-        // must never be registered as reserved keywords.
         for word in [
             "addition",
             "soustraction",
@@ -437,15 +956,61 @@ mod tests {
 
     #[test]
     fn spelling_round_trips() {
-        for keyword in KEYWORDS {
-            assert_eq!(
-                spelling(LanguageMode::French, &keyword.kind),
-                Some(keyword.french)
-            );
-            assert_eq!(
-                spelling(LanguageMode::English, &keyword.kind),
-                Some(keyword.english)
-            );
+        for keyword in token_entries() {
+            let kind = keyword.token.as_ref().expect("token entry");
+            assert_eq!(spelling(LanguageMode::French, kind), Some(keyword.french));
+            assert_eq!(spelling(LanguageMode::English, kind), Some(keyword.english));
         }
+    }
+
+    #[test]
+    fn every_keyword_variant_of_different_case_is_an_identifier() {
+        for keyword in token_entries() {
+            for mode in [LanguageMode::French, LanguageMode::English] {
+                let spelling = keyword.spelling(mode);
+                for variant in [spelling.to_lowercase(), spelling.to_uppercase()] {
+                    if variant != spelling {
+                        assert_eq!(
+                            lookup(mode, &variant),
+                            None,
+                            "`{variant}` must not be a keyword in {mode:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn case_variants_are_detected_without_touching_identifiers() {
+        assert_eq!(
+            case_variant(LanguageMode::English, "Define"),
+            Some("define")
+        );
+        assert_eq!(
+            case_variant(LanguageMode::French, "Definir"),
+            Some("definir")
+        );
+        assert_eq!(
+            case_variant(LanguageMode::English, "Pointer"),
+            None,
+            "exact capitalization is not a variant"
+        );
+        assert_eq!(
+            case_variant(LanguageMode::English, "pointer"),
+            Some("Pointer")
+        );
+        assert_eq!(case_variant(LanguageMode::English, "Counter"), None);
+        assert_eq!(case_variant(LanguageMode::English, "Class"), None);
+        assert_eq!(
+            type_case_variant(LanguageMode::English, "Integer"),
+            Some("integer")
+        );
+        assert_eq!(
+            type_case_variant(LanguageMode::French, "Entier"),
+            Some("entier")
+        );
+        assert_eq!(type_case_variant(LanguageMode::English, "integer"), None);
+        assert_eq!(type_case_variant(LanguageMode::English, "MyType"), None);
     }
 }

@@ -127,6 +127,8 @@ pub enum TokenKind {
     Break,
     /// `suivant` / `continue`
     Continue,
+    /// `boucle` / `loop` — simplified range iteration.
+    Loop,
 
     // --- Data structure keywords (approved vocabulary, grammar pending) ---
     /// `structure` / `struct`

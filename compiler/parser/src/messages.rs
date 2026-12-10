@@ -39,6 +39,7 @@ pub(crate) enum ParserMessage {
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
     InvalidAssignmentTarget,
+    IncorrectKeywordCapitalization { found: String, expected: String },
     NestingTooDeep,
 }
 
@@ -56,6 +57,7 @@ impl ParserMessage {
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::InvalidAssignmentTarget => "E-P0111",
+            Self::IncorrectKeywordCapitalization { .. } => "E-P0112",
             Self::NestingTooDeep => "E-P0110",
         }
     }
@@ -110,6 +112,9 @@ impl ParserMessage {
             Self::InvalidAssignmentTarget => {
                 "this expression cannot be assigned to; expected a variable, field, array element or pointer dereference".to_string()
             }
+            Self::IncorrectKeywordCapitalization { found, expected } => format!(
+                "incorrect keyword: {found}. Did you mean '{expected}'?"
+            ),
             Self::NestingTooDeep => {
                 "nesting too deep: expression, type or block nesting exceeds the compiler limit".to_string()
             }
@@ -148,6 +153,9 @@ impl ParserMessage {
             Self::InvalidAssignmentTarget => {
                 "cette expression n'est pas assignable ; attendez une variable, un champ, un élément de tableau ou un déréférencement".to_string()
             }
+            Self::IncorrectKeywordCapitalization { found, expected } => format!(
+                "Mot-clé incorrect : {found}. Vouliez-vous dire « {expected} » ?"
+            ),
             Self::NestingTooDeep => {
                 "imbrication trop profonde : la limite du compilateur pour les expressions, types ou blocs est dépassée".to_string()
             }

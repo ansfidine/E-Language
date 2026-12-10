@@ -1347,7 +1347,7 @@ fn loop_provenance_uses_execution_order_and_reaches_a_fixed_point() {
 
     let while_loop = analyze_source(
         "@lang en;\n\
-         function Pointer<integer> loop(integer count, Pointer<integer> external) {\n\
+         function Pointer<integer> looping(integer count, Pointer<integer> external) {\n\
              define integer local = 1;\n\
              define Pointer<integer> result = external;\n\
              while (count > 0) { result = PointerAddress(local); count = count - 1; }\n\
@@ -1358,7 +1358,7 @@ fn loop_provenance_uses_execution_order_and_reaches_a_fixed_point() {
 
     let do_loop = analyze_source(
         "@lang en;\n\
-         function Pointer<integer> loop(integer count, Pointer<integer> external) {\n\
+         function Pointer<integer> looping(integer count, Pointer<integer> external) {\n\
              define integer local = 1;\n\
              define Pointer<integer> result = external;\n\
              do { result = PointerAddress(local); count = count - 1; } while (count > 0);\n\
@@ -1587,4 +1587,107 @@ fn aggregate_diagnostics_are_bilingual() {
         .map(|diagnostic| diagnostic.message.clone())
         .unwrap_or_default();
     assert!(message.contains("n'a pas de champ"));
+}
+
+// --- DO009 case sensitivity and keyword diagnostics ------------------------
+
+#[test]
+fn identifiers_functions_structures_and_fields_are_case_sensitive() {
+    let output = analyze_source(
+        r#"@lang en;
+struct Pair { integer value; integer Value; }
+struct pair { integer lower; }
+function integer Value() { return 10; }
+function integer value() { return 20; }
+function main() {
+    define integer age = 25;
+    define integer Age = 30;
+    define Pair first = {1, 2};
+    define pair second = {3};
+    first.value = age;
+    first.Value = Age;
+    display value() + Value();
+    display first.value + first.Value + second.lower;
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let age = find_define(&function.body, "age").expect("age");
+    let upper = find_define(&function.body, "Age").expect("Age");
+    assert_ne!(age.symbol, upper.symbol);
+    assert_eq!(
+        output.types.structure_by_name("Pair").map(|s| s.id),
+        output.types.structure_by_name("Pair").map(|s| s.id)
+    );
+    assert!(output.types.structure_by_name("Pair").is_some());
+    assert!(output.types.structure_by_name("pair").is_some());
+}
+
+#[test]
+fn keyword_like_identifiers_are_not_rejected_by_semantics() {
+    let output = analyze_source(
+        r#"@lang en;
+function integer Return() { return 1; }
+function main() {
+    define integer Define = 2;
+    define integer Display = 3;
+    define integer a = 4;
+    define integer from = 5;
+    define integer to = 6;
+    define integer step = 7;
+    display Define + Display + a + from + to + step + Return();
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn unknown_type_case_variants_get_a_suggestion() {
+    let english =
+        analyze_source("@lang en;\nfunction main() { define Integer value = 1; return 0; }\n");
+    assert_has_code(&english, "E-T0028");
+    let message = english
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E-T0028")
+        .map(|diagnostic| diagnostic.message.clone())
+        .unwrap_or_default();
+    assert!(message.contains("integer"), "{message}");
+
+    let french = analyze_source(
+        "@lang fr;\nfonction principal() { definir Entier valeur = 1; returner 0; }\n",
+    );
+    assert_has_code(&french, "E-T0028");
+    let message = french
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E-T0028")
+        .map(|diagnostic| diagnostic.message.clone())
+        .unwrap_or_default();
+    assert!(message.contains("entier"), "{message}");
+}
+
+#[test]
+fn field_names_remain_case_sensitive() {
+    let output = analyze_source(
+        "@lang en;\nstruct Pair { integer value; }\nfunction main() { define Pair pair = {1}; display pair.Value; return 0; }\n",
+    );
+    assert_has_code(&output, "E-T0030");
+    assert!(!output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "E-P0112"));
+}
+
+#[test]
+fn a_structure_may_use_a_keyword_capitalization_variant_as_its_name() {
+    let output = analyze_source(
+        "@lang en;\nstruct Entier { integer value; }\nfunction main() { define Entier number = {1}; display number.value; return 0; }\n",
+    );
+    assert_clean(&output);
+    assert!(output.types.structure_by_name("Entier").is_some());
 }

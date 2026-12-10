@@ -1,224 +1,242 @@
-# Bilingual Keyword Blueprint — v0.1 (draft)
+# Bilingual Keyword and Vocabulary Registry — v0.3
 
-**Status:** Draft for owner and architect review (Milestone M01).
-**Machine-readable registry:** `compiler/lexer/src/keywords.rs` (single source
-of truth for implemented keywords).
-**Approved registry scope (DO007):** exactly **42 approved entries** — 8 core
-(including console display and reserved file writing) + 1 conversion keyword
-+ 10 data types + 3 literal keywords + 5 conditional + 5 loop + 3 logical
-+ 4 data-structure + 3 pointer keywords. A test enforces the count, and no
-proposed or deferred vocabulary is registered.
-**Invariant:** every registered entry has exactly one French spelling and one
-English spelling, and both map to the same internal token kind. Tests enforce
-this (`cargo test -p ec-lexer`).
+**Status:** DO009 §30–§31 audit. Case sensitivity is approved and enforced.
+Simplified-loop vocabulary is approved and reserved; execution grammar is
+implemented in Phase E (ADR-035) and is not part of this correction commit.
+**Machine-readable registry:** `compiler/lexer/src/keywords.rs` — one
+centralized `REGISTRY` table. There is no second keyword dictionary.
+**Lexical matching:** exact, case-sensitive string equality in the active
+language mode.
+**Invariant:** every registry entry has exactly one French spelling and one
+English spelling. Token-bearing entries are unique per mode and map to one
+`TokenKind`. Contextual, Prelude, future and proposed entries are never
+tokenized.
+
+## 1. Case sensitivity (approved, DO009 §30)
+
+Case is significant for every vocabulary class:
+
+- keywords, primitive/type names and compiler intrinsics;
+- identifiers, function names, structure names and structure fields;
+- built-in operations and ELib Prelude exports;
+- future object-oriented constructs.
+
+`definir`, `Definir` and `DEFINIR` are three distinct lexical spellings. Only
+`definir` is the French keyword; the other two are ordinary identifiers where
+an identifier is allowed. The same rule applies to `define`/`Define`/`DEFINE`.
+
+Canonical capitalization is preserved exactly:
+
+| French | English |
+|---|---|
+| `Pointeur` | `Pointer` |
+| `PointeurAdresse` | `PointerAddress` |
+| `PointeurValeur` | `PointerValue` |
+
+Identifiers are never normalized to lowercase. `age` and `Age` are distinct
+declarations, and `value` and `Value` are distinct structure fields.
+
+### 1.1 Intelligent capitalization diagnostics
+
+When an identifier differs from the officially specified keyword only by
+capitalization **and occurs in a position that requires that keyword**, the
+parser reports `E-P0112` with a localized suggestion:
+
+- English: `Incorrect keyword: Define. Did you mean 'define'?`
+- French: `Mot-clé incorrect : Definir. Vouliez-vous dire « definir » ?`
+
+Legitimate identifiers are never rejected merely because they resemble a
+keyword. These are all valid:
+
+```c
+define integer Define = 1;
+define integer Display = 2;
+Define = Display;          // assignment, not a keyword position
+display Define;
+```
+
+The parser treats an identifier followed by `=`, `[` or `.` at statement start
+as an assignment target, so `Define = 1;`, `Define[0] = 1;` and `Define.x = 1;`
+remain legal. Unknown type names that differ only by capitalization from a
+type keyword get `E-T0028` with a suggestion; if a structure with that exact
+capitalization is declared, it resolves normally.
+
+## 2. Classification model
+
+| Class | Meaning |
+|---|---|
+| Globally reserved keyword | Reserved in the active language and tokenized. |
+| Contextual keyword | Special meaning only in a designated grammar context; ordinary identifier elsewhere. |
+| Contextual identifier | Compiler-provided binding in a context; ordinary identifier elsewhere. |
+| Primitive type name | Type keyword (including pointer/type constructors). |
+| Compiler intrinsic | Language-level operation implemented by the compiler/runtime. |
+| ELib Prelude function | Ordinary library function, not a keyword. |
+| Reserved future feature | Lexically reserved but grammar deferred and rejected until its milestone. |
+| Proposed but unapproved | Not tokenized, not suggested, not implemented. |
 
 Status legend:
 
 | Status | Meaning |
 |---|---|
-| **Approved** | Frozen vocabulary; may be implemented. Grammar may still be pending. |
-| **Proposed** | Not approved; must not be implemented or presented as final. |
-| **Deferred** | Reserved for a future milestone; not implemented. |
+| Implemented | Recognized and implemented by the current compiler. |
+| Approved pending grammar | Approved vocabulary; implementation waits for its milestone or owner confirmation. |
+| Reserved | Lexically reserved; grammar explicitly rejected. |
+| Proposed | Not approved; must not be implemented or tokenized. |
 
-Reserved does not mean implemented: a keyword whose grammar is pending is
-recognised by the lexer but rejected by the compiler until its milestone.
+## 3. Globally reserved keywords — implemented
 
-## 1. Core keywords — Approved
+| French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|
+| `fonction` | `function` | `TokenKind::Function` | global | implemented | M03 | Function names are identifiers and remain case-sensitive. |
+| `principal` | `main` | `TokenKind::EntryPoint` | global | implemented | M03 | `Principal`/`Main` are ordinary identifiers. |
+| `definir` | `define` | `TokenKind::Define` | global | implemented | M03 | `Definir`/`Define` are not keywords. |
+| `returner` | `return` | `TokenKind::Return` | global | implemented | M03 | Exact French spelling is `returner`. |
+| `afficher` | `display` | `TokenKind::Display` | global | implemented | M03.1 | Console output only. |
+| `convertir` | `convert` | `TokenKind::Convert` | global | implemented | M04.2 | `Convertir`/`Convert` are identifiers. |
+| `vrai` | `true` | `TokenKind::True` | global | implemented | M04.2 | `Vrai`/`True` are identifiers. |
+| `faux` | `false` | `TokenKind::False` | global | implemented | M04.2 | `Faux`/`False` are identifiers. |
+| `si` | `if` | `TokenKind::If` | global | implemented | M06 | `Si`/`If` remain valid variable names. |
+| `sinon` | `else` | `TokenKind::Else` | global | implemented | M06 | `Sinon`/`Else` remain identifiers. |
+| `pour` | `for` | `TokenKind::For` | global | implemented | M06 | Traditional loop; preserved. |
+| `tantque` | `while` | `TokenKind::While` | global | implemented | M06 | Traditional loop; preserved. |
+| `faire` | `do` | `TokenKind::Do` | global | implemented | M06 | Traditional loop; preserved. |
+| `arreter` | `break` | `TokenKind::Break` | global | implemented | M06 | Nearest enclosing loop. |
+| `suivant` | `continue` | `TokenKind::Continue` | global | implemented | M06 | Nearest enclosing loop. |
+| `et` | `and` | `TokenKind::AndAnd` (`&&`) | global | implemented | DO007 | Case-sensitive; symbolic form remains. |
+| `ou` | `or` | `TokenKind::OrOr` (`||`) | global | implemented | DO007 | Case-sensitive; symbolic form remains. |
+| `non` | `not` | `TokenKind::Bang` (`!`) | global | implemented | DO007 | Case-sensitive; symbolic form remains. |
+| `structure` | `struct` | `TokenKind::Struct` | global | implemented | M07 | `Structure`/`Struct` are identifiers. |
 
-| French | English | Token kind | Notes |
+## 4. Primitive and type names — implemented
+
+| French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|
+| `entier` | `integer` | `TokenKind::TypeInteger` | type | implemented | M04.2 | `Entier`/`Integer` are valid structure names. |
+| `decimal` | `decimal` | `TokenKind::TypeDecimal` | type | implemented | M04.2 | Same spelling in both modes. |
+| `double` | `double` | `TokenKind::TypeDouble` | type | implemented | M04.2 | Same spelling in both modes. |
+| `caractere` | `character` | `TokenKind::TypeCharacter` | type | implemented | M04.2 | Accent-free spelling is exact. |
+| `texte` | `string` | `TokenKind::TypeString` | type | implemented | M04.2 | `Texte`/`String` are identifiers. |
+| `booleen` | `boolean` | `TokenKind::TypeBoolean` | type | implemented | M04.2 | `Booleen`/`Boolean` are identifiers. |
+| `vide` | `void` | `TokenKind::TypeVoid` | type | implemented | M04.2 | `Vide`/`Void` are identifiers. |
+| `octet` | `byte` | `TokenKind::TypeByte` | type | implemented | M04.2 | `Octet`/`Byte` are identifiers. |
+| `court` | `short` | `TokenKind::TypeShort` | type | implemented | M04.2 | `Court`/`Short` are identifiers. |
+| `long` | `long` | `TokenKind::TypeLong` | type | implemented | M04.2 | Same spelling in both modes. |
+| `Pointeur` | `Pointer` | `TokenKind::Pointer` | type | implemented | M04.2 | Capitalization is mandatory; `pointeur`/`pointer` are identifiers. |
+
+## 5. Compiler intrinsics — implemented
+
+| French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|
+| `PointeurAdresse` | `PointerAddress` | `TokenKind::PointerAddress` | global | implemented | M04.2 | Exact capitalization; lower-case variants are identifiers. |
+| `PointeurValeur` | `PointerValue` | `TokenKind::PointerValue` | global | implemented | M04.2 | Exact capitalization; lower-case variants are identifiers. |
+
+## 6. Contextual and reserved simplified-loop vocabulary — DO009
+
+Only `boucle`/`loop` become new globally reserved loop keywords. The remaining
+words are contextual and stay usable as ordinary identifiers. The execution
+contract is confirmed and implemented in ADR-035.
+
+| French | English | Token / identity | Class | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|---|
+| `boucle` | `loop` | `TokenKind::Loop` | reserved keyword | loop header | reserved (grammar pending Phase E) | DO009 | `Boucle`/`Loop` remain ordinary identifiers. |
+| `de` | `from` | loop-start marker | contextual keyword | loop header | approved pending grammar | DO009 | Ordinary identifier outside a loop header. |
+| `a` | `to` | loop-end marker | contextual keyword | loop header | approved pending grammar | DO009 | **Must remain an ordinary identifier**, including `integer a`. |
+| `pas` | `step` | step marker | contextual keyword | loop header | approved pending grammar | DO009 | Ordinary identifier outside a loop header. |
+| `compter` | `counter` | implicit loop counter | contextual identifier | automatic loop body | approved pending grammar | DO009 | Ordinary identifier outside automatic loops; implicitly shadowed inside. |
+
+Collision policy (to be tested with the Phase E implementation):
+
+- ordinary `counter`/`compter` identifiers are allowed outside automatic loops;
+- the implicit counter shadows an enclosing ordinary identifier;
+- redeclaring the implicit counter in its own scope is rejected;
+- nested automatic loops shadow the counter; the outer binding is restored on
+  exit;
+- `a`, `de`, `pas`, `from`, `to` and `step` remain ordinary identifiers outside
+  their designated header positions.
+
+## 7. ELib Prelude functions — ordinary library functions
+
+These are automatically imported functions, **not keywords** and never
+tokenized by the lexer.
+
+| French | English | Identity | Class | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|---|
+| `addition` | `addition` | Prelude export `addition` | Prelude function | Prelude | implemented | M05 | May be shadowed by a local declaration. |
+| `soustraction` | `subtraction` | Prelude export `subtraction` | Prelude function | Prelude | implemented | M05 | May be shadowed. |
+| `multiplication` | `multiplication` | Prelude export `multiplication` | Prelude function | Prelude | implemented | M05 | May be shadowed. |
+| `division` | `division` | Prelude export `division` | Prelude function | Prelude | implemented | M05 | May be shadowed. |
+| `modulo` | `modulo` | Prelude export `modulo` | Prelude function | Prelude | implemented | M05 | May be shadowed. |
+
+The superseded verb names (`additionner`, `add`, etc.) are not registered.
+
+## 8. Reserved future features — tokenized and rejected
+
+These spellings are reserved so programs cannot silently use them with a
+different meaning. Their grammar is rejected with a dedicated `E-P` diagnostic
+until the relevant milestone.
+
+| French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|
+| `nul` | `null` | `TokenKind::Null` | global | reserved | OQ-17 | Null semantics pending. |
+| `choisir` | `switch` | `TokenKind::Switch` | global | reserved | M06+ | Switch deferred. |
+| `cas` | `case` | `TokenKind::Case` | global | reserved | M06+ | Switch deferred. |
+| `defaut` | `default` | `TokenKind::Default` | global | reserved | M06+ | Switch deferred. |
+| `enumeration` | `enum` | `TokenKind::Enum` | global | reserved | M09 | Enums deferred. |
+| `union` | `union` | `TokenKind::Union` | global | reserved | M09 | Unions deferred. |
+| `alias` | `alias` | `TokenKind::Alias` | global | reserved | M09 | Aliases deferred. |
+| `ecrire` | `write` | `TokenKind::Write` | global | reserved | OQ-27 | File writing only; never console output. |
+| `lire` | `read` | `TokenKind::Read` | global | reserved | OQ-08 | Input grammar pending. |
+| `fixe` | `const` | `TokenKind::Const` | global | reserved | OQ-07 | Constant grammar pending. |
+
+## 9. Proposed but unapproved — not tokenized, not implemented
+
+These words are ordinary identifiers until an owner-approved ADR registers
+them. They are excluded from capitalization suggestions.
+
+| French | English | Identity | Class | Scope | Status | Milestone | Identifier conflicts |
+|---|---|---|---|---|---|---|---|
+| `modele` | `blueprint` | semantic: class blueprint | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `nouveau` | `new` | semantic: allocation expression | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `constructeur` | `constructor` | semantic: constructor member | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `destructeur` | `destructor` | semantic: destructor member | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `ceci` | `this` | semantic: receiver reference | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `public` | `public` | semantic: visibility modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `prive` | `private` | semantic: visibility modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `protege` | `protected` | semantic: visibility modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `herite` | `extends` | semantic: inheritance clause | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `interface` | `interface` | semantic: interface declaration | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `abstrait` | `abstract` | semantic: abstract modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `virtuel` | `virtual` | semantic: virtual member | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `redefinir` | `override` | semantic: override modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `statique` | `static` | semantic: static storage modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
+| `MemoireAllouer` | `MemoryAllocate` | intrinsic: memory allocate | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireReallouer` | `MemoryReallocate` | intrinsic: memory reallocate | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireLiberer` | `MemoryFree` | intrinsic: memory free | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireTaille` | `MemorySize` | intrinsic: memory size | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireCopier` | `MemoryCopy` | intrinsic: memory copy | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireDeplacer` | `MemoryMove` | intrinsic: memory move | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireRemplir` | `MemoryFill` | intrinsic: memory fill | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+
+## 10. Directives — approved syntax, not keyword tokens
+
+| French | English | Identity | Case rule |
 |---|---|---|---|
-| `fonction` | `function` | Function | Function declarations |
-| `principal` | `main` | EntryPoint | Entry point name |
-| `definir` | `define` | Define | Variable declarations |
-| `returner` | `return` | Return | Preserve the exact spelling **returner** |
-| `afficher` | `display` | Display | Console output (ADR-016) |
-| `ecrire` | `write` | Write | File writing, reserved; rejected until file I/O is specified (ADR-016) |
-| `lire` | `read` | Read | Input grammar pending (`OQ-08`) |
-| `fixe` | `const` | Const | Declaration grammar pending (`OQ-07`) |
+| `@lang fr;` | `@lang en;` | language directive | `@lang` exact; `fr`/`en` exact |
+| `#inclure<...>` | `#include<...>` | include directive | exact spelling; inactive-mode keyword is an error |
 
-`afficher` / `display` and `ecrire` / `write` are **not aliases**. Console
-output uses `afficher`/`display`; `ecrire`/`write` must never silently print to
-the console.
+## 11. Registry maintenance rules
 
-Entry-point parameter names `argumentC` (argument count) and `argumentV`
-(argument vector) are **documentation conventions, not keywords** (Development
-Order 002).
-
-### 1.1 Conversion keyword — Approved (ADR-014)
-
-| French | English | Token kind | Notes |
-|---|---|---|---|
-| `convertir` | `convert` | Convert | Explicit conversion: `convertir<entier>(x)` / `convert<integer>(x)` |
-
-## 2. Data types — Approved and implemented
-
-| French | English | C representation | Status notes |
-|---|---|---|---|
-| `entier` | `integer` | `int32_t` | Signed 32-bit (ADR-010) |
-| `decimal` | `decimal` | `float` | IEEE-754 binary32 (ADR-011) |
-| `double` | `double` | `double` | IEEE-754 binary64 (ADR-011) |
-| `caractere` | `character` | `uint32_t` | Unicode scalar value (ADR-018) |
-| `texte` | `string` | `{const char*, size_t}` | Immutable UTF-8; dynamic ownership pending (ADR-012) |
-| `booleen` | `boolean` | `bool` | Storage ABI not guaranteed |
-| `vide` | `void` | `void` | Cannot be a variable type |
-| `octet` | `byte` | `uint8_t` | Unsigned 8-bit (ADR-010) |
-| `court` | `short` | `int16_t` | Signed 16-bit (ADR-010) |
-| `long` | `long` | `int64_t` | Signed 64-bit (ADR-010) |
-
-The English integer keyword is `integer`, **not** `int`. `int`, `float`,
-`char`, `bool` are not keywords and are therefore ordinary identifiers.
-
-## 3. Literal values — Approved
-
-| French | English | Token kind |
-|---|---|---|
-| `vrai` | `true` | True |
-| `faux` | `false` | False |
-| `nul` | `null` | Null |
-
-`nul` / `null` is the null pointer literal; exact typing is pending
-(`OQ-17`).
-
-## 4. Conditional statements — `si`/`if` implemented
-
-`si`/`if`, optional `sinon`/`else` and `sinon si`/`else if` are implemented
-(ADR-025). Curly braces are mandatory. `choisir`/`switch`, `cas`/`case` and
-`defaut`/`default` remain deferred and are rejected.
-
-| French | English | Status |
-|---|---|---|
-| `si` | `if` | Implemented (M06) |
-| `sinon` | `else` | Implemented (M06) |
-| `choisir` | `switch` | Deferred |
-| `cas` | `case` | Deferred |
-| `defaut` | `default` | Deferred |
-
-## 5. Loops — implemented
-
-`tantque`/`while`, `pour`/`for`, `faire`/`do ... tantque`/`while`,
-`arreter`/`break` and `suivant`/`continue` are implemented (ADR-025/028).
-Break/continue target the nearest enclosing loop.
-
-| French | English | Status |
-|---|---|---|
-| `pour` | `for` | Implemented (M06) |
-| `tantque` | `while` | Implemented (M06) |
-| `faire` | `do` | Implemented (M06) |
-| `arreter` | `break` | Implemented (M06) |
-| `suivant` | `continue` | Implemented (M06) |
-
-## 6. Data structures — Approved vocabulary
-
-Grammar pending (`OQ-14`).
-
-| French | English |
-|---|---|
-| `structure` | `struct` |
-| `enumeration` | `enum` |
-| `union` | `union` |
-| `alias` | `alias` |
-
-## 7. Pointers — Approved
-
-Specified in `POINTERS.md` (ADR-005). Implemented once the parser and semantic
-analyzer exist; the reference syntax is frozen.
-
-| French | English | C equivalent |
-|---|---|---|
-| `Pointeur` | `Pointer` | Pointer type |
-| `PointeurAdresse` | `PointerAddress` | `&` |
-| `PointeurValeur` | `PointerValue` | `*` |
-
-## 7.1 Mathematical functions — approved naming (not keywords)
-
-Per ADR-017, the following function names are approved:
-
-| Operation | French | English |
-|---|---|---|
-| Addition | `addition(a, b)` | `addition(a, b)` |
-| Subtraction | `soustraction(a, b)` | `subtraction(a, b)` |
-| Multiplication | `multiplication(a, b)` | `multiplication(a, b)` |
-| Division | `division(a, b)` | `division(a, b)` |
-| Remainder | `modulo(a, b)` | `modulo(a, b)` |
-
-These are **standard-library functions provided by ELib Prelude**, automatically
-available without imports, and they are **not reserved keywords**; they are not
-registered in the machine-readable registry. Traditional operators
-(`+ - * / %`) remain part of the language; both syntaxes must eventually share
-one arithmetic semantics. The compiler may inline known Prelude functions only
-with observable equivalence.
-
-The previously proposed verb names (`additionner`, `soustraire`, `multiplier`,
-`diviser`, `add`, `subtract`, `multiply`, `divide`) are **superseded** and must
-not be registered as aliases. Detailed arithmetic semantics are pending.
-
-## 8. Directives — Approved syntax
-
-| French | English | Purpose |
-|---|---|---|
-| `@lang fr;` | `@lang en;` | Language mode (mandatory first token) |
-| `#inclure<path>` | `#include<path>` | Header inclusion |
-
-Include path validation and search rules are pending (`OQ-13`). The include
-keyword of the inactive mode is an error (`E-L0110`), not an identifier.
-
-## 9. Proposed vocabulary — NOT registered
-
-| Concept | French | English | Notes |
-|---|---|---|---|
-| Logical and | `et` | `and` | Approved DO007; maps to `&&` |
-| Logical or | `ou` | `or` | Same as above (`||`) |
-| Logical not | `non` | `not` | Approved DO007; maps to `!` |
-
-These words currently lex as identifiers. Implementing them without approval
-would change program meaning; do not register them early.
-
-## 10. Deferred vocabulary — v2.0 (NOT registered)
-
-Object-oriented programming is a mandatory long-term objective but must not be
-implemented before the procedural foundation is stable (Master Specification
-§11, ADR-006).
-
-| French | English |
-|---|---|
-| `modele` | `blueprint` |
-| `nouveau` | `new` |
-| `constructeur` | `constructor` |
-| `destructeur` | `destructor` |
-| `ceci` | `this` |
-| `public` | `public` |
-| `prive` | `private` |
-| `protege` | `protected` |
-| `herite` | `extends` |
-| `interface` | `interface` |
-| `abstrait` | `abstract` |
-| `virtuel` | `virtual` |
-| `redefinir` | `override` |
-| `statique` | `static` |
-
-## 11. Later-phase proposals — NOT registered
-
-Memory-management intrinsics proposed for Phase 4 (Master Specification §10):
-
-| French | English |
-|---|---|
-| `MemoireAllouer` | `MemoryAllocate` |
-| `MemoireReallouer` | `MemoryReallocate` |
-| `MemoireLiberer` | `MemoryFree` |
-| `MemoireTaille` | `MemorySize` |
-| `MemoireCopier` | `MemoryCopy` |
-| `MemoireDeplacer` | `MemoryMove` |
-| `MemoireRemplir` | `MemoryFill` |
-
-They require explicit approval before implementation (`OQ-22`).
-
-## 12. Registry rules
-
-1. Add a row to this document **and** an entry to
-   `compiler/lexer/src/keywords.rs` in the same change.
-2. Add French and English positive and negative tests in the same change.
-3. Never register a spelling twice in one mode; never map two kinds to one
-   spelling.
-4. Capitalisation is significant: `Pointeur` is a type keyword; `pointeur`
-   would be an identifier.
-5. Vocabulary changes are language changes: owner approval is required.
+1. There is one `REGISTRY` table in `compiler/lexer/src/keywords.rs`; do not
+   create a second keyword dictionary in the parser, semantic analyzer, backend
+   or documentation tooling.
+2. Add/update the registry entry and this document in the same change.
+3. Add positive and negative French/English tests in the same change, including
+   capitalization variants.
+4. Never register a spelling twice in one mode; never map two token kinds to
+   one spelling.
+5. Token entries are matched case-sensitively. Contextual and Prelude words are
+   not tokenized.
+6. Proposed vocabulary may not be tokenized, suggested or implemented without
+   explicit owner approval and an ADR.
+7. Adding a globally reserved keyword requires owner approval and a grammar
+   update; contextual words must not silently become global keywords.
