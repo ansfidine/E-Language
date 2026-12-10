@@ -143,6 +143,28 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ## [Unreleased]
 
+### Fixed — DO011 pointer/resource/ABI hardening
+
+- `pointer_origin_in` and local-escape analysis now use the supplied simulated
+  pointer state rather than mutable analyzer state.
+- Address-of validation rejects function/entry identifiers, temporaries,
+  function-return temporaries, read-only loop counters and non-storage
+  expressions while preserving variables, parameters, fields, elements and
+  dereferences.
+- Source files are read through a hard bounded reader; oversized/growing files
+  cannot force unrestricted allocation.
+- Generated C uses incremental function/aggregate output budgeting.
+- Added token-count limit (1,000,000) and named-initializer element limit.
+- Generated C enforces 64-bit pointer/size_t/alignment/string ABI assertions.
+
+### Added — DO011 memory-model design (proposed, not implemented)
+
+- Memory model, null pointer, dynamic allocation/ownership, pointer-containing
+  aggregate, dynamic array/pointer arithmetic and native interop ADRs
+  (ADR-039…044, marked proposed).
+- Proposed ELib `memoire.eh`/`memory.eh` architecture and memory safety policy.
+- Tests at DO011 local gate: **404**.
+
 ### Added — DO010 correctness recovery and aggregate completion
 
 - Aggregate initializer expressions are zero-initialized then materialized

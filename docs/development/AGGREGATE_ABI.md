@@ -82,6 +82,9 @@ ec_array_12 ec_fn_make_4(void) {
 - Array wrappers contain one native array; their layout equals the array.
 - Per-aggregate limit: 64 KiB.
 - Cumulative local/temporary storage: 256 KiB per function (`E-C0009`).
+  Excludes recursion frames, nested call stacks, ABI spill slots and native
+  compiler/OS stack overhead; it is a controlled implementation budget, not a
+  stack-overflow guarantee.
 - Generated C size limit: 64 MiB (`E-C0010`).
 - Structure nesting limit: 64.
 

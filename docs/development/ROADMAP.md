@@ -53,6 +53,7 @@ adjusted through project governance.
 | M07 | Fixed-size arrays, checked indexing, nominal structures, nested aggregates, positional/default initialization | **Implemented** (Development Order 008) |
 | M08 | Case-sensitive vocabulary registry and native simplified range iteration (`boucle`/`loop`) | **Implemented** (Development Order 009) |
 | DO010 | Correctness recovery, aggregate value semantics/ABI, named initialization, addressable aggregates and resource limits | **Implemented** (Development Order 010) |
+| DO011 | Pointer/addressability/resource/ABI hardening and memory-model design | **Implemented corrections; memory model proposed** (Development Order 011) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,

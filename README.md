@@ -167,8 +167,11 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [M08 simplified iteration record](docs/development/M08_SIMPLIFIED_LOOPS.md) | `boucle`/`loop` grammar, scope, overflow safety and evidence |
 | [DO010 integration plan](docs/development/INTEGRATION_PLAN_DO010.md) | Correctness recovery, aggregate completion and milestone reconciliation |
 | [Aggregate ABI](docs/development/AGGREGATE_ABI.md) | Native array/struct value representation, by-value ABI and layout checks |
+| [Memory model (proposed)](docs/architecture/MEMORY_MODEL.md) | Storage durations, pointer classes, ownership, null and aliasing design |
+| [Memory safety policy (proposed)](docs/specification/MEMORY_SAFETY.md) | Compile-time/runtime/debug/unsupported boundaries |
+| [Memory library (proposed)](docs/architecture/MEMORY_LIBRARY.md) | Proposed `memoire.eh`/`memory.eh` surface and allocation alternatives |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…038) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; ADR-039…044 proposed) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -246,9 +249,11 @@ Not yet implemented: switch statements, bitwise/shift operators, dynamic
 arrays/VLAs, unions/enums/aliases, pointer fields, dynamic strings, file I/O,
 include/module resolution, pointer arithmetic/casts/null, floating-point
 ranges, aggregate parameters/returns, general pointer-lifetime analysis,
-overloads, generics, debugger and package manager. Direct return of a local
-address (including fields/elements) is rejected; indirect pointer escape is not
-covered by a memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
+overloads, generics, debugger and package manager. Dynamic allocation, null
+pointers, pointer fields/arithmetic and dynamic arrays are design proposals
+only; they are not implemented. Direct return of a local address (including
+fields/elements) is rejected; indirect pointer escape is not covered by a
+memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).
 
 ## Governance

@@ -1,9 +1,8 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/do010-correctness` from DO009
-`537296a` (M07 `931157f`; M06 corrections `74b4d96`; M05 hardening
-`be3c276`)
+**Branch of record for this work:** `feature/do011-memory-model` from DO010
+`12a8af1` (DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -15,7 +14,8 @@ aggregates, student-management example) + DO009 (case-sensitive vocabulary,
 centralized registry, simplified `boucle`/`loop` iteration) + DO010
 (correctness recovery, aggregate initialization/storage/layout/resource
 controls, by-value aggregate ABI, named initialization, addressable fields and
-elements).
+elements) + DO011 (state-aware pointer provenance, addressability validation,
+bounded reading/generation, 64-bit ABI verification, memory-model design).
 
 ## 1. Snapshot
 
@@ -32,7 +32,7 @@ elements).
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 1 unit + 68 native tests |
 | Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010) | **Implemented** | `ec-ast` + `ec-parser`; 46 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010) | **Implemented (supported subset)** | `ec-types` (6 tests) + `ec-semantic` (109 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010) | **Implemented (supported subset)** | `ec-types` (6 tests) + `ec-semantic` (111 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability |
 | C17 backend (M05/M06/M07/DO009/DO010) | **Implemented (supported subset)** | `ec-codegen` (30 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, source mapping |
 | Native execution | **Implemented and tested locally** | 68 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
@@ -42,7 +42,7 @@ elements).
 | Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v0.4 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-038 | `docs/adr/` |
+| ADRs | ADR-001 … ADR-044 (039–044 proposed) | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
@@ -51,13 +51,13 @@ Quality gates — all passing locally at the M07 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  401 tests PASS
+cargo test --workspace                                  404 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 1 CLI unit, 68 native execution, 30 codegen
+Test detail: 38 CLI integration, 2 CLI unit, 68 native execution, 30 codegen
 unit, 12 diagnostics unit, 77 lexer unit, 5 lexer parity, 46 parser unit,
-9 parser bilingual parity, 109 semantic unit, 6 type-table unit.
+9 parser bilingual parity, 111 semantic unit, 6 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -232,6 +232,35 @@ unit, 12 diagnostics unit, 77 lexer unit, 5 lexer parity, 46 parser unit,
   preserves staging and the backup recovery path; commit cleanup failures warn
   without deleting artifacts.
 - **Tests:** 322 total at the correction gate.
+
+### DO011 — Pointer provenance, bounded reading and memory-model design
+
+- **Pointer provenance:** `pointer_origin_in` now uses the supplied simulated
+  state; `escapes_local_address_in` is state-aware. Tests cover local
+  fields/elements, caller-owned pointers, conditional reassignment, nested
+  loops, loop-carried aliases, dereference+member/index chains and local/caller
+  returns.
+- **Addressability validation:** address-of now accepts only valid writable
+  lvalues; functions/entry points, temporaries, function-return temporaries,
+  read-only counters and non-storage expressions are rejected.
+- **Bounded source reading:** inputs are read through a hard `MAX_SOURCE_BYTES`
+  limit without trusting metadata.
+- **Bounded C generation:** function writers and aggregate emission enforce the
+  output budget incrementally, not after rendering.
+- **Resource limits:** token cap (1,000,000), parser chain/initializer limits,
+  semantic expression depth, named-initializer cap, structure nesting, layout
+  limits, diagnostic cap/truncation.
+- **Native ABI:** supported targets are explicitly 64-bit Linux/macOS/Windows;
+  generated C statically asserts pointer/`size_t` widths and alignments,
+  primitive alignments, string layout and aggregate layouts.
+- **Function storage:** 256 KiB budget counts parameters/locals/temporaries but
+  is documented as a budget, not a stack-overflow guarantee.
+- **Memory model:** proposed storage-duration/pointer-class model, null
+  semantics, allocation/ownership alternatives, pointer-containing aggregate
+  design, dynamic-array/pointer-arithmetic proposals and safety policy.
+- **ADRs:** 039–044 proposed; no memory feature is implemented.
+- **Tests:** 404 total; all 401 DO010 tests preserved.
+- **CI:** pending push of `feature/do011-memory-model`.
 
 ### DO010 — Correctness recovery and aggregate completion
 
@@ -506,9 +535,9 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Owner/architect review of DO010 correctness recovery and aggregate
-   completion.
-2. Commit/push DO010 and verify CI on Ubuntu, macOS and Windows.
+1. Owner/architect review of DO011 pointer/addressability/resource/ABI
+   corrections and the proposed memory model.
+2. Commit/push DO011 and verify CI on Ubuntu, macOS and Windows.
 3. Review and merge the stacked PRs in order after explicit authorization; no
    merge has been performed. Retarget each PR to `develop` after the preceding
    merge and re-run CI.

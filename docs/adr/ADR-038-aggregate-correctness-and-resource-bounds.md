@@ -41,6 +41,10 @@ evaluation order.
 - Generated structures carry `_Static_assert` size/offset verification.
 - Per-aggregate limit: 64 KiB.
 - Cumulative local/temporary storage per function: 256 KiB (`E-C0009`).
+  This counts declared parameters, explicit locals, compiler temporaries and
+  aggregate copies emitted in the function. It is **not** a stack-safety
+  guarantee: recursion, nested calls, ABI-generated spill slots, native
+  compiler stack overhead and OS stack limits can still exhaust the stack.
 - Generated C text per translation unit: 64 MiB (`E-C0010`).
 - Source file size: 16 MiB.
 - The CLI still uses an explicit 16 MiB worker stack, but correctness no longer
