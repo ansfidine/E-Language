@@ -384,7 +384,22 @@ EC_RUNTIME_FN void ec_display_char(uint32_t scalar) {
 "#;
 
     template
-        .replace("/*@MESSAGES@*/", messages)
+        .replace("/*@MESSAGES@*/", &escape_non_ascii(messages))
         .replace("@TRUE@", true_word)
         .replace("@FALSE@", false_word)
+}
+
+/// Escape non-ASCII bytes in generated C string literals as fixed octal
+/// sequences. This keeps generated C ASCII-clean while preserving UTF-8 output
+/// on every host compiler/code page.
+fn escape_non_ascii(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.as_bytes() {
+        if *byte < 0x80 {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("\\{byte:03o}"));
+        }
+    }
+    out
 }

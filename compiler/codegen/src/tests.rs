@@ -47,6 +47,14 @@ fn hello_generates_c17_without_manual_headers() {
 }
 
 #[test]
+fn generated_c_is_ascii_even_for_french_and_emoji_sources() {
+    let output =
+        generated("@lang fr;\nfonction principal() { afficher \"Bonjour é😀\"; returner 0; }\n");
+    assert!(output.c_source.is_ascii(), "non-ASCII generated C");
+    assert!(output.c_source.contains("\\303\\251"));
+}
+
+#[test]
 fn generation_is_deterministic() {
     let source = "@lang fr;\nfonction principal() { afficher \"Bonjour\"; returner 0; }\n";
     let first = generated(source);

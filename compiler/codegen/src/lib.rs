@@ -956,10 +956,15 @@ fn canonical_suffix(canonical: &str) -> String {
 }
 
 fn comment_text(text: &str) -> String {
+    // Generated C must remain ASCII-clean so compilers on non-UTF-8 code pages
+    // (notably MSVC C4819) do not warn on source comments.
     text.chars()
-        .map(|character| match character {
-            '\n' | '\r' | '\t' => ' ',
-            other => other,
+        .map(|character| {
+            if character.is_ascii_graphic() || character == ' ' {
+                character
+            } else {
+                '_'
+            }
         })
         .collect()
 }
