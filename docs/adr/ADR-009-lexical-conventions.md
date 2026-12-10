@@ -35,6 +35,9 @@ C-style, familiar to the target audience:
 ## 3. Keywords and identifiers
 
 - Keywords are **case-sensitive** and reserved in their mode only.
+- Console display (`afficher`/`display`) and reserved file writing
+  (`ecrire`/`write`) are distinct keyword entries (ADR-016); they are never
+  aliases.
 - Approved spellings are lower-case, except the pointer vocabulary
   (`Pointeur`, `PointeurAdresse`, `PointeurValeur`, `Pointer`,
   `PointerAddress`, `PointerValue`).
@@ -79,6 +82,10 @@ C-style, familiar to the target audience:
 - When the directive is **missing or invalid**, the diagnostic language is
   selected **explicitly**: `ec check <file> --diag-lang fr|en` (default
   English for recovery). The compiler does not guess from content.
+- **The fallback diagnostic language does not make a missing or invalid
+  directive valid.** The source remains rejected (`E-L0001`/`E-L0002`/
+  `E-L0003`) and the CLI exits with status 1 regardless of the locale used for
+  the message.
 - Codes, severities, spans and exit codes are identical across languages; only
   message text and notes are localized (single engine, one message catalog).
 

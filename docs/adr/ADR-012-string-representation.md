@@ -36,13 +36,36 @@ typedef struct {
 - Indexing yields a byte or a character only after a dedicated decision
   (`OQ-18` character semantics); not part of the initial release.
 
+## Clarifications required before approval
+
+### Ownership and lifetime
+
+- `EString` is an immutable value type: assignment copies the `{data, length}`
+  struct, not the bytes. Sharing the bytes is safe because strings are
+  immutable.
+- String **literals** are stored statically for the lifetime of the program.
+- Strings produced at runtime (concatenation, conversion) are allocated by the
+  future ELib/runtime; the allocation and deallocation strategy is **not yet
+  specified** and must not be invented by the implementation.
+- No garbage collector is introduced. Any automatic reclamation strategy
+  requires a separate approved ADR.
+- `data` may contain embedded U+0000; `length` is the authoritative byte count.
+- `length` is a **byte** count. Character counts and indexing depend on the
+  unresolved character semantics (OQ-18).
+- C interoperability requires explicit conversion functions (for example, a
+  NUL-terminated copy); implicit conversion to `char *` is forbidden.
+- Future mutable strings, builders or owned buffers are deferred to a separate
+  ADR; the initial type stays immutable.
+- Lifetime and ownership of runtime-allocated strings (when to free, who frees)
+  are open questions blocking the runtime milestone, not the type name itself.
+
 ## Consequences
 
 - No buffer-overflow class from string length handling; length is O(1).
 - A runtime struct must exist in generated C and in headers; ELib APIs use it.
 - Embedded NUL is representable, unlike C strings.
 - Explicit conversion is required when interoperating with C libraries.
-- String formatting in `ecrire` remains `OQ-11`.
+- String formatting in `afficher`/`display` remains `OQ-11`.
 
 ## Trade-offs and alternatives
 

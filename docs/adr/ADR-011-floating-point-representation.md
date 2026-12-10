@@ -29,12 +29,27 @@ variation.
 - Float literals are typed per ADR-013.
 - Conversion rules are per ADR-014.
 
+## Special values and division by zero (proposed)
+
+- `decimal` and `double` follow IEEE-754 for special values:
+  - `+∞`, `−∞`, and `NaN` are representable.
+  - `NaN` is not equal to anything, including itself; ordered comparisons with
+    `NaN` are false.
+  - `+0.0` and `−0.0` are distinct for division and sign purposes but compare
+    equal.
+- Floating-point division by zero follows IEEE-754: a non-zero numerator yields
+  a signed infinity, and `0.0 / 0.0` yields `NaN`. It is not a trap unless the
+  owner chooses a checked model; this must be explicit before implementation.
+- Operations do not use fast-math or reassociation; compiler optimisations must
+  preserve IEEE results.
+
 ## Consequences
 
 - Generated C uses `float`/`double`; results are reproducible on IEEE-754
   hardware.
 - Teachers can discuss precision honestly (binary32 has ~7 decimal digits).
-- Decimal formatting in `ecrire` remains a separate open question (`OQ-11`).
+- Decimal formatting in `afficher`/`display` remains a separate open question
+  (`OQ-11`).
 
 ## Trade-offs and alternatives
 
