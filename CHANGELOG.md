@@ -87,7 +87,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Branch/loop lexical scopes, loop-scoped `for` initializers and definite-return
   analysis (conservative for while/for, branch-complete for if/else).
 - Native factorial, Fibonacci, recursion and bilingual control-flow examples.
-- Tests at M06 gate: **312**.
+- Tests at M06 gate: **315**.
 
 ### Documentation
 

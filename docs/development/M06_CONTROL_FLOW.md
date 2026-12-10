@@ -46,4 +46,9 @@
   zero in conditions, short-circuit skipping, debug/release.
 - ASan/UBSan script includes a control-flow/recursion program and a loop overflow
   trap.
+- Automated gate: **315 tests** (38 CLI integration, 42 native execution,
+  20 codegen, 10 diagnostics, 72 lexer, 5 lexer parity, 35 parser, 6 parser
+  parity, 82 semantic, 5 type-table).
+- CI: hardening `be3c276` run `48604628402`; M06 `ae544ef` run `48605742373`;
+  both green on Ubuntu, macOS and Windows.
 - Examples: `examples/{en,fr}/factorial.e`, `fibonacci.e`, `control_flow.e`.

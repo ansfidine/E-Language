@@ -1,8 +1,9 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/m06-control-flow` (M06 structured
-control flow based on the hardened `feature/compiler-semantic` M05 baseline)
+**Branch of record for this work:** `feature/m06-control-flow` @ `ae544ef`
+(M06 structured control flow based on the hardened `feature/compiler-semantic`
+M05 baseline `be3c276`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -23,11 +24,11 @@ comparisons, logical operators, loops, break/continue, definite returns).
 | Bilingual lexer | Done (M02 scope, 39 keywords) | `ec-lexer`, 71 unit tests + 4 parity tests |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 41 native tests |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 42 native tests |
 | Parser / AST (M03, M03.1, M04.2) | **Implemented** | `ec-ast` + `ec-parser`; 31 unit tests + 5 bilingual AST parity tests; arithmetic/calls/conversions |
 | Types / semantic (M04.1/M04.2/DO006/M06) | **Implemented (supported subset)** | `ec-types` (5 tests) + `ec-semantic` (80 tests): types, constants, conversions, calls, Prelude, typed HIR, control-flow typing, definite returns |
 | C17 backend (M05/M06) | **Implemented (supported subset)** | `ec-codegen` (20 tests): deterministic C17, checked runtime, Prelude, strings/pointers, control flow, short-circuit lowering, source mapping |
-| Native execution | **Implemented and tested locally** | 41 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, runtime traps |
+| Native execution | **Implemented and tested locally** | 42 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, short-circuiting, runtime traps |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v0.2 (implemented subset documented) | `docs/specification/` |
 | ADRs | ADR-001 … ADR-028 | `docs/adr/` |
@@ -39,13 +40,13 @@ Quality gates — all passing locally at the final M05 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  312 tests PASS
+cargo test --workspace                                  315 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 41 native execution, 20 codegen unit,
+Test detail: 38 CLI integration, 42 native execution, 20 codegen unit,
 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 35 parser unit, 6 parser
-bilingual parity, 80 semantic unit, 5 type-table unit.
+bilingual parity, 82 semantic unit, 5 type-table unit.
 
 ## 2. Delivered in this cycle
 
@@ -200,7 +201,7 @@ bilingual parity, 80 semantic unit, 5 type-table unit.
 - **Diagnostics:** localized `E-S`/`E-T` codes for types, literals, arithmetic,
   conversions, calls, returns, pointers and display; unresolved includes are
   explicit warnings with a partial-check CLI message.
-- **Tests at the M04.2 baseline:** 205 total (now 312); new suites cover boundaries, constant overflow,
+- **Tests at the M04.2 baseline:** 205 total (now 315); new suites cover boundaries, constant overflow,
   conversions, functions, Prelude, pointers, display, strings/characters,
   localization and determinism.
 - **M05 preparation:** C17 backend plan documented (lowering, checked runtime,
@@ -255,7 +256,9 @@ bilingual parity, 80 semantic unit, 5 type-table unit.
   arithmetic retained.
 - **Examples:** native factorial, Fibonacci, recursion and bilingual control-flow
   examples.
-- **Tests:** 312 total; native, ASan/UBSan, debug/release and bilingual evidence.
+- **Tests:** 315 total; native, ASan/UBSan, debug/release and bilingual evidence.
+- **CI:** hardening head `be3c276` run `48604628402` and M06 code head
+  `ae544ef` run `48605742373` are green on Ubuntu, macOS and Windows.
 
 ### DO006 — Independent audit corrections and M05 native backend
 
