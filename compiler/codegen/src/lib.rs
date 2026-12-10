@@ -717,12 +717,15 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.push_line("{");
         self.lower_block_contents(&statement.body)?;
         self.push_line("}");
-        if let Some(label) = &label {
-            self.push_line(format!("{label}: ;"));
-        }
-        if let Some(update) = &statement.update {
-            self.push_source_line(update.span);
-            self.lower_assign(update)?;
+        let exits_before_update = block_always_exits_loop(&statement.body);
+        if !exits_before_update {
+            if let Some(label) = &label {
+                self.push_line(format!("{label}: ;"));
+            }
+            if let Some(update) = &statement.update {
+                self.push_source_line(update.span);
+                self.lower_assign(update)?;
+            }
         }
         self.loops.pop();
         self.push_line("}");
@@ -1160,6 +1163,44 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             value
         ));
         Ok(name)
+    }
+}
+
+fn block_always_exits_loop(block: &HirBlock) -> bool {
+    block
+        .statements
+        .last()
+        .map(statement_always_exits_loop)
+        .unwrap_or(false)
+}
+
+fn statement_always_exits_loop(statement: &HirStmt) -> bool {
+    match statement {
+        HirStmt::Break(_) | HirStmt::Return(_) => true,
+        HirStmt::Block(block) => block_always_exits_loop(block),
+        HirStmt::If(statement) => {
+            block_always_exits_loop(&statement.then_block)
+                && statement
+                    .else_branch
+                    .as_ref()
+                    .map(else_always_exits_loop)
+                    .unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+fn else_always_exits_loop(branch: &HirElseBranch) -> bool {
+    match branch {
+        HirElseBranch::Block(block) => block_always_exits_loop(block),
+        HirElseBranch::If(statement) => {
+            block_always_exits_loop(&statement.then_block)
+                && statement
+                    .else_branch
+                    .as_ref()
+                    .map(else_always_exits_loop)
+                    .unwrap_or(false)
+        }
     }
 }
 
