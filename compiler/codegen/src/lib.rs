@@ -393,6 +393,9 @@ impl<'a> Generator<'a> {
             comment_text(&function.name)
         ));
         writer.push_line(format!("{return_type} {c_name}({params}) {{"));
+        if function.is_entry_point {
+            writer.push_line("ec_init_runtime();");
+        }
         for param in &function.params {
             if !param.is_array {
                 writer.push_line(format!("(void){};", writer.variable(param.symbol)));

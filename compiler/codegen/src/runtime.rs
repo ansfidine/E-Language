@@ -44,6 +44,11 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
 
     let template = r#"/* --- EC runtime: checked arithmetic, conversions and display --- */
 
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #if defined(__GNUC__) || defined(__clang__)
 #define EC_UNUSED __attribute__((unused))
 #define EC_RUNTIME_FN static inline EC_UNUSED
@@ -73,6 +78,13 @@ typedef struct {
     const char *data;
     size_t length;
 } ec_string;
+
+EC_RUNTIME_FN void ec_init_runtime(void) {
+#if defined(_WIN32)
+    /* Exact byte output: prevent CRLF translation for strings and embedded NUL. */
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+#endif
+}
 
 EC_RUNTIME_FN ec_string ec_make_string(const char *data, size_t length) {
     ec_string value;
@@ -305,7 +317,9 @@ EC_RUNTIME_FN int32_t ec_convert_f64_to_i32(double value, const char *file, int 
 }
 
 EC_RUNTIME_FN int64_t ec_convert_f64_to_i64(double value, const char *file, int line) {
-    if (!(value >= -0x1p63 && value < 0x1p63)) ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0)) {
+        ec_runtime_fail(EC_R_INVALID_CONVERSION, file, line);
+    }
     return (int64_t)value;
 }
 
