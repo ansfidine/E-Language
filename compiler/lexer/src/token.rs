@@ -62,7 +62,10 @@ pub enum TokenKind {
     Define,
     /// `returner` / `return`
     Return,
-    /// `ecrire` / `write`
+    /// `afficher` / `display` — console output (ADR-016).
+    Display,
+    /// `ecrire` / `write` — file writing, reserved and unsupported until
+    /// specified (ADR-016). Never console output.
     Write,
     /// `lire` / `read`
     Read,

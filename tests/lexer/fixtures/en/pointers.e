@@ -6,4 +6,4 @@ define Pointer<integer> ptr = PointerAddress(number);
 
 PointerValue(ptr) = 200;
 
-write number;
+display number;

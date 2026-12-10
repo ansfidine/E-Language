@@ -57,6 +57,11 @@ pub const KEYWORDS: &[Keyword] = &[
         kind: TokenKind::Return,
     },
     Keyword {
+        french: "afficher",
+        english: "display",
+        kind: TokenKind::Display,
+    },
+    Keyword {
         french: "ecrire",
         english: "write",
         kind: TokenKind::Write,
@@ -340,11 +345,33 @@ mod tests {
     }
 
     #[test]
-    fn registry_contains_37_approved_keywords() {
-        // Development Order 002: the approved registry is exactly 37 entries
-        // (7 core + 10 types + 3 literals + 5 conditionals + 5 loops
-        //  + 4 structures + 3 pointer keywords).
-        assert_eq!(KEYWORDS.len(), 37);
+    fn registry_contains_38_approved_keywords() {
+        // M03.1 (ADR-016): console display (`afficher`/`display`) was added
+        // alongside reserved file writing (`ecrire`/`write`).
+        // 8 core + 10 types + 3 literals + 5 conditionals + 5 loops
+        // + 4 structures + 3 pointer keywords.
+        assert_eq!(KEYWORDS.len(), 38);
+    }
+
+    #[test]
+    fn display_and_file_write_are_distinct_keywords() {
+        assert_eq!(
+            lookup(LanguageMode::French, "afficher"),
+            Some(TokenKind::Display)
+        );
+        assert_eq!(
+            lookup(LanguageMode::English, "display"),
+            Some(TokenKind::Display)
+        );
+        assert_eq!(
+            lookup(LanguageMode::French, "ecrire"),
+            Some(TokenKind::Write)
+        );
+        assert_eq!(
+            lookup(LanguageMode::English, "write"),
+            Some(TokenKind::Write)
+        );
+        assert_ne!(TokenKind::Display, TokenKind::Write);
     }
 
     #[test]

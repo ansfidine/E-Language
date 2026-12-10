@@ -770,8 +770,8 @@ fonction principal(entier argumentC, texte argumentV[]) {
 
     PointeurValeur(ptr) = 20;
 
-    ecrire nom;
-    ecrire age;
+    afficher nom;
+    afficher age;
 
     returner 0;
 }
@@ -788,8 +788,8 @@ function main(integer argumentC, string argumentV[]) {
 
     PointerValue(ptr) = 20;
 
-    write name;
-    write age;
+    display name;
+    display age;
 
     return 0;
 }
@@ -869,10 +869,10 @@ function main(integer argumentC, string argumentV[]) {
                 text: "20".to_string(),
             },
             TokenKind::Semicolon,
-            TokenKind::Write,
+            TokenKind::Display,
             TokenKind::Identifier,
             TokenKind::Semicolon,
-            TokenKind::Write,
+            TokenKind::Display,
             TokenKind::Identifier,
             TokenKind::Semicolon,
             TokenKind::Return,
@@ -941,10 +941,10 @@ function main(integer argumentC, string argumentV[]) {
                 text: "20".to_string(),
             },
             TokenKind::Semicolon,
-            TokenKind::Write,
+            TokenKind::Display,
             TokenKind::Identifier,
             TokenKind::Semicolon,
-            TokenKind::Write,
+            TokenKind::Display,
             TokenKind::Identifier,
             TokenKind::Semicolon,
             TokenKind::Return,
@@ -971,6 +971,22 @@ function main(integer argumentC, string argumentV[]) {
             TokenKind::LanguageDirective(LanguageMode::English)
         );
         assert_eq!(&french[1..], &english[1..]);
+    }
+
+    #[test]
+    fn display_and_file_write_keywords_are_distinct() {
+        let french = output("@lang fr;\nafficher x;\necrire x;\n");
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        let french_kinds: Vec<&TokenKind> = french.tokens.iter().map(|t| &t.kind).collect();
+        assert_eq!(french_kinds[1], &TokenKind::Display);
+        assert_eq!(french_kinds[4], &TokenKind::Write);
+
+        let english = output("@lang en;\ndisplay x;\nwrite x;\n");
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        let english_kinds: Vec<&TokenKind> = english.tokens.iter().map(|t| &t.kind).collect();
+        assert_eq!(english_kinds[1], &TokenKind::Display);
+        assert_eq!(english_kinds[4], &TokenKind::Write);
+        assert_ne!(TokenKind::Display, TokenKind::Write);
     }
 
     #[test]

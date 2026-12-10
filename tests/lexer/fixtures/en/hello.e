@@ -9,8 +9,8 @@ function main(integer argumentC, string argumentV[]) {
 
     PointerValue(ptr) = 20;
 
-    write name;
-    write age;
+    display name;
+    display age;
 
     return 0;
 }
