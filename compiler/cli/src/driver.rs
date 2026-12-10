@@ -370,16 +370,19 @@ fn validate_output_target(source: &Path, candidate: &Path, label: &str) -> Resul
 fn paths_refer_to_same_file(left: &Path, right: &Path) -> Result<bool, Failure> {
     let left = canonical_identity(left)?;
     let right = canonical_identity(right)?;
-    let mut same = left == right;
     #[cfg(unix)]
-    {
+    let same = {
         use std::os::unix::fs::MetadataExt;
+        let mut same = left == right;
         if !same {
             if let (Ok(left_meta), Ok(right_meta)) = (fs::metadata(&left), fs::metadata(&right)) {
                 same = left_meta.dev() == right_meta.dev() && left_meta.ino() == right_meta.ino();
             }
         }
-    }
+        same
+    };
+    #[cfg(not(unix))]
+    let same = left == right;
     Ok(same)
 }
 
