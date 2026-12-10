@@ -1,4 +1,4 @@
-# Bilingual Keyword and Vocabulary Registry — v0.3
+# Bilingual Keyword and Vocabulary Registry — v0.4
 
 **Status:** DO009 §30–§31 audit. Case sensitivity is approved and enforced.
 Simplified-loop vocabulary and execution contract are approved and implemented

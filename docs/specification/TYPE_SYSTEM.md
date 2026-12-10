@@ -1,4 +1,4 @@
-# E Language Type System — v0.5 (M07 fixed arrays and structures)
+# E Language Type System — v0.6 (DO010 aggregate ABI and correctness)
 
 **Status:** Primitive, pointer, fixed-array and nominal-structure types,
 literal typing, checked constant/runtime arithmetic, conversions, calls,

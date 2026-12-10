@@ -1,4 +1,4 @@
-# E Language Specification — v0.3 (draft)
+# E Language Specification — v0.5 (draft)
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
