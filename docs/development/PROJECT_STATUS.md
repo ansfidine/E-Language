@@ -246,8 +246,10 @@ unit, 10 diagnostics unit, 72 lexer unit, 5 lexer parity, 38 parser unit,
   with deterministic output `102` / `80`.
 - **Tests:** 337 total: 38 parser, 7 parser parity, 92 semantic, 23 codegen,
   46 native, plus lexer/diagnostics/types/CLI suites.
-- **CI:** pending push of the M07 branch; local fmt/clippy/test/build and
-  ASan/UBSan pass.
+- **CLI stack safety:** compiler work runs on an explicit 16 MiB worker stack,
+  avoiding the 1 MiB Windows main-thread default for long expression chains.
+- **CI:** tri-platform verification recorded in the DO008 report; local
+  fmt/clippy/test/build and ASan/UBSan pass.
 
 ### DO007 — M05 hardening (before M06)
 

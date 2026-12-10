@@ -56,14 +56,35 @@ Exit codes:
   2  usage, I/O, initialization or toolchain error
 ";
 
+/// Compiler worker stack size. Recursive semantic/codegen walks over long
+/// expression chains need more than the 1 MiB Windows main-thread default;
+/// Linux/macOS already provide 8 MiB but the explicit size keeps behavior
+/// identical across platforms.
+const WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 fn main() -> ExitCode {
-    match run() {
-        Ok(code) => code,
-        Err(failure) => {
+    let worker = std::thread::Builder::new()
+        .name("ec-compiler".to_string())
+        .stack_size(WORKER_STACK_BYTES)
+        .spawn(run);
+    let result = match worker {
+        Ok(handle) => handle.join(),
+        Err(error) => {
+            eprintln!("ec: cannot start compiler worker: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(Ok(code)) => code,
+        Ok(Err(failure)) => {
             if !failure.message.is_empty() {
                 eprintln!("ec: {}", failure.message);
             }
             ExitCode::from(failure.exit)
+        }
+        Err(_) => {
+            eprintln!("ec: internal error: compiler worker terminated unexpectedly");
+            ExitCode::from(2)
         }
     }
 }

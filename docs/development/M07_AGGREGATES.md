@@ -3,7 +3,8 @@
 - **Order:** Development Order 008
 - **Branch:** `feature/m07-aggregates`
 - **Correction base:** `74b4d96` (DO008 M06 correction gate)
-- **Status:** Implemented and locally verified; CI and owner review pending
+- **Status:** Implemented; CI tri-platform verified on the follow-up head;
+  owner review pending
 - **ADRs:** ADR-031 (arrays), ADR-032 (structures), ADR-033 (lowering/bounds)
 
 ## 1. Delivered scope
@@ -86,6 +87,8 @@ struct Student {
   `ec_check_index(index, length, source_file, source_line)`;
 - the runtime reports `E-R0010` and exits `1` on failure;
 - member access lowers to `(base).field`;
+- the CLI runs compiler work on a 16 MiB worker stack so long expression
+  chains do not overflow the 1 MiB Windows main-thread default;
 - no hidden allocation, VLA, pointer arithmetic or array decay is introduced.
 
 ## 4. Reference example

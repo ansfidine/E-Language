@@ -133,6 +133,8 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Pointer-to-structure member access through `PointerValue(pointer).field`.
 - Bilingual student-management example with array-of-structure records.
 - New diagnostics `E-T0024`…`E-T0037`.
+- CLI compiler work runs on a 16 MiB worker stack for cross-platform safety on
+  long expression chains.
 - Tests at M07 local gate: **337**.
 
 ## [Unreleased]
