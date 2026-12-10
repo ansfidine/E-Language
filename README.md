@@ -1,31 +1,34 @@
-# E Language
-
-**EC — Easy C**
+# E Language — EC (Easy C)
 
 **Easy to learn. Ready for C.**
 
-E Language (EC — Easy C) is an open-source, compiled, bilingual programming
-language inspired by C. It lets students learn real programming fundamentals —
-static typing, memory, pointers, compilation and linking — in French or in
-English, and then move to C with almost no new concepts to learn.
+E Language (*E* for *Easy*), also known as **EC (Easy C)**, is an open-source,
+compiled, bilingual programming language inspired by C. It lets students learn
+real programming fundamentals — static typing, memory, pointers, compilation and
+linking — in French or in English, and then move to C with almost no new
+concepts to learn.
 
-| Designation | Value |
+| Designation | Official identity |
 |---|---|
 | Primary name | **E Language** |
-| Secondary name | **EC — Easy C** |
+| Secondary name | **EC (Easy C)** |
 | Compiler command | `ec` |
+| Repository | `E-Language` |
+| Source extension | `.e` |
+| Slogan | Easy to learn. Ready for C. |
 
-> **Status: pre-alpha.** Only the bilingual lexer front end exists today.
-> The language specification is a draft under review. Nothing here is usable
-> for real programs yet.
+> **Status: pre-alpha.** The compiler front end includes a bilingual lexer,
+> localized diagnostics and a parser/AST with enforced French/English parity.
+> Semantic analysis and C generation are next. Nothing here is usable for real
+> programs yet.
 
 ## Philosophy
 
 **Keep what is simple in C. Simplify what is difficult.**
 
 - One language, two equal first-class modes: French and English.
-- Descriptive vocabulary: `integer` instead of `int`, `ecrire` instead of
-  `printf`.
+- Descriptive vocabulary: `integer` instead of `int`, `afficher` / `display`
+  instead of `printf`.
 - Real compilation: E source is translated to readable C17, then compiled to a
   native executable with GCC or Clang. No virtual machine, no bytecode engine,
   no mandatory garbage collector.
@@ -44,7 +47,7 @@ changes:
 
 fonction principal() {
     definir entier age = 19;
-    ecrire age;
+    afficher age;
     returner 0;
 }
 ```
@@ -55,13 +58,44 @@ fonction principal() {
 
 function main() {
     define integer age = 19;
-    write age;
+    display age;
     return 0;
 }
 ```
 
 Both compile to the same internal token stream, the same AST, and semantically
 equivalent C. A feature that exists in only one mode is not a finished feature.
+
+### Hello World
+
+French:
+
+```c
+@lang fr;
+#inclure<lib.eh>
+
+fonction principal() {
+    afficher "Bonjour le monde !";
+    returner 0;
+}
+```
+
+English:
+
+```c
+@lang en;
+#include<lib.eh>
+
+function main() {
+    display "Hello, World!";
+    return 0;
+}
+```
+
+The approved design reserves `afficher` / `display` for screen output and
+`ecrire` / `write` for file writing. File I/O syntax and implementation are
+pending; the compiler rejects file writing explicitly until its specification is
+approved. `ecrire` / `write` must never silently print to the console.
 
 ## Documentation
 
@@ -84,14 +118,14 @@ equivalent C. A feature that exists in only one mode is not a finished feature.
 compiler/
 ├── diagnostics/   # Spans, source files, diagnostics rendering   (implemented)
 ├── lexer/         # Bilingual lexer and keyword registry          (implemented)
-├── cli/           # `ec` command-line interface                   (implemented)
-├── parser/        # (planned, M03)
-├── ast/           # (planned, M03)
+├── ast/           # Shared AST and canonical rendering            (implemented)
+├── parser/        # Recursive-descent parser                      (implemented)
+├── cli/           # `ec` command-line interface (lexical + syntax)
 ├── semantic/      # (planned, M04)
 ├── types/         # (planned, M04)
 └── codegen/       # (planned, M05)
 docs/              # Specification, architecture, ADRs, roadmap
-examples/          # Reference programs (fr/ en/)
+examples/          # Reference programs (fr/ en/); future references marked
 tests/             # Shared fixtures (bilingual parity, invalid programs)
 ```
 
