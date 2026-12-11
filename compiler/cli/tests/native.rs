@@ -2382,3 +2382,47 @@ function main() {
     assert!(stderr.contains("E-R0012"), "{stderr}");
     assert!(stderr.contains("program.e:4"), "{stderr}");
 }
+
+#[test]
+fn loop_carried_nullness_and_side_effect_refinement_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let simplified = run_source(
+        "null-loop-carried",
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> ptr = null;
+    loop (from 0 to 2) {
+        if (counter == 0) {
+            ptr = PointerAddress(age);
+            continue;
+        }
+        display PointerValue(ptr);
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&simplified, "25\n25\n");
+
+    let side_effect = run_source(
+        "null-side-effect",
+        r#"@lang en;
+function boolean bind(Pointer<Pointer<integer>> slot, Pointer<integer> value) {
+    PointerValue(slot) = value;
+    return true;
+}
+function main() {
+    define integer age = 25;
+    define Pointer<integer> ptr = null;
+    if (ptr == null && bind(PointerAddress(ptr), PointerAddress(age))) {
+        display PointerValue(ptr);
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&side_effect, "25\n");
+}

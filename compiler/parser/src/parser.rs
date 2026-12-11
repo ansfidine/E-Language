@@ -37,6 +37,8 @@ const MAX_NESTING_DEPTH: usize = 96;
 /// These caps keep AST construction and later traversal bounded.
 const MAX_BINARY_CHAIN: usize = 256;
 const MAX_INITIALIZER_ELEMENTS: usize = 4096;
+const MAX_FUNCTION_PARAMETERS: usize = 1024;
+const MAX_STRUCT_FIELDS: usize = 4096;
 
 /// Result of parsing a token stream.
 #[derive(Debug)]
@@ -361,18 +363,25 @@ impl<'s> Parser<'s> {
         let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
         self.expect(TokenKind::OpenBrace, ExpectedWhat::OpenBrace)?;
         let mut fields = Vec::new();
+        let mut overflow_reported = false;
         while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
             let ty = self.parse_type()?;
             let (field_name, field_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
             let array_dimensions = self.parse_array_dimensions()?;
             let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
-            fields.push(FieldDecl {
-                ty,
-                name: field_name,
-                name_span: field_span,
-                array_dimensions,
-                span: Span::new(field_span.start, semicolon.span.end),
-            });
+            let span = Span::new(field_span.start, semicolon.span.end);
+            if fields.len() < MAX_STRUCT_FIELDS {
+                fields.push(FieldDecl {
+                    ty,
+                    name: field_name,
+                    name_span: field_span,
+                    array_dimensions,
+                    span,
+                });
+            } else if !overflow_reported {
+                self.report(ParserMessage::ExpressionTooComplex, span);
+                overflow_reported = true;
+            }
         }
         let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
         // An optional trailing semicolon is accepted for C familiarity.
@@ -476,6 +485,14 @@ impl<'s> Parser<'s> {
         }
 
         loop {
+            if params.len() >= MAX_FUNCTION_PARAMETERS {
+                let span = self.peek_span();
+                self.report(ParserMessage::ExpressionTooComplex, span);
+                while !self.at_end() && !self.check(&TokenKind::CloseParen) {
+                    self.bump();
+                }
+                break;
+            }
             let ty = self.parse_type()?;
             let (name, name_span) = self.expect_identifier(ExpectedWhat::Identifier)?;
             let mut is_array = false;
@@ -1621,6 +1638,21 @@ function main(integer argumentC, string argumentV[]) {
         parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
     }
 
+    /// Parser recursion is bounded at 96 levels but needs more than the
+    /// 2 MiB default test-harness stack on some platforms; the CLI runs on
+    /// the process main stack (8 MiB on macOS/Linux). Run deep-nesting tests
+    /// with the same headroom so the assertion measures the parser, not the
+    /// harness thread.
+    fn parse_source_with_large_stack(source: &str) -> ParseOutput {
+        let owned = source.to_string();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || parse_source(&owned))
+            .expect("spawn parser test thread")
+            .join()
+            .expect("parser test thread panicked")
+    }
+
     fn codes(output: &ParseOutput) -> Vec<&'static str> {
         output.diagnostics.iter().map(|d| d.code).collect()
     }
@@ -1926,7 +1958,7 @@ function main(integer argumentC, string argumentV[]) {
         let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
         let source =
             format!("@lang en;\nfunction main() {{ define integer x = {nested}; return 0; }}\n");
-        let output = parse_source(&source);
+        let output = parse_source_with_large_stack(&source);
         assert!(codes(&output).contains(&"E-P0110"));
     }
 
@@ -2141,6 +2173,33 @@ mod robustness_tests {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code == "E-P0110"));
+    }
+
+    #[test]
+    fn oversized_parameter_and_field_lists_are_rejected_before_ast_growth() {
+        let parameters = (0..=1024)
+            .map(|index| format!("integer p{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let function = parse_lenient(&format!(
+            "@lang en;\nfunction main({parameters}) {{ return 0; }}\n"
+        ));
+        assert!(function
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-P0113"));
+
+        let fields = (0..=4096)
+            .map(|index| format!("integer f{index};"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let structure = parse_lenient(&format!(
+            "@lang en;\nstruct Huge {{\n{fields}\n}}\nfunction main() {{ return 0; }}\n"
+        ));
+        assert!(structure
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-P0113"));
     }
 
     #[test]

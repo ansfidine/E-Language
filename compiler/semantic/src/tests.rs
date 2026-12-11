@@ -2300,3 +2300,55 @@ fn null_case_variants_get_a_case_sensitive_suggestion() {
         .iter()
         .any(|diagnostic| diagnostic.message.contains("did you mean `null`")));
 }
+
+#[test]
+fn nullness_ignores_unreachable_control_flow() {
+    let sources = [
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (false) { display PointerValue(p); } return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (true) { return 0; } else { display PointerValue(p); } return 0; }\n",
+        "@lang en;\nfunction integer f() { define Pointer<integer> p = null; return 0; display PointerValue(p); }\nfunction main() { return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; while (true) { break; display PointerValue(p); } return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; while (true) { continue; display PointerValue(p); } return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (p != null) { if (p == null) { display PointerValue(p); } } return 0; }\n",
+    ];
+    for source in sources {
+        let output = analyze_source(source);
+        assert!(
+            !output.diagnostics.iter().any(|d| d.code == "E-T0049"),
+            "{:?}",
+            output.diagnostics
+        );
+    }
+}
+
+#[test]
+fn nullness_refinement_is_invalidated_across_calls_and_merges_reachable_paths() {
+    let side_effect = analyze_source(
+        r#"@lang en;
+function boolean bind(Pointer<Pointer<integer>> slot, Pointer<integer> value) {
+    PointerValue(slot) = value;
+    return true;
+}
+function main() {
+    define integer age = 25;
+    define Pointer<integer> ptr = null;
+    if (ptr == null && bind(PointerAddress(ptr), PointerAddress(age))) {
+        display PointerValue(ptr);
+    }
+    return 0;
+}
+"#,
+    );
+    assert!(!side_effect.diagnostics.iter().any(|d| d.code == "E-T0049"));
+
+    let early_return = analyze_source(
+        r#"@lang en;
+function integer show(Pointer<integer> ptr) {
+    if (ptr == null) { return 0; }
+    display PointerValue(ptr);
+    return 1;
+}
+"#,
+    );
+    assert_clean(&early_return);
+}

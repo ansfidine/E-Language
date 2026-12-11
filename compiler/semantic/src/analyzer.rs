@@ -134,6 +134,7 @@ struct Analyzer {
     loop_depth: usize,
     structures: HashMap<String, TypeId>,
     expr_depth: usize,
+    suppress_nullness: usize,
 }
 
 impl Analyzer {
@@ -161,6 +162,7 @@ impl Analyzer {
             loop_depth: 0,
             structures: HashMap::new(),
             expr_depth: 0,
+            suppress_nullness: 0,
         }
     }
 
@@ -588,23 +590,34 @@ impl Analyzer {
         return_type: TypeId,
     ) -> HirBlock {
         let mut statements = Vec::with_capacity(block.statements.len());
+        let mut reachable = true;
         for statement in &block.statements {
-            statements.push(self.analyze_statement(statement, scope, return_type));
+            if !reachable {
+                self.report(
+                    SemanticMessage::UnreachableCode,
+                    ast_statement_span(statement),
+                );
+                let origins = self.pointer_origins.clone();
+                let nullness = self.pointer_nullness.clone();
+                self.suppress_nullness += 1;
+                let hir = self.analyze_statement(statement, scope, return_type);
+                self.suppress_nullness -= 1;
+                self.pointer_origins = origins;
+                self.pointer_nullness = nullness;
+                statements.push(hir);
+                continue;
+            }
+            let hir = self.analyze_statement(statement, scope, return_type);
+            if !statement_can_complete(&hir) {
+                reachable = false;
+            }
+            statements.push(hir);
         }
-        let hir = HirBlock {
+        HirBlock {
             scope,
             statements,
             span: block.span,
-        };
-        let mut reachable = true;
-        for statement in &hir.statements {
-            if !reachable {
-                self.report(SemanticMessage::UnreachableCode, statement_span(statement));
-            } else if !statement_can_complete(statement) {
-                reachable = false;
-            }
         }
-        hir
     }
 
     fn analyze_statement(
@@ -962,42 +975,103 @@ impl Analyzer {
     ) -> HirIf {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
+        let constant = condition_constant(&condition);
+        let pure = !expression_contains_call(&condition);
         let incoming = self.pointer_origins.clone();
         let incoming_nullness = self.pointer_nullness.clone();
-        self.apply_condition_refinements(&condition, true);
+        let then_unreachable =
+            constant == Some(false) || (pure && self.condition_contradicts(&condition, true));
+        let else_unreachable =
+            constant == Some(true) || (pure && self.condition_contradicts(&condition, false));
 
-        let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-        let then_block =
-            self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
-        let then_completes = block_can_complete(&then_block);
-        let then_nullness = self.pointer_nullness.clone();
-        let mut then_state = incoming.clone();
-        self.apply_pointer_block(&then_block, &mut then_state, false);
+        let (then_block, then_completes, then_nullness, then_state) = if then_unreachable {
+            let saved_origins = self.pointer_origins.clone();
+            let saved_nullness = self.pointer_nullness.clone();
+            self.suppress_nullness += 1;
+            let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+            let block = self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
+            self.suppress_nullness -= 1;
+            self.pointer_origins = saved_origins;
+            self.pointer_nullness = saved_nullness;
+            (block, false, incoming_nullness.clone(), incoming.clone())
+        } else {
+            if pure {
+                self.apply_condition_refinements(&condition, true);
+            }
+            let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+            let block = self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
+            let completes = block_can_complete(&block);
+            let nullness = self.pointer_nullness.clone();
+            let mut state = incoming.clone();
+            self.apply_pointer_block(&block, &mut state, false);
+            (block, completes, nullness, state)
+        };
 
         self.pointer_origins = incoming.clone();
         self.pointer_nullness = incoming_nullness.clone();
-        self.apply_condition_refinements(&condition, false);
-        let (else_branch, else_completes, else_state) = match &statement.else_branch {
-            None => (None, true, incoming.clone()),
-            Some(ast::ElseBranch::Block(block)) => {
-                let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                let hir = self.analyze_block_in_scope(block, else_scope, return_type);
-                let completes = block_can_complete(&hir);
-                let mut state = incoming.clone();
-                self.apply_pointer_block(&hir, &mut state, false);
-                (Some(HirElseBranch::Block(hir)), completes, state)
+        let (else_branch, else_completes, else_nullness, else_state) = if else_unreachable {
+            let saved_origins = self.pointer_origins.clone();
+            let saved_nullness = self.pointer_nullness.clone();
+            self.suppress_nullness += 1;
+            let branch = match &statement.else_branch {
+                None => None,
+                Some(ast::ElseBranch::Block(block)) => {
+                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                    Some(HirElseBranch::Block(self.analyze_block_in_scope(
+                        block,
+                        else_scope,
+                        return_type,
+                    )))
+                }
+                Some(ast::ElseBranch::If(nested)) => {
+                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                    Some(HirElseBranch::If(Box::new(self.analyze_if(
+                        nested,
+                        else_scope,
+                        return_type,
+                    ))))
+                }
+            };
+            self.suppress_nullness -= 1;
+            self.pointer_origins = saved_origins;
+            self.pointer_nullness = saved_nullness;
+            (branch, false, incoming_nullness.clone(), incoming.clone())
+        } else {
+            if pure {
+                self.apply_condition_refinements(&condition, false);
             }
-            Some(ast::ElseBranch::If(nested)) => {
-                let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                let hir = self.analyze_if(nested, else_scope, return_type);
-                let completes = block_can_complete(&HirBlock {
-                    scope: else_scope,
-                    statements: vec![HirStmt::If(hir.clone())],
-                    span: hir.span,
-                });
-                let mut state = incoming.clone();
-                self.apply_pointer_statement(&HirStmt::If(hir.clone()), &mut state, 0, false);
-                (Some(HirElseBranch::If(Box::new(hir))), completes, state)
+            match &statement.else_branch {
+                None => (None, true, incoming_nullness.clone(), incoming.clone()),
+                Some(ast::ElseBranch::Block(block)) => {
+                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                    let hir = self.analyze_block_in_scope(block, else_scope, return_type);
+                    let completes = block_can_complete(&hir);
+                    let mut state = incoming.clone();
+                    self.apply_pointer_block(&hir, &mut state, false);
+                    (
+                        Some(HirElseBranch::Block(hir)),
+                        completes,
+                        self.pointer_nullness.clone(),
+                        state,
+                    )
+                }
+                Some(ast::ElseBranch::If(nested)) => {
+                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                    let hir = self.analyze_if(nested, else_scope, return_type);
+                    let completes = block_can_complete(&HirBlock {
+                        scope: else_scope,
+                        statements: vec![HirStmt::If(hir.clone())],
+                        span: hir.span,
+                    });
+                    let mut state = incoming.clone();
+                    self.apply_pointer_statement(&HirStmt::If(hir.clone()), &mut state, 0, false);
+                    (
+                        Some(HirElseBranch::If(Box::new(hir))),
+                        completes,
+                        self.pointer_nullness.clone(),
+                        state,
+                    )
+                }
             }
         };
         self.pointer_origins = merge_reachable_states(
@@ -1007,8 +1081,12 @@ impl Analyzer {
             else_completes,
             &else_state,
         );
-        let else_nullness = self.pointer_nullness.clone();
-        self.pointer_nullness = Self::merge_nullness(&then_nullness, &else_nullness);
+        self.pointer_nullness = match (then_completes, else_completes) {
+            (true, true) => Self::merge_nullness(&then_nullness, &else_nullness),
+            (true, false) => then_nullness,
+            (false, true) => else_nullness,
+            (false, false) => incoming_nullness,
+        };
         HirIf {
             condition,
             then_block,
@@ -1025,7 +1103,11 @@ impl Analyzer {
     ) -> HirWhile {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
-        self.apply_condition_refinements(&condition, true);
+        if !expression_contains_call(&condition) {
+            self.apply_condition_refinements(&condition, true);
+        }
+        // Repeated execution may carry pointer values from later iterations.
+        self.weaken_all_pointer_nullness();
         let before = self.pointer_origins.clone();
         let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         self.loop_depth += 1;
@@ -1047,6 +1129,7 @@ impl Analyzer {
         return_type: TypeId,
     ) -> HirDoWhile {
         let before = self.pointer_origins.clone();
+        self.weaken_all_pointer_nullness();
         let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         self.loop_depth += 1;
         let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
@@ -1148,6 +1231,7 @@ impl Analyzer {
             Some(counter_ty),
         );
         let before = self.pointer_origins.clone();
+        self.weaken_all_pointer_nullness();
         self.loop_depth += 1;
         let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
         self.loop_depth -= 1;
@@ -1192,8 +1276,11 @@ impl Analyzer {
             .map(|condition| self.check_condition(condition, loop_scope, condition.span()));
         let loop_entry = self.pointer_origins.clone();
         if let Some(condition) = &condition {
-            self.apply_condition_refinements(condition, true);
+            if !expression_contains_call(condition) {
+                self.apply_condition_refinements(condition, true);
+            }
         }
+        self.weaken_all_pointer_nullness();
 
         // Type-check/analyze the body first, then the update, matching the
         // execution order (initializer -> condition -> body -> update).
@@ -1276,7 +1363,8 @@ impl Analyzer {
             }
             ast::AssignTarget::PointerValue { operand, span } => {
                 let expression = self.check_expr(operand, scope, None);
-                if self.types.is_pointer(expression.ty)
+                if self.suppress_nullness == 0
+                    && self.types.is_pointer(expression.ty)
                     && self.nullness_of_hir(&expression) == Nullness::Null
                 {
                     self.report(SemanticMessage::NullDereference, expression.span);
@@ -1895,7 +1983,9 @@ impl Analyzer {
         let boolean = self.types.primitive(Primitive::Boolean);
         let left = self.check_expr(left_ast, scope, Some(boolean));
         let before_right = self.pointer_nullness.clone();
-        self.apply_condition_refinements(&left, matches!(op, ast::BinaryOp::LogicalAnd));
+        if !expression_contains_call(&left) && !ast_expression_contains_call(right_ast) {
+            self.apply_condition_refinements(&left, matches!(op, ast::BinaryOp::LogicalAnd));
+        }
         let right = self.check_expr(right_ast, scope, Some(boolean));
         let after_right = self.pointer_nullness.clone();
         self.pointer_nullness = Self::merge_nullness(&before_right, &after_right);
@@ -2387,7 +2477,7 @@ impl Analyzer {
         }
         match self.types.pointer_target(operand.ty) {
             Some(ty) => {
-                if self.nullness_of_hir(&operand) == Nullness::Null {
+                if self.suppress_nullness == 0 && self.nullness_of_hir(&operand) == Nullness::Null {
                     self.report(SemanticMessage::NullDereference, operand.span);
                     return self.error_expr(span);
                 }
@@ -2569,6 +2659,53 @@ impl Analyzer {
                 self.apply_condition_refinements(inner, truth);
             }
             _ => {}
+        }
+    }
+
+    fn condition_contradicts(&self, expression: &HirExpr, truth: bool) -> bool {
+        match &expression.kind {
+            HirExprKind::Binary { op, left, right }
+                if matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual) =>
+            {
+                let symbol = match (&left.kind, &right.kind) {
+                    (HirExprKind::Null, _) => self.pointer_symbol_of(right),
+                    (_, HirExprKind::Null) => self.pointer_symbol_of(left),
+                    _ => None,
+                };
+                let Some(symbol) = symbol else {
+                    return false;
+                };
+                let is_null = if truth {
+                    *op == ast::BinaryOp::Equal
+                } else {
+                    *op == ast::BinaryOp::NotEqual
+                };
+                match self.pointer_nullness.get(&symbol).copied() {
+                    Some(Nullness::Null) => !is_null,
+                    Some(Nullness::NonNull) => is_null,
+                    _ => false,
+                }
+            }
+            HirExprKind::Binary {
+                op: ast::BinaryOp::LogicalAnd,
+                left,
+                right,
+            } if truth => {
+                self.condition_contradicts(left, true) || self.condition_contradicts(right, true)
+            }
+            HirExprKind::Binary {
+                op: ast::BinaryOp::LogicalOr,
+                left,
+                right,
+            } if !truth => {
+                self.condition_contradicts(left, false) || self.condition_contradicts(right, false)
+            }
+            HirExprKind::Unary {
+                op: ast::UnaryOp::Not,
+                operand,
+            } => self.condition_contradicts(operand, !truth),
+            HirExprKind::Parenthesized { inner } => self.condition_contradicts(inner, truth),
+            _ => false,
         }
     }
 
@@ -3760,20 +3897,90 @@ fn evaluate_dimension(expression: &ast::Expr) -> Option<i128> {
     }
 }
 
-fn statement_span(statement: &HirStmt) -> Span {
+fn condition_constant(expression: &HirExpr) -> Option<bool> {
+    match &expression.kind {
+        HirExprKind::BooleanLiteral { value } => Some(*value),
+        HirExprKind::Parenthesized { inner } => condition_constant(inner),
+        HirExprKind::Unary {
+            op: ast::UnaryOp::Not,
+            operand,
+        } => condition_constant(operand).map(|value| !value),
+        _ => None,
+    }
+}
+
+fn ast_expression_contains_call(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::Call { .. } => true,
+        ast::Expr::Unary { operand, .. } => ast_expression_contains_call(operand),
+        ast::Expr::Binary { left, right, .. } => {
+            ast_expression_contains_call(left) || ast_expression_contains_call(right)
+        }
+        ast::Expr::Convert { value, .. } => ast_expression_contains_call(value),
+        ast::Expr::PointerAddress { operand, .. } | ast::Expr::PointerValue { operand, .. } => {
+            ast_expression_contains_call(operand)
+        }
+        ast::Expr::Index { base, index, .. } => {
+            ast_expression_contains_call(base) || ast_expression_contains_call(index)
+        }
+        ast::Expr::Member { base, .. } => ast_expression_contains_call(base),
+        ast::Expr::InitializerList { elements, .. } => {
+            elements.iter().any(ast_expression_contains_call)
+        }
+        ast::Expr::NamedInitializer { fields, .. } => fields
+            .iter()
+            .any(|field| ast_expression_contains_call(&field.value)),
+        ast::Expr::Parenthesized { inner, .. } => ast_expression_contains_call(inner),
+        _ => false,
+    }
+}
+
+fn expression_contains_call(expression: &HirExpr) -> bool {
+    match &expression.kind {
+        HirExprKind::Call { .. } => true,
+        HirExprKind::Unary { operand, .. } => expression_contains_call(operand),
+        HirExprKind::Binary { left, right, .. } => {
+            expression_contains_call(left) || expression_contains_call(right)
+        }
+        HirExprKind::Convert { value, .. } => expression_contains_call(value),
+        HirExprKind::PointerAddress { operand } | HirExprKind::PointerValue { operand } => {
+            expression_contains_call(operand)
+        }
+        HirExprKind::Index { base, index } => {
+            expression_contains_call(base) || expression_contains_call(index)
+        }
+        HirExprKind::Member { base, .. } => expression_contains_call(base),
+        HirExprKind::InitializerList { elements } => elements.iter().any(expression_contains_call),
+        HirExprKind::NamedInitializer { fields, .. } => fields
+            .iter()
+            .any(|(_, initializer)| initializer_contains_call(initializer)),
+        HirExprKind::Parenthesized { inner } => expression_contains_call(inner),
+        _ => false,
+    }
+}
+
+fn initializer_contains_call(initializer: &HirInitializer) -> bool {
+    match initializer {
+        HirInitializer::None => false,
+        HirInitializer::Expr(expression) => expression_contains_call(expression),
+        HirInitializer::List(elements) => elements.iter().any(initializer_contains_call),
+    }
+}
+
+fn ast_statement_span(statement: &ast::Stmt) -> Span {
     match statement {
-        HirStmt::Block(block) => block.span,
-        HirStmt::Define(define) => define.span,
-        HirStmt::Assign(assign) => assign.span,
-        HirStmt::Display(display) => display.span,
-        HirStmt::Return(ret) => ret.span,
-        HirStmt::If(statement) => statement.span,
-        HirStmt::While(statement) => statement.span,
-        HirStmt::For(statement) => statement.span,
-        HirStmt::DoWhile(statement) => statement.span,
-        HirStmt::SimplifiedLoop(statement) => statement.span,
-        HirStmt::Break(statement) => statement.span,
-        HirStmt::Continue(statement) => statement.span,
+        ast::Stmt::Block(block) => block.span,
+        ast::Stmt::Define(define) => define.span,
+        ast::Stmt::Assign(assign) => assign.span,
+        ast::Stmt::Display(display) => display.span,
+        ast::Stmt::Return(ret) => ret.span,
+        ast::Stmt::If(statement) => statement.span,
+        ast::Stmt::While(statement) => statement.span,
+        ast::Stmt::For(statement) => statement.span,
+        ast::Stmt::DoWhile(statement) => statement.span,
+        ast::Stmt::SimplifiedLoop(statement) => statement.span,
+        ast::Stmt::Break(statement) => statement.span,
+        ast::Stmt::Continue(statement) => statement.span,
     }
 }
 
