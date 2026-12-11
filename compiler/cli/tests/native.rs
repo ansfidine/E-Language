@@ -3116,3 +3116,42 @@ function main() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn pointer_containing_aggregates_cross_function_boundaries_by_value() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do014-aggregate-boundary",
+        r#"@lang en;
+#include<memory.eh>
+struct Reference { Pointer<integer> ptr; }
+function Reference wrap(Pointer<integer> value) {
+    return Reference { ptr: value };
+}
+function Reference copy(Reference value) {
+    return value;
+}
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return 1; }
+    PointerValue(value) = 33;
+    define Reference first = wrap(value);
+    define Reference second = copy(first);
+    display PointerValue(second.ptr);
+    MemoryFree(value);
+    value = null;
+    first.ptr = null;
+    second.ptr = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "33\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
