@@ -2050,3 +2050,231 @@ function main() {
     );
     assert_stdout(&output, "2\n-3\n11\n8\n4\n8\nb\ntrue\ntwo\n11\n4\n12\n15\n");
 }
+
+#[test]
+fn null_declaration_comparison_and_reassignment_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "null-en",
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> ptr = null;
+    if (ptr == null) { display "Null pointer"; }
+    ptr = PointerAddress(age);
+    display PointerValue(ptr);
+    ptr = null;
+    if (null != ptr) { display "unexpected"; } else { display "Null again"; }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "Null pointer\n25\nNull again\n");
+
+    let french = run_source(
+        "null-fr",
+        r#"@lang fr;
+fonction principal() {
+    definir entier age = 25;
+    definir Pointeur<entier> ptr = nul;
+    si (ptr == nul) { afficher "Pointeur vide"; }
+    ptr = PointeurAdresse(age);
+    afficher PointeurValeur(ptr);
+    ptr = nul;
+    si (nul != ptr) { afficher "inattendu"; } sinon { afficher "Toujours vide"; }
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "Pointeur vide\n25\nToujours vide\n");
+}
+
+#[test]
+fn null_assignment_preserves_independent_aliases() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-aliases",
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> first = PointerAddress(age);
+    define Pointer<integer> second = first;
+    first = null;
+    PointerValue(second) = 30;
+    display age;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "30\n");
+}
+
+#[test]
+fn null_crosses_function_boundaries_and_guards_dereferences() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-functions",
+        r#"@lang en;
+function Pointer<integer> choose(boolean available, Pointer<integer> value) {
+    if (available) { return value; }
+    return null;
+}
+function integer show(Pointer<integer> value) {
+    if (value != null) { return PointerValue(value); }
+    return -1;
+}
+function main() {
+    define integer age = 25;
+    display show(choose(true, PointerAddress(age)));
+    display show(choose(false, PointerAddress(age)));
+    display show(null);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "25\n-1\n-1\n");
+}
+
+#[test]
+fn null_checks_short_circuit_without_dereferencing() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-short-circuit",
+        r#"@lang en;
+function main() {
+    define Pointer<integer> ptr = null;
+    if (ptr != null and PointerValue(ptr) > 10) {
+        display "value";
+    } else {
+        display "safe";
+    }
+    if (ptr == null or PointerValue(ptr) > 10) {
+        display "or-safe";
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "safe\nor-safe\n");
+}
+
+#[test]
+fn dynamic_null_read_reports_e_r0012_with_source_location() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-runtime-read",
+        r#"@lang en;
+function Pointer<integer> getNull() { return null; }
+function main() {
+    define Pointer<integer> value = getNull();
+    display PointerValue(value);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(stderr.contains("program.e:5"), "{stderr}");
+    assert!(stderr.contains("null pointer dereference"), "{stderr}");
+}
+
+#[test]
+fn dynamic_null_write_is_checked_before_rhs_side_effects() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-runtime-write",
+        r#"@lang en;
+function Pointer<integer> getNull() { return null; }
+function integer sideEffect() { display "SIDE"; return 7; }
+function main() {
+    PointerValue(getNull()) = sideEffect();
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("SIDE"),
+        "RHS ran before the null check"
+    );
+}
+
+#[test]
+fn null_debug_and_release_behavior_is_equivalent() {
+    if !ensure_native() {
+        return;
+    }
+    let source = r#"@lang en;
+function Pointer<integer> getNull() { return null; }
+function main() {
+    define Pointer<integer> value = getNull();
+    if (value == null) { display "checked"; }
+    return 0;
+}
+"#;
+    let debug = run_source_with_profile("null-debug", source, "--debug");
+    let release = run_source_with_profile("null-release", source, "--release");
+    assert_stdout(&debug, "checked\n");
+    assert_stdout(&release, "checked\n");
+}
+
+#[test]
+fn dynamic_null_member_access_is_checked_before_reading_fields() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-runtime-member",
+        r#"@lang en;
+struct Box { integer value; }
+function Pointer<Box> getNull() { return null; }
+function main() {
+    define Pointer<Box> box = getNull();
+    display PointerValue(box).value;
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(stderr.contains("program.e:6"), "{stderr}");
+}
+
+#[test]
+fn dynamic_null_member_write_is_checked_before_rhs_side_effects() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-runtime-member-write",
+        r#"@lang en;
+struct Box { integer value; }
+function Pointer<Box> getNull() { return null; }
+function integer sideEffect() { display "SIDE"; return 9; }
+function main() {
+    PointerValue(getNull()).value = sideEffect();
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("SIDE"));
+}

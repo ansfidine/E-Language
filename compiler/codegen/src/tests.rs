@@ -541,3 +541,50 @@ fn output_budget_is_shared_across_functions_and_reports_the_limit() {
     .expect_err("shared output budget");
     assert_eq!(error.code, "E-C0010");
 }
+
+#[test]
+fn null_literals_and_comparisons_lower_to_standard_c17_null() {
+    let output = generated(
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (p == null) { display \"empty\"; } if (null != p) { display \"unexpected\"; } return 0; }\n",
+    );
+    let c = output.c_source;
+    assert!(c.contains("ec_v_"));
+    assert_eq!(c.matches("= NULL;").count(), 3, "{c}");
+    assert!(c.contains("== ec_t_"), "{c}");
+    assert!(!c.contains("= (int32_t)0"));
+}
+
+#[test]
+fn every_pointer_dereference_emits_a_mandatory_null_guard() {
+    let output = generated(
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> p = PointerAddress(age);
+    display PointerValue(p);
+    PointerValue(p) = 30;
+    return 0;
+}
+"#,
+    );
+    let c = output.c_source;
+    assert!(c.contains("ec_null_check((void*)"));
+    assert!(c.contains("E-R0012") || c.contains("NULL"));
+    assert_eq!(c.matches("ec_null_check((void*)").count(), 2, "{c}");
+}
+
+#[test]
+fn pointer_assignment_checks_the_destination_before_rhs_side_effects() {
+    let output = generated(
+        r#"@lang en;
+function Pointer<integer> getNull() { return null; }
+function integer sideEffect() { display 99; return 7; }
+function main() { PointerValue(getNull()) = sideEffect(); return 0; }
+"#,
+    );
+    let c = output.c_source;
+    let main = c.rsplit("int main(void)").next().expect("main");
+    let check = main.find("ec_null_check((void*)").expect("null check");
+    let side = main.find("ec_fn_sideEffect_").expect("side effect call");
+    assert!(check < side, "null check must precede RHS:\n{main}");
+}

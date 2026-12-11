@@ -1515,6 +1515,52 @@ function main(integer argumentC, string argumentV[]) {
     }
 
     #[test]
+    fn null_spellings_are_exact_and_case_sensitive() {
+        let french = output(
+            "@lang fr;\nfonction principal() { definir Pointeur<entier> p = nul; returner 0; }\n",
+        );
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert!(french
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::Null));
+
+        let english =
+            output("@lang en;\nfunction main() { define Pointer<integer> p = null; return 0; }\n");
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert!(english
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::Null));
+
+        for spelling in ["Null", "NUL", "Nul"] {
+            let source = format!(
+                "@lang en;\nfunction main() {{ define integer {spelling} = 1; return 0; }}\n"
+            );
+            let out = output(&source);
+            assert!(
+                out.diagnostics.is_empty(),
+                "{spelling}: {:?}",
+                out.diagnostics
+            );
+            assert!(
+                out.tokens
+                    .iter()
+                    .any(|token| token.kind == TokenKind::Identifier),
+                "{spelling} must remain an identifier"
+            );
+        }
+
+        let wrong_mode = output(
+            "@lang fr;\nfonction principal() { definir Pointeur<entier> p = null; returner 0; }\n",
+        );
+        assert!(!wrong_mode
+            .tokens
+            .iter()
+            .any(|token| token.kind == TokenKind::Null));
+    }
+
+    #[test]
     fn token_limit_is_reported_without_unbounded_growth() {
         let mut source = String::from("@lang en;\n");
         for _ in 0..=MAX_TOKENS {

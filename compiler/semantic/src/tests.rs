@@ -2182,3 +2182,121 @@ function Pointer<integer> pick() {
     );
     assert_has_code(&local_pointer_chain, "E-T0010");
 }
+
+#[test]
+fn null_pointers_are_contextually_typed_across_assignments_and_comparisons() {
+    let output = analyze_source(
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> first = PointerAddress(age);
+    define Pointer<integer> second = first;
+    first = null;
+    if (first == null) { display "empty"; }
+    if (null != second) { display PointerValue(second); }
+    if (null == first) { display "still empty"; }
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn null_crosses_typed_function_arguments_and_returns() {
+    let output = analyze_source(
+        r#"@lang en;
+function Pointer<integer> choose(boolean available, Pointer<integer> value) {
+    if (available) { return value; }
+    return null;
+}
+function integer show(Pointer<integer> value) {
+    if (value != null) { return PointerValue(value); }
+    return -1;
+}
+function main() {
+    define integer age = 25;
+    display show(choose(true, PointerAddress(age)));
+    display show(null);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn null_checks_refine_short_circuit_and_branch_paths() {
+    let output = analyze_source(
+        r#"@lang en;
+function integer readOr(Pointer<integer> value) {
+    if (value != null and PointerValue(value) > 0) { return PointerValue(value); }
+    if (value == null or PointerValue(value) == 0) { return 0; }
+    return -1;
+}
+function integer guarded(Pointer<integer> value) {
+    if (value == null) { return 0; } else { return PointerValue(value); }
+}
+function main() { display readOr(null); display guarded(null); return 0; }
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn null_dereferences_that_are_statically_established_are_rejected() {
+    let direct = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; display PointerValue(p); return 0; }\n",
+    );
+    assert_has_code(&direct, "E-T0049");
+
+    let assigned = analyze_source(
+        "@lang en;\nfunction main() { define integer x = 1; define Pointer<integer> p = PointerAddress(x); p = null; display PointerValue(p); return 0; }\n",
+    );
+    assert_has_code(&assigned, "E-T0049");
+
+    let branch = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (p == null) { display PointerValue(p); } return 0; }\n",
+    );
+    assert_has_code(&branch, "E-T0049");
+
+    let target = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; PointerValue(p) = 5; return 0; }\n",
+    );
+    assert_has_code(&target, "E-T0049");
+}
+
+#[test]
+fn null_rejects_non_pointer_contexts_and_unsupported_operations() {
+    for source in [
+        "@lang en;\nfunction main() { define integer x = null; return 0; }\n",
+        "@lang en;\nfunction main() { define decimal x = null; return 0; }\n",
+        "@lang en;\nfunction main() { define boolean x = null; return 0; }\n",
+        "@lang en;\nfunction main() { define string x = null; return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; display p + 1; return 0; }\n",
+        "@lang en;\nfunction main() { display null; return 0; }\n",
+        "@lang en;\nfunction main() { if (null == null) { display 1; } return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; if (p < null) { display 1; } return 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = PointerAddress(null); return 0; }\n",
+        "@lang fr;\nfonction principal() { definir Pointeur<entier> p = null; returner 0; }\n",
+        "@lang en;\nfunction main() { define Pointer<integer> p = nul; return 0; }\n",
+    ] {
+        let output = analyze_source(source);
+        assert!(
+            output.diagnostics.has_errors(),
+            "expected rejection: {source}"
+        );
+    }
+}
+
+#[test]
+fn null_case_variants_get_a_case_sensitive_suggestion() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = Null; return 0; }\n",
+    );
+    assert_has_code(&output, "E-S0002");
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.message.contains("did you mean `null`")));
+}
