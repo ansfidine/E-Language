@@ -42,6 +42,38 @@ fn memory_module_metadata_matches_the_compiler_contract() {
         "elib.memory",
         "canonical module identity"
     );
+    assert_eq!(ec_semantic::MEMORY_MODULE_VERSION, "0.1.0-draft");
+    assert_eq!(
+        ec_semantic::MEMORY_IMPLEMENTATION_KIND,
+        "specialized-native"
+    );
+    let requires_runtime = ec_semantic::MEMORY_REQUIRES_NATIVE_RUNTIME as u8;
+    let shared_implementation = ec_semantic::MEMORY_SHARED_IMPLEMENTATION as u8;
+    assert_eq!(requires_runtime, 1);
+    assert_eq!(shared_implementation, 1);
+
+    let specs = ec_semantic::MEMORY_EXPORT_SPECS;
+    assert_eq!(specs.len(), 7, "all approved memory exports are declared");
+    let implemented: Vec<_> = specs.iter().filter(|spec| spec.implemented).collect();
+    assert_eq!(implemented.len(), 3, "only three exports are implemented");
+    assert_eq!(
+        specs
+            .iter()
+            .filter(|spec| !spec.implemented)
+            .map(|spec| spec.english)
+            .collect::<Vec<_>>(),
+        vec!["MemorySize", "MemoryCopy", "MemoryMove", "MemoryFill"]
+    );
+    let allocate = specs
+        .iter()
+        .find(|spec| spec.operation == "allocate")
+        .expect("allocate contract");
+    assert_eq!(allocate.canonical, "elib.memory.allocate");
+    assert_eq!(allocate.french, "MemoireAllouer");
+    assert_eq!(allocate.english, "MemoryAllocate");
+    assert_eq!(allocate.type_arguments, 1);
+    assert_eq!(allocate.value_arguments, 1);
+    assert_eq!(allocate.return_contract, "Pointer<T>");
 }
 
 #[test]

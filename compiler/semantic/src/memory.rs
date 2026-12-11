@@ -1,38 +1,33 @@
-//! Built-in `elib.memory` module contract (DO013).
+//! Built-in `elib.memory` module contract (DO014).
 //!
-//! The memory module is a compiler-assisted ELib module: its public surface is
-//! declared here once and shared by semantic analysis and code generation. The
-//! bilingual headers under `elib/memory/` document the same contract. These
-//! names are library exports, never lexer keywords.
+//! The authoritative declaration is `elib/memory/module.toml`. The crate build
+//! script parses it and generates the constants and export specifications
+//! included below. The compiler therefore embeds the contract at build time
+//! and never reads module metadata from the user's working directory.
+//!
+//! The module is compiler-assisted: its native implementation is shared by
+//! both language modes, while its public names remain ordinary ELib exports,
+//! never lexer keywords.
 
 use ec_lexer::LanguageMode;
 
-/// Canonical module identity shared by both language headers.
-pub const MEMORY_MODULE_CANONICAL: &str = "elib.memory";
+include!(concat!(env!("OUT_DIR"), "/memory_contract.rs"));
 
-/// French public header.
-pub const MEMORY_HEADER_FRENCH: &str = "memoire.eh";
+/// Implemented export names, derived from the authoritative declaration order.
+pub const MEMORY_ALLOCATE_FRENCH: &str = MEMORY_EXPORT_SPECS[0].french;
+pub const MEMORY_ALLOCATE_ENGLISH: &str = MEMORY_EXPORT_SPECS[0].english;
+pub const MEMORY_REALLOCATE_FRENCH: &str = MEMORY_EXPORT_SPECS[1].french;
+pub const MEMORY_REALLOCATE_ENGLISH: &str = MEMORY_EXPORT_SPECS[1].english;
+pub const MEMORY_FREE_FRENCH: &str = MEMORY_EXPORT_SPECS[2].french;
+pub const MEMORY_FREE_ENGLISH: &str = MEMORY_EXPORT_SPECS[2].english;
 
-/// English public header.
-pub const MEMORY_HEADER_ENGLISH: &str = "memory.eh";
-
-/// French allocation export.
-pub const MEMORY_ALLOCATE_FRENCH: &str = "MemoireAllouer";
-
-/// English allocation export.
-pub const MEMORY_ALLOCATE_ENGLISH: &str = "MemoryAllocate";
-
-/// French release export.
-pub const MEMORY_FREE_FRENCH: &str = "MemoireLiberer";
-
-/// English release export.
-pub const MEMORY_FREE_ENGLISH: &str = "MemoryFree";
-
-/// French reallocation export.
-pub const MEMORY_REALLOCATE_FRENCH: &str = "MemoireReallouer";
-
-/// English reallocation export.
-pub const MEMORY_REALLOCATE_ENGLISH: &str = "MemoryReallocate";
+/// Public operation represented by an exported memory-module name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryExport {
+    Allocate,
+    Free,
+    Reallocate,
+}
 
 /// Header expected for a program language.
 pub const fn expected_header(language: LanguageMode) -> &'static str {
@@ -42,7 +37,8 @@ pub const fn expected_header(language: LanguageMode) -> &'static str {
     }
 }
 
-/// Exported names for a program language: `(allocate, free, reallocate)`.
+/// Implemented exported names for a program language:
+/// `(allocate, free, reallocate)`.
 pub const fn exports(language: LanguageMode) -> [(&'static str, MemoryExport); 3] {
     match language {
         LanguageMode::French => [
@@ -58,19 +54,13 @@ pub const fn exports(language: LanguageMode) -> [(&'static str, MemoryExport); 3
     }
 }
 
-/// Public operation represented by an exported memory-module name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryExport {
-    Allocate,
-    Free,
-    Reallocate,
-}
-
-/// Return the recognized header basename, if any.
+/// Return the recognized canonical header path, if any.
+///
+/// Standard-library imports are exact: a path such as `custom/memory.eh` or
+/// `../memory.eh` is not the built-in module.
 pub fn header_name(path: &str) -> Option<&str> {
-    let name = path.trim().rsplit(['/', '\\']).next().unwrap_or(path);
-    match name {
-        MEMORY_HEADER_FRENCH | MEMORY_HEADER_ENGLISH => Some(name),
+    match path {
+        MEMORY_HEADER_FRENCH | MEMORY_HEADER_ENGLISH => Some(path),
         _ => None,
     }
 }

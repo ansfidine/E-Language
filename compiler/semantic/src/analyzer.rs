@@ -104,6 +104,10 @@ enum PointerOrigin {
     Unknown,
     /// At least one control-flow path may contain a local address.
     MayLocal,
+    /// A call may have replaced the pointer through a pointer-to-pointer
+    /// argument. The new value may be a local address (unsafe to return) or a
+    /// valid caller/heap pointer (safe to release).
+    CallMayLocal,
     /// Pointer returned by the ELib memory module.
     Heap,
 }
@@ -788,7 +792,9 @@ impl Analyzer {
                         let provenance = self.pointer_origin_of(expression);
                         let escapes = matches!(
                             provenance,
-                            PointerOrigin::Local(_) | PointerOrigin::MayLocal
+                            PointerOrigin::Local(_)
+                                | PointerOrigin::MayLocal
+                                | PointerOrigin::CallMayLocal
                         ) || self.escapes_local_address(expression);
                         if escapes {
                             self.report(
@@ -2435,9 +2441,10 @@ impl Analyzer {
             let value = self.coerce(value, expected, TypeContext::Argument, argument.span());
             hir_args.push(value);
         }
-        // A call may mutate pointer variables through pointer arguments or
-        // otherwise return aliases. Refined nullness is not propagated across
-        // an arbitrary call boundary.
+        // A call may mutate pointer variables through pointer-to-pointer
+        // arguments or otherwise return aliases. Refined nullness is not
+        // propagated across an arbitrary call boundary.
+        self.weaken_mutated_pointer_targets(&hir_args, &signature.params);
         self.weaken_all_pointer_nullness();
         HirExpr {
             kind: HirExprKind::Call {
@@ -2446,6 +2453,69 @@ impl Analyzer {
             },
             ty: signature.return_type,
             span,
+        }
+    }
+
+    /// Conservatively mark pointer variables whose address or alias may be
+    /// written through a call. The callee may store any pointer, including the
+    /// address of its own automatic storage, through that slot.
+    fn weaken_mutated_pointer_targets(&mut self, args: &[HirExpr], params: &[TypeId]) {
+        for (argument, expected) in args.iter().zip(params.iter().copied()) {
+            let Some(target) = self.types.pointer_target(expected) else {
+                continue;
+            };
+            if !self.types.is_pointer(target) {
+                continue;
+            }
+            let slot = self.pointer_slot_target(argument, &self.pointer_origins);
+            if let Some(symbol) = slot {
+                self.pointer_origins
+                    .insert(symbol, PointerOrigin::CallMayLocal);
+            } else {
+                // An unknown pointer-to-pointer alias may target any pointer
+                // variable. Refuse to keep a precise provenance claim.
+                for origin in self.pointer_origins.values_mut() {
+                    if !matches!(origin, PointerOrigin::Local(_) | PointerOrigin::MayLocal) {
+                        *origin = PointerOrigin::CallMayLocal;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pointer variable whose storage may be written through a
+    /// pointer-to-pointer argument.
+    fn pointer_slot_target(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::PointerAddress { operand } => self.lvalue_root_symbol_in(operand, state),
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self
+                .symbols
+                .symbol(*symbol)
+                .and_then(|symbol| symbol.type_id)
+                .map(|ty| {
+                    self.types
+                        .pointer_target(ty)
+                        .map(|target| self.types.is_pointer(target))
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false) =>
+            {
+                match state.get(symbol) {
+                    Some(PointerOrigin::Local(target)) => Some(*target),
+                    _ => None,
+                }
+            }
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.pointer_slot_target(value, state)
+            }
+            _ => None,
         }
     }
 
@@ -3138,6 +3208,124 @@ impl Analyzer {
         }
     }
 
+    /// Apply the conservative pointer-target effects of every call in an
+    /// expression. Used when replaying HIR outside the main statement analysis
+    /// (branches, loop exits, conservative merges).
+    fn apply_expression_call_effects(
+        &self,
+        expression: &HirExpr,
+        state: &mut HashMap<SymbolId, PointerOrigin>,
+    ) {
+        match &expression.kind {
+            HirExprKind::Call {
+                symbol: Some(symbol),
+                args,
+            } => {
+                for argument in args {
+                    self.apply_expression_call_effects(argument, state);
+                }
+                let Some(signature) = self.signatures.get(symbol) else {
+                    return;
+                };
+                for (argument, expected) in args.iter().zip(signature.params.iter().copied()) {
+                    let Some(target) = self.types.pointer_target(expected) else {
+                        continue;
+                    };
+                    if !self.types.is_pointer(target) {
+                        continue;
+                    }
+                    if let Some(target_symbol) = self.pointer_slot_target(argument, state) {
+                        state.insert(target_symbol, PointerOrigin::CallMayLocal);
+                    } else {
+                        for origin in state.values_mut() {
+                            if !matches!(origin, PointerOrigin::Local(_) | PointerOrigin::MayLocal)
+                            {
+                                *origin = PointerOrigin::CallMayLocal;
+                            }
+                        }
+                    }
+                }
+            }
+            HirExprKind::Call { args, .. } => {
+                for argument in args {
+                    self.apply_expression_call_effects(argument, state);
+                }
+            }
+            HirExprKind::Binary { left, right, .. } => {
+                self.apply_expression_call_effects(left, state);
+                self.apply_expression_call_effects(right, state);
+            }
+            HirExprKind::Unary { operand, .. }
+            | HirExprKind::Convert { value: operand, .. }
+            | HirExprKind::PointerAddress { operand }
+            | HirExprKind::PointerValue { operand }
+            | HirExprKind::Member { base: operand, .. }
+            | HirExprKind::Parenthesized { inner: operand } => {
+                self.apply_expression_call_effects(operand, state);
+            }
+            HirExprKind::Index { base, index } => {
+                self.apply_expression_call_effects(base, state);
+                self.apply_expression_call_effects(index, state);
+            }
+            HirExprKind::InitializerList { elements } => {
+                for element in elements {
+                    self.apply_expression_call_effects(element, state);
+                }
+            }
+            HirExprKind::NamedInitializer { fields, .. } => {
+                for (_, initializer) in fields {
+                    self.apply_initializer_call_effects(initializer, state);
+                }
+            }
+            HirExprKind::MemoryAllocate { count, .. } => {
+                self.apply_expression_call_effects(count, state);
+            }
+            HirExprKind::MemoryReallocate { pointer, count, .. } => {
+                self.apply_expression_call_effects(pointer, state);
+                self.apply_expression_call_effects(count, state);
+            }
+            HirExprKind::MemoryFree { pointer } => {
+                self.apply_expression_call_effects(pointer, state);
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_initializer_call_effects(
+        &self,
+        initializer: &HirInitializer,
+        state: &mut HashMap<SymbolId, PointerOrigin>,
+    ) {
+        match initializer {
+            HirInitializer::None => {}
+            HirInitializer::Expr(expression) => {
+                self.apply_expression_call_effects(expression, state);
+            }
+            HirInitializer::List(elements) => {
+                for element in elements {
+                    self.apply_initializer_call_effects(element, state);
+                }
+            }
+        }
+    }
+
+    fn apply_assign_call_effects(
+        &self,
+        assign: &HirAssign,
+        state: &mut HashMap<SymbolId, PointerOrigin>,
+    ) {
+        match &assign.target {
+            HirAssignTarget::PointerValue { operand, .. } => {
+                self.apply_expression_call_effects(operand, state);
+            }
+            HirAssignTarget::Expression { expression, .. } => {
+                self.apply_expression_call_effects(expression, state);
+            }
+            HirAssignTarget::Variable { .. } => {}
+        }
+        self.apply_expression_call_effects(&assign.value, state);
+    }
+
     fn apply_pointer_statement(
         &self,
         statement: &HirStmt,
@@ -3153,6 +3341,7 @@ impl Analyzer {
         }
         match statement {
             HirStmt::Define(define) => {
+                self.apply_initializer_call_effects(&define.initializer, state);
                 if self.types.is_pointer(define.ty) {
                     let origin = match &define.initializer {
                         HirInitializer::Expr(value) => self.pointer_origin_in(value, state),
@@ -3162,6 +3351,7 @@ impl Analyzer {
                 }
             }
             HirStmt::Assign(assign) => {
+                self.apply_assign_call_effects(assign, state);
                 let origin = self.pointer_origin_in(&assign.value, state);
                 match &assign.target {
                     HirAssignTarget::Variable {
@@ -3191,6 +3381,7 @@ impl Analyzer {
             }
             HirStmt::Block(block) => self.apply_pointer_block(block, state, conservative),
             HirStmt::If(statement) => {
+                self.apply_expression_call_effects(&statement.condition, state);
                 let mut then_state = state.clone();
                 self.apply_pointer_block(&statement.then_block, &mut then_state, conservative);
                 let then_completes = block_can_complete(&statement.then_block);
@@ -3230,6 +3421,7 @@ impl Analyzer {
                 };
             }
             HirStmt::While(statement) => {
+                self.apply_expression_call_effects(&statement.condition, state);
                 *state = self.loop_pointer_exit(&statement.body, None, state);
             }
             HirStmt::For(statement) => {
@@ -3253,21 +3445,37 @@ impl Analyzer {
                         }
                     }
                 }
+                if let Some(condition) = &statement.condition {
+                    self.apply_expression_call_effects(condition, state);
+                }
                 *state = self.loop_pointer_exit(&statement.body, statement.update.as_ref(), state);
             }
             HirStmt::DoWhile(statement) => {
                 *state = self.loop_pointer_exit(&statement.body, None, state);
+                self.apply_expression_call_effects(&statement.condition, state);
             }
             HirStmt::SimplifiedLoop(statement) => {
+                self.apply_expression_call_effects(&statement.start, state);
+                self.apply_expression_call_effects(&statement.end, state);
+                if let Some(step) = &statement.step {
+                    self.apply_expression_call_effects(step, state);
+                }
                 if let Some(exit) = self.pointer_loop_exit(&statement.body, None, state, true) {
                     *state = exit;
                 }
             }
-            HirStmt::Return(_)
-            | HirStmt::Break(_)
-            | HirStmt::Continue(_)
-            | HirStmt::Display(_)
-            | HirStmt::Expression(_) => {}
+            HirStmt::Display(expression) => {
+                self.apply_expression_call_effects(expression, state);
+            }
+            HirStmt::Expression(expression) => {
+                self.apply_expression_call_effects(expression, state);
+            }
+            HirStmt::Return(statement) => {
+                if let Some(value) = &statement.value {
+                    self.apply_expression_call_effects(value, state);
+                }
+            }
+            HirStmt::Break(_) | HirStmt::Continue(_) => {}
         }
     }
 
@@ -3516,7 +3724,7 @@ impl Analyzer {
     ) {
         let origin_symbol = match origin {
             PointerOrigin::Local(symbol) => symbol,
-            PointerOrigin::MayLocal => {
+            PointerOrigin::MayLocal | PointerOrigin::CallMayLocal => {
                 self.report(
                     SemanticMessage::InvalidPointerOperation {
                         problem: PointerProblem::AddressOutlivesPointer,
@@ -4147,6 +4355,9 @@ fn merge_pointer_origin(left: PointerOrigin, right: PointerOrigin) -> PointerOri
     }
     if matches!(left, PointerOrigin::Local(_)) || matches!(right, PointerOrigin::Local(_)) {
         return PointerOrigin::MayLocal;
+    }
+    if matches!(left, PointerOrigin::CallMayLocal) || matches!(right, PointerOrigin::CallMayLocal) {
+        return PointerOrigin::CallMayLocal;
     }
     if matches!(left, PointerOrigin::Heap) || matches!(right, PointerOrigin::Heap) {
         return PointerOrigin::Unknown;

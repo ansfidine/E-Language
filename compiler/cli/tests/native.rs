@@ -2845,3 +2845,91 @@ function main() {
     );
     assert_eq!(stderr.matches("integer[1]").count(), 8, "{stderr}");
 }
+
+#[test]
+fn call_mutated_pointer_release_uses_the_registry() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-call-mutation",
+        r#"@lang en;
+#include<memory.eh>
+function void setHeap(Pointer<Pointer<integer>> slot) {
+    PointerValue(slot) = MemoryAllocate<integer>(1);
+}
+function main() {
+    define Pointer<integer> ptr = null;
+    setHeap(PointerAddress(ptr));
+    if (ptr == null) { return 1; }
+    PointerValue(ptr) = 25;
+    display PointerValue(ptr);
+    MemoryFree(ptr);
+    ptr = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "25\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn memory_import_paths_are_exact_in_both_languages() {
+    if !ensure_native() {
+        return;
+    }
+    for (language, path, allocate, free) in [
+        (
+            "en",
+            "custom/memory.eh",
+            "MemoryAllocate<integer>(1)",
+            "MemoryFree(value)",
+        ),
+        (
+            "en",
+            "../memory.eh",
+            "MemoryAllocate<integer>(1)",
+            "MemoryFree(value)",
+        ),
+        (
+            "fr",
+            "custom/memoire.eh",
+            "MemoireAllouer<entier>(1)",
+            "MemoireLiberer(value)",
+        ),
+        (
+            "fr",
+            "../memoire.eh",
+            "MemoireAllouer<entier>(1)",
+            "MemoireLiberer(value)",
+        ),
+    ] {
+        let include = if language == "fr" {
+            format!("#inclure<{path}>")
+        } else {
+            format!("#include<{path}>")
+        };
+        let (pointer, entry_point, return_keyword) = if language == "fr" {
+            ("Pointeur<entier>", "fonction principal()", "returner")
+        } else {
+            ("Pointer<integer>", "function main()", "return")
+        };
+        let define = if language == "fr" {
+            "definir"
+        } else {
+            "define"
+        };
+        let source = format!(
+            "@lang {language};\n{include}\n{entry_point} {{ {define} {pointer} value = {allocate}; {free}; {return_keyword} 0; }}\n"
+        );
+        let output = run_source("memory-exact-import", &source);
+        assert_eq!(output.status.code(), Some(1), "{path}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("E-S0005"), "{path}: {stderr}");
+    }
+}

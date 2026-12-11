@@ -2396,10 +2396,27 @@ fn memory_module_resolves_bilingually_and_requires_import() {
     assert_has_code(&wrong_header, "E-S0009");
 
     let both_headers = analyze_source(
-        "@lang en;\n#include<memory.eh>\n#include<../memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }\n",
+        "@lang en;\n#include<memory.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }\n",
     );
     assert_clean(&both_headers);
     assert_has_code(&both_headers, "E-S0008");
+
+    for path in ["custom/memory.eh", "missing/memory.eh", "../memory.eh"] {
+        let source = format!(
+            "@lang en;\n#include<{path}>\nfunction main() {{ define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }}\n"
+        );
+        let rejected = analyze_source(&source);
+        assert_has_code(&rejected, "E-S0005");
+        assert_has_code(&rejected, "E-S0002");
+    }
+    for path in ["custom/memoire.eh", "missing/memoire.eh", "../memoire.eh"] {
+        let source = format!(
+            "@lang fr;\n#inclure<{path}>\nfonction principal() {{ definir Pointeur<entier> p = MemoireAllouer<entier>(1); MemoireLiberer(p); returner 0; }}\n"
+        );
+        let rejected = analyze_source(&source);
+        assert_has_code(&rejected, "E-S0005");
+        assert_has_code(&rejected, "E-S0002");
+    }
 }
 
 #[test]
@@ -2533,4 +2550,79 @@ function main() {
         "@lang en;\n#include<memory.eh>\nfunction main() { define long count = -1; define Pointer<integer> value = MemoryReallocate<integer>(null, count); return 0; }\n",
     );
     assert_clean(&negative_long);
+}
+
+#[test]
+fn pointer_target_mutation_through_calls_preserves_escape_rejection() {
+    let sources = [
+        r#"@lang en;
+function void bind(Pointer<Pointer<integer>> slot, Pointer<integer> value) {
+    PointerValue(slot) = value;
+}
+function Pointer<integer> leak() {
+    define integer local = 25;
+    define Pointer<integer> ptr = null;
+    bind(PointerAddress(ptr), PointerAddress(local));
+    return ptr;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+function void bind(Pointer<Pointer<integer>> slot, Pointer<integer> value) {
+    PointerValue(slot) = value;
+}
+function Pointer<integer> leak() {
+    define integer local = 25;
+    define Pointer<integer> ptr = null;
+    define Pointer<Pointer<integer>> slot = PointerAddress(ptr);
+    bind(slot, PointerAddress(local));
+    return ptr;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+function void bind(Pointer<Pointer<integer>> slot, Pointer<integer> value) {
+    PointerValue(slot) = value;
+}
+function Pointer<integer> leak(boolean condition) {
+    define integer local = 25;
+    define Pointer<integer> ptr = null;
+    while (condition) {
+        bind(PointerAddress(ptr), PointerAddress(local));
+        condition = false;
+    }
+    return ptr;
+}
+function main() { return 0; }
+"#,
+    ];
+    for source in sources {
+        let output = analyze_source(source);
+        assert_has_code(&output, "E-T0010");
+    }
+}
+
+#[test]
+fn uncertain_call_mutation_defers_release_validation_to_the_registry() {
+    let output = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function void setHeap(Pointer<Pointer<integer>> slot) {
+    PointerValue(slot) = MemoryAllocate<integer>(1);
+}
+function main() {
+    define Pointer<integer> ptr = null;
+    setHeap(PointerAddress(ptr));
+    if (ptr != null) {
+        PointerValue(ptr) = 25;
+        display PointerValue(ptr);
+    }
+    MemoryFree(ptr);
+    ptr = null;
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+    assert!(!codes(&output).contains(&"E-T0052"));
 }

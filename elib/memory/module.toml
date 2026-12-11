@@ -1,3 +1,6 @@
+# Authoritative declaration of the built-in elib.memory module.
+# The compiler embeds this file at build time; the file is not read at runtime.
+
 [module]
 canonical = "elib.memory"
 version = "0.1.0-draft"
@@ -9,18 +12,72 @@ shared_implementation = true
 french = "memoire.eh"
 english = "memory.eh"
 
-[exports.french]
-allocate = "MemoireAllouer"
-free = "MemoireLiberer"
-reallocate = "MemoireReallouer"
+[[exports]]
+operation = "allocate"
+canonical = "elib.memory.allocate"
+french = "MemoireAllouer"
+english = "MemoryAllocate"
+type_arguments = 1
+value_arguments = 1
+return_contract = "Pointer<T>"
+status = "implemented"
 
-[exports.english]
-allocate = "MemoryAllocate"
-free = "MemoryFree"
-reallocate = "MemoryReallocate"
+[[exports]]
+operation = "reallocate"
+canonical = "elib.memory.reallocate"
+french = "MemoireReallouer"
+english = "MemoryReallocate"
+type_arguments = 1
+value_arguments = 2
+return_contract = "Pointer<T>"
+status = "implemented"
 
-[deferred]
-size = "MemoireTaille/MemorySize"
-copy = "MemoireCopier/MemoryCopy"
-move = "MemoireDeplacer/MemoryMove"
-fill = "MemoireRemplir/MemoryFill"
+[[exports]]
+operation = "free"
+canonical = "elib.memory.free"
+french = "MemoireLiberer"
+english = "MemoryFree"
+type_arguments = 0
+value_arguments = 1
+return_contract = "void"
+status = "implemented"
+
+[[exports]]
+operation = "size"
+canonical = "elib.memory.size"
+french = "MemoireTaille"
+english = "MemorySize"
+type_arguments = 0
+value_arguments = 1
+return_contract = "deferred"
+status = "deferred"
+
+[[exports]]
+operation = "copy"
+canonical = "elib.memory.copy"
+french = "MemoireCopier"
+english = "MemoryCopy"
+type_arguments = 0
+value_arguments = 3
+return_contract = "deferred"
+status = "deferred"
+
+[[exports]]
+operation = "move"
+canonical = "elib.memory.move"
+french = "MemoireDeplacer"
+english = "MemoryMove"
+type_arguments = 0
+value_arguments = 3
+return_contract = "deferred"
+status = "deferred"
+
+[[exports]]
+operation = "fill"
+canonical = "elib.memory.fill"
+french = "MemoireRemplir"
+english = "MemoryFill"
+type_arguments = 0
+value_arguments = 3
+return_contract = "deferred"
+status = "deferred"
