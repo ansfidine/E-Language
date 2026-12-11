@@ -561,17 +561,18 @@ main native/library limitations. Remaining OQs stay open.
 
 1. Independent review of DO012 null semantics, runtime checks and Phase A
    corrections.
-2. Push `feature/do012-null-pointers` and verify CI on Ubuntu, macOS and
-   Windows on the final commit.
-3. Review and merge the stacked PRs in order after explicit authorization; no
-   merge has been performed. Retarget each PR to `develop` after the preceding
-   merge and re-run CI.
+2. `feature/do012-null-pointers` is pushed and green on Ubuntu, macOS and
+   Windows (final implementation/test commit `1a0dc24`; final docs head also
+   green). No merge has been performed.
+3. Review/merge only after independent verification and explicit owner
+   authorization; retarget each stacked PR in order and re-run CI.
 4. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
 5. Obtain owner decisions for remaining deferrals: pointer/default
    initialization, pointer fields, arrays of pointers and dynamic arrays.
-6. Resolve remaining gated items: dynamic allocation (DO013), dynamic strings
-   (OQ-01), include resolution (OQ-13/30), file I/O (OQ-27), pointer
-   arithmetic/casts (OQ-16), overloads (OQ-28), switch statements and package
-   metadata.
+6. Review `docs/development/DO013_ALLOCATION_PROPOSAL.md`; implement dynamic
+   allocation/release only after DO012 authorization. Resolve remaining gated
+   items: dynamic strings (OQ-01), include resolution (OQ-13/30), file I/O
+   (OQ-27), pointer arithmetic/casts (OQ-16), overloads (OQ-28), switch
+   statements and package metadata.
 7. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
    unauthorized system change was made.

@@ -176,6 +176,7 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [Memory safety policy](docs/specification/MEMORY_SAFETY.md) | Implemented null protection and compile-time/runtime boundaries |
 | [Memory library](docs/architecture/MEMORY_LIBRARY.md) | Approved `memoire.eh`/`memory.eh` surface; DO013 implementation plan |
 | [DO012 technical report](docs/development/DO012_TECHNICAL_REPORT.md) | Null semantics, ABI corrections, resource bounds and evidence |
+| [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Typed element-count allocation, release, headers and owner gates (not implemented) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
 | [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |

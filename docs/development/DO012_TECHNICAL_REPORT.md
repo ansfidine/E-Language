@@ -2,8 +2,9 @@
 
 **Branch:** `feature/do012-null-pointers`  
 **Base:** `7dd91dff9cdc7857d194c6d85688ce46ec86edc5` (`feature/do011-memory-model`)  
-**Status:** implementation and local verification complete; independent review,
-cross-platform CI for the final tree, merge and release remain pending.
+**Status:** implementation, local verification and tri-platform CI complete
+(final implementation/test commit `1a0dc24`); independent review, merge and
+release remain pending. The final documentation head also passes CI.
 
 ## 1. Executive summary
 
@@ -399,6 +400,8 @@ DO011 CI is not used as evidence.
 - Cross-platform CI and independent architectural verification are pending.
 
 ## 38. DO013 allocation implementation proposal
+
+Detailed proposal: `docs/development/DO013_ALLOCATION_PROPOSAL.md`.
 
 1. Approve a narrowly scoped typed library-call mechanism for
    `MemoryAllocate<T>(count)` without general generics.
