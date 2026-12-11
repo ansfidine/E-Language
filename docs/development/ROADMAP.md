@@ -55,13 +55,14 @@ adjusted through project governance.
 | DO010 | Correctness recovery, aggregate value semantics/ABI, named initialization, addressable aggregates and resource limits | **Implemented** (Development Order 010) |
 | DO011 | Pointer/addressability/resource/ABI hardening and memory-model design | **Implemented corrections; approved memory direction recorded** (Development Order 011) |
 | DO012 | Native ABI correction, bounded generation, block-scope lifetime, contextual null pointers and mandatory null checks | **Implemented and locally verified**; tri-platform CI green; independent review pending (Development Order 012) |
+| DO013 | Nullness hardening, typed `elib.memory` allocation/release/reallocation, live registry and debug leak reporting | **Implemented and locally verified**; tri-platform CI pending; independent review pending (Development Order 013) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
-primitive types, functions, pointers and null pointers execute natively;
-control flow, fixed-size arrays and structures are implemented; dynamic
-allocation, dynamic arrays, unions, enums and aliases remain future work. Release `v0.1.0-alpha.1` is prepared, not
-published.
+primitive types, functions, pointers, null pointers and explicit dynamic
+memory execute natively; control flow, fixed-size arrays and structures are
+implemented; dynamic arrays, unions, enums and aliases remain future work.
+Release `v0.1.0-alpha.1` is prepared, not published.
 
 ## Phase 2 — Core programming (M06–M08)
 
@@ -87,8 +88,10 @@ were delivered in M07).
 ## Phase 4 — Pointers and memory (M10)
 
 Typed pointers, address operations, dereferencing, pointer assignment,
-dynamic allocation, memory release, pointer arithmetic, educational memory
-diagnostics.
+dynamic allocation, memory release, pointer arithmetic and educational memory
+diagnostics. Null pointers, mandatory null checks, allocation, release, typed
+reallocation and registry checks are implemented; pointer arithmetic/indexing,
+pointer fields, pointer arrays and dynamic arrays remain future work.
 
 **Deliverable:** v0.4.0.
 
@@ -151,13 +154,11 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Independent review of DO012 null semantics, runtime checks and Phase A
-   corrections.
-2. Push `feature/do012-null-pointers` and verify tri-platform CI on the final
+1. Independent review of DO013 nullness corrections, memory module, registry,
+   reallocation transactions and leak reporting.
+2. Push `feature/do013-dynamic-memory` and verify tri-platform CI on the final
    commit; no merge without explicit authorization.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
-4. Prepare DO013 typed element-count allocation, release semantics and memory
-   headers; do not combine it with DO012.
-5. Resolve remaining gated items: pointer fields/default pointer initialization,
-   dynamic arrays, switch statements, dynamic strings, include resolution,
-   pointer arithmetic/casts, overloads and package metadata.
+4. Resolve remaining gated items: pointer fields/default pointer initialization,
+   pointer arrays, dynamic arrays, switch statements, dynamic strings, general
+   include resolution, pointer arithmetic/casts, overloads and package metadata.

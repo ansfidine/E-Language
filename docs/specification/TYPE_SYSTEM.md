@@ -75,10 +75,11 @@ fields remain pending. ADR-009…044; see `docs/adr/`.
 - String literals are static; embedded NUL is preserved at the language level.
 - M04.2 supports literals, initialization, assignment compatibility and display
   validation. No concatenation or mutation.
-- Dynamic allocation, release, borrowing and function-return ownership remain
-  **pending** (DO013); no GC, reference counting or mandatory ownership type is
-  introduced. Ordinary pointers are borrowed/non-owning by convention, not by a
-  mandatory type-system distinction.
+- Dynamic allocation, release and typed reallocation are implemented through
+  `elib.memory` (DO013). Borrowing and ownership/borrowing types remain pending;
+  no GC, reference counting or mandatory ownership type is introduced. Ordinary
+  pointers are borrowed/non-owning by convention, not by a mandatory
+  type-system distinction.
 - Characters are Unicode scalar values; character literals are validated by the
   lexer (`'A'`, `'\n'`, `'😀'`).
 - Character conversions are explicit (`character` ↔ integer family) with scalar
@@ -312,7 +313,7 @@ distinguished.
 - Pointer fields and pointer/array default initialization.
 - Unions/enums/aliases (M09).
 - Pointer arithmetic, ordering and casts (`OQ-16`), beyond null equality.
-- Dynamic allocation/release and the approved ELib memory API (DO013).
+- Ownership/borrowing types and the deferred `MemorySize/Copy/Move/Fill` surface.
 - General function overloading/generics.
 - File I/O, include/module resolution, package format.
 - Complete conversion matrices for pending types.

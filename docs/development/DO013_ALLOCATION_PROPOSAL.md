@@ -1,8 +1,10 @@
 # DO013 Allocation and Release Proposal
 
-**Status:** Architecture proposal prepared under DO012 §33–§34. **Not approved
-for implementation and not implemented.** DO012 must be independently reviewed
-and authorized before DO013 begins.
+**Status:** Historical design proposal prepared under DO012 §33–§34. The
+approved subset — typed allocation, release and reallocation — is now
+implemented; see `docs/development/DO013_TECHNICAL_REPORT.md` and
+`docs/architecture/MEMORY_LIBRARY.md`. Decisions in this proposal that were not
+approved remain unimplemented.
 
 **Related:** ADR-039, ADR-040, ADR-041, ADR-042, ADR-044.
 

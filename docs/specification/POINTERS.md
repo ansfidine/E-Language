@@ -138,27 +138,33 @@ functions:
 - Simplified-loop counters are read-only; taking their address is rejected with
   `E-T0042` so the read-only contract cannot be bypassed (`ADR-035`).
 
-## 5. Memory management (future)
+## 5. Memory management (implemented)
 
-Dynamic allocation is approved for a later milestone (DO013) with typed
-element-count allocation `MemoireAllouer<T>(count)` / `MemoryAllocate<T>(count)`
-and explicit `MemoireLiberer` / `MemoryFree`. These are ELib API names, not
-language keywords, and are **not implemented in DO012**. No garbage collector,
-reference counting or mandatory ownership type is planned.
+Dynamic memory is implemented in DO013 through the canonical `elib.memory`
+module with typed element-count allocation `MemoireAllouer<T>(count)` /
+`MemoryAllocate<T>(count)`, explicit `MemoireLiberer` / `MemoryFree` and typed
+`MemoireReallouer<T>(pointer, count)` / `MemoryReallocate<T>(pointer, count)`.
+These are ELib API names, not language keywords. The live-allocation registry is
+active in debug and release; debug leaks are reported on stderr without changing
+exit status. No garbage collector, reference counting or mandatory ownership
+type is planned.
 
 Implemented null protection:
 
 - statically definite null dereference (`E-T0049`);
 - dynamic null dereference (`E-R0012`, debug and release).
 
-Future allocation diagnostics (DO013+):
+Implemented allocation diagnostics (DO013):
 
-- uninitialized pointers,
-- double free, use after free,
-- memory leaks (tooling-assisted),
-- invalid pointer arithmetic,
-- out-of-bounds access (tooling-assisted),
-- dangling pointers.
+- double free and interior release (`E-R0013`),
+- invalid reallocation (`E-R0014`),
+- invalid allocation size (`E-R0015`),
+- bounded debug leak reporting.
+
+Still not guaranteed: uninitialized-pointer detection, use after free after
+address reuse, pointer arithmetic/indexing, out-of-bounds native accesses beyond
+fixed arrays, dangling pointers escaping the registry and pointers crossing the
+C FFI boundary.
 
 **Do not claim complete memory safety unless formally demonstrated.**
 

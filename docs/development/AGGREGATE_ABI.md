@@ -105,7 +105,8 @@ ec_array_12 ec_fn_make_4(void) {
 
 - pointer fields, arrays of pointers and pointer default initialization (null
   itself is implemented);
-- dynamic arrays/VLAs and allocation/release (DO013);
+- dynamic arrays/VLAs; dynamic allocation/release is implemented through
+  `elib.memory` and does not change aggregate layout;
 - pointer arithmetic and array-to-pointer decay;
 - floating-point ranges;
 - ABI stability across compilers beyond the supported C17 targets.

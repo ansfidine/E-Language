@@ -1,8 +1,9 @@
 # Project Status
 
-**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/do012-null-pointers` from DO011
-`7dd91df` (DO010 `12a8af1`; DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
+**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-11
+**Branch of record for this work:** `feature/do013-dynamic-memory` from
+`cd290a7` (DO012 implementation `1a0dc24`; DO011 `7dd91df`; DO010 `12a8af1`;
+DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -17,7 +18,9 @@ controls, by-value aggregate ABI, named initialization, addressable fields and
 elements) + DO011 (state-aware pointer provenance, addressability validation,
 bounded reading/generation, 64-bit ABI verification, memory-model design) +
 DO012 (native ABI correction, bounded writer, block-scope lifetime fix,
-contextual null pointers, mandatory runtime null checks).
+contextual null pointers, mandatory runtime null checks) + DO013 (nullness
+hardening, typed `elib.memory` allocation/release/reallocation, live registry
+and debug leak reporting).
 
 ## 1. Snapshot
 
@@ -32,11 +35,11 @@ contextual null pointers, mandatory runtime null checks).
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 79 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 82 native tests |
-| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012) | **Implemented** | `ec-ast` + `ec-parser`; 46 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012) | **Implemented (supported subset)** | `ec-types` (8 tests) + `ec-semantic` (118 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability, contextual nullness |
-| C17 backend (M05/M06/M07/DO009/DO010/DO012) | **Implemented (supported subset)** | `ec-codegen` (36 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, bounded writer, null guards, source mapping |
-| Native execution | **Implemented and tested locally** | 82 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, runtime traps |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 94 native + 2 module-contract tests |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013) | **Implemented** | `ec-ast` + `ec-parser`; 48 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013) | **Implemented (supported subset)** | `ec-types` (8 tests) + `ec-semantic` (125 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability, contextual nullness, memory-module resolution and typed allocation/release/reallocation checks |
+| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013) | **Implemented (supported subset)** | `ec-codegen` (38 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, bounded writer, null guards, memory runtime/registry lowering, source mapping |
+| Native execution | **Implemented and tested locally** | 94 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, allocation/reallocation/release, registry errors, leak reporting, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
@@ -48,18 +51,20 @@ contextual null pointers, mandatory runtime null checks).
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
-Quality gates — all passing locally at the M07 head:
+Quality gates — all passing locally at the DO013 implementation head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  436 tests PASS
+cargo test --workspace                                  461 tests PASS
 cargo build --workspace                                 PASS
+scripts/sanitizers.sh                                   PASS
 ```
 
-Test detail: 38 CLI integration, 3 CLI unit, 82 native execution, 36 codegen
-unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
-9 parser bilingual parity, 118 semantic unit, 8 type-table unit.
+Test detail: 38 CLI integration, 3 CLI unit, 2 memory-module contract,
+94 native execution, 38 codegen unit, 12 diagnostics unit, 79 lexer unit,
+5 lexer parity, 48 parser unit, 9 parser bilingual parity, 125 semantic unit,
+8 type-table unit.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -79,6 +84,30 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
 - Gates: 436 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
   green on `1a0dc24`. Independent review and owner merge authorization remain
   pending.
+
+### DO013 — Dynamic memory and nullness hardening (2026-12-11)
+
+- Phase A corrections: unreachable statements/branches no longer report
+  definite-null dereferences or poison reachable merges; call-bearing
+  conditions do not refine nullness; loop-carried state is weakened; parser
+  parameter/field counts are bounded.
+- Canonical `elib.memory` module with `memoire.eh` and `memory.eh`, language
+  mismatch (`E-S0009`) and duplicate import (`E-S0008`) diagnostics.
+- Restricted typed calls `MemoireAllouer<T>`/`MemoryAllocate<T>`,
+  `MemoireLiberer`/`MemoryFree` and `MemoireReallouer<T>`/`MemoryReallocate<T>`;
+  these are library exports, not keywords.
+- Checked allocation-size arithmetic, zero-count null, integer count types,
+  uninitialized storage, null-free no-op and controlled invalid-size errors.
+- Native live-allocation registry active in debug and release; double free,
+  interior release, release of automatic storage and unrecognized reallocation
+  are caught.
+- Transactional typed reallocation: null behaves like allocation, zero releases,
+  failure preserves the original allocation.
+- Bounded debug leak reporting on stderr without changing exit status; release
+  keeps registry checks without the leak hook.
+- Bilingual examples plus pedagogical traditional C17 reference; ASan/UBSan
+  memory cases.
+- Gates: 461 tests, fmt, clippy, build and sanitizers locally.
 
 ## 2. Delivered in this cycle
 
@@ -505,7 +534,7 @@ main native/library limitations. Remaining OQs stay open.
 | OQ-19 | Confirm identifier rules: Unicode letters, case sensitivity, accent handling in French identifiers. | Lexer |
 | OQ-20 | Bilingual diagnostics: when must messages be available in French and English? | UX, tooling |
 | OQ-21 | Documentation language policy: English-only drafts now, bilingual later? | Docs workflow |
-| OQ-22 | Resolved: memory API names approved as ELib APIs (not keywords); implementation deferred to DO013. | DO013 |
+| OQ-22 | Resolved in DO013: memory API names are ELib exports (not keywords); allocation, release and typed reallocation are implemented. | Closed for implemented subset |
 | OQ-23 | **E Language** and **EC (Easy C)** are confirmed; component names (ELib, ELS, EDB, EPM, EF, E Studio, E Academy) remain proposals. | Branding, docs |
 | OQ-24 | Header (`.eh`) semantics: prototypes, include guards, separate compilation model. | M11 |
 | OQ-25 | License expression: `GPL-3.0-only` (current) vs `GPL-3.0-or-later`. | Licensing metadata |
@@ -542,37 +571,37 @@ main native/library limitations. Remaining OQs stay open.
   `ec check` does not require an entry point; `ec build`/`run` require exactly
   one no-argument entry point. Entry-point argument forms are rejected (`E-C0003`).
 - Unresolved includes are warnings (`E-S0005`) and `ec check` reports a partial
-  semantic result. Native builds reject them (`E-C0001`). Include/module
-  resolution is not implemented; `lib.eh` is not required for basic programs.
+  semantic result. Native builds reject them (`E-C0001`). The built-in
+  `elib.memory` module is resolved; general include/module/package resolution is
+  not implemented; `lib.eh` is not required for basic programs.
 - Null pointers, null assignment/equality, typed null arguments/returns, static
-  definite-null rejection and mandatory runtime guards are implemented. Pointer
-  arithmetic, ordering, casts, void pointers, general pointer equality, pointer
-  fields and dynamic allocation are not implemented. Direct and block-scoped
-  local-address escapes are rejected; indirect/dangling lifetime safety is not
-  claimed.
+  definite-null rejection, mandatory runtime guards, `elib.memory` allocation,
+  release, typed reallocation and registry checks are implemented. Pointer
+  arithmetic/indexing, ordering, casts, void pointers, general pointer
+  equality, pointer fields, pointer arrays, dynamic arrays and general generics
+  are not implemented. Direct and block-scoped local-address escapes are
+  rejected; indirect/dangling lifetime safety is not claimed.
 - The parser has a 96-level nesting guard; semantic tests cover large tables and
   deterministic analysis. Resource-exhaustion safety is not formally proven;
   fuzzing and memory-limit harnesses remain future work.
-- ELib is a reference Prelude source plus architecture/metadata proposals; no
-  standard library modules, packages or FFI exist yet.
+- ELib includes the compiled Prelude and the built-in `elib.memory` module;
+  packages, general modules and FFI do not exist yet.
 - `.eo`/`.elib`/`.epkg` formats are documented as intended extensions only.
 
 ## 6. Recommended next actions
 
-1. Independent review of DO012 null semantics, runtime checks and Phase A
-   corrections.
-2. `feature/do012-null-pointers` is pushed and green on Ubuntu, macOS and
-   Windows (final implementation/test commit `1a0dc24`; final docs head also
-   green). No merge has been performed.
+1. Independent review of DO013 Phase A nullness corrections, the memory module,
+   registry checks, reallocation transactions and leak reporting.
+2. Push `feature/do013-dynamic-memory` and verify tri-platform CI on the final
+   commit. No merge has been performed.
 3. Review/merge only after independent verification and explicit owner
-   authorization; retarget each stacked PR in order and re-run CI.
+   authorization; retarget each stacked branch in order and re-run CI.
 4. Publish/tag `v0.1.0-alpha.1` only after owner authorization.
 5. Obtain owner decisions for remaining deferrals: pointer/default
-   initialization, pointer fields, arrays of pointers and dynamic arrays.
-6. Review `docs/development/DO013_ALLOCATION_PROPOSAL.md`; implement dynamic
-   allocation/release only after DO012 authorization. Resolve remaining gated
-   items: dynamic strings (OQ-01), include resolution (OQ-13/30), file I/O
-   (OQ-27), pointer arithmetic/casts (OQ-16), overloads (OQ-28), switch
-   statements and package metadata.
+   initialization, pointer fields, arrays of pointers, pointer arithmetic and
+   dynamic arrays.
+6. Resolve remaining gated items: dynamic strings (OQ-01), general include
+   resolution (OQ-13/30), file I/O (OQ-27), pointer arithmetic/casts (OQ-16),
+   overloads (OQ-28), switch statements and package metadata.
 7. Recommend upgrading the local Git (2.15) via Homebrew or Xcode CLT; no
    unauthorized system change was made.

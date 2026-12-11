@@ -216,13 +216,13 @@ them. They are excluded from capitalization suggestions.
 | `virtuel` | `virtual` | semantic: virtual member | proposed | future | proposed | v2.0 | Ordinary identifier. |
 | `redefinir` | `override` | semantic: override modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
 | `statique` | `static` | semantic: static storage modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
-| `MemoireAllouer` | `MemoryAllocate` | library API: memory allocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireReallouer` | `MemoryReallocate` | library API: memory reallocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireLiberer` | `MemoryFree` | library API: memory free | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireTaille` | `MemorySize` | library API: memory size | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireCopier` | `MemoryCopy` | library API: memory copy | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireDeplacer` | `MemoryMove` | library API: memory move | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
-| `MemoireRemplir` | `MemoryFill` | library API: memory fill | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireAllouer` | `MemoryAllocate` | library API: memory allocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
+| `MemoireReallouer` | `MemoryReallocate` | library API: memory reallocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
+| `MemoireLiberer` | `MemoryFree` | library API: memory free | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
+| `MemoireTaille` | `MemorySize` | library API: memory size | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
+| `MemoireCopier` | `MemoryCopy` | library API: memory copy | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
+| `MemoireDeplacer` | `MemoryMove` | library API: memory move | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
+| `MemoireRemplir` | `MemoryFill` | library API: memory fill | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
 
 ## 10. Directives — approved syntax, not keyword tokens
 

@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 013 (dynamic memory and nullness hardening)
+
+### Added
+
+- Canonical `elib.memory` ELib module with French `memoire.eh` and English
+  `memory.eh`, one shared native runtime and module metadata under
+  `elib/memory/`.
+- Restricted typed calls `MemoireAllouer<T>`/`MemoryAllocate<T>`,
+  `MemoireLiberer`/`MemoryFree` and `MemoireReallouer<T>`/`MemoryReallocate<T>`.
+  The names remain library exports, not lexer keywords.
+- Checked element-count allocation for `byte`, `short`, `integer` and `long`
+  counts; zero count returns null without allocation; storage is uninitialized.
+- Native live-allocation registry active in debug and release; double free,
+  interior release, release of automatic storage and unrecognized reallocation
+  are controlled runtime errors.
+- Transactional typed reallocation: null behaves like allocation, zero releases,
+  and failure preserves the original allocation.
+- Bounded debug leak reporting on stderr without changing exit status; release
+  builds keep registry validation without the leak hook.
+- Bilingual dynamic-memory examples and a pedagogical traditional C17
+  reference, plus ASan/UBSan memory cases.
+
+### Fixed
+
+- Definite-null false positives in unreachable statements and branches;
+  reachability-aware nullness merging, call-invalidated refinements and
+  loop-carried nullness weakening.
+- Parser bounds for function parameter and structure field counts; deep-nesting
+  parser tests now use the CLI's stack headroom.
+
+### Verified
+
+- 461 tests pass, including 94 native execution tests; fmt, clippy, workspace
+  build and ASan/UBSan pass locally.
+- Implementation commits `da8fd0f` (Phase A corrections), `64d262b` (memory
+  feature) and `f919fe9` (sanitizer coverage). Dynamic memory is implemented
+  for the documented subset; pointer arithmetic/indexing, pointer fields,
+  pointer arrays, dynamic arrays, general generics and FFI remain deferred.
+
 ## [Unreleased] — Development Order 012 (null pointers and compiler hardening)
 
 ### Added
