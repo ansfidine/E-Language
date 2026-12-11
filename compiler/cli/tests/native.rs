@@ -2278,3 +2278,30 @@ function main() {
     assert!(stderr.contains("E-R0012"), "{stderr}");
     assert!(!String::from_utf8_lossy(&output.stdout).contains("SIDE"));
 }
+
+#[test]
+fn null_pointer_reference_programs_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    for (relative, empty) in [
+        ("examples/en/null_pointers.e", "Null pointer"),
+        ("examples/fr/null_pointers.e", "Pointeur vide"),
+    ] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run null pointer reference");
+        assert!(
+            output.status.success(),
+            "{relative}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{empty}\n25\n-1\n30\n"),
+            "{relative}"
+        );
+    }
+}

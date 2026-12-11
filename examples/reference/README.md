@@ -19,5 +19,9 @@ A reduced, executable student-management example now lives in
 primitive helper function). The reference files above remain the extended
 future design.
 
+`examples/reference/c17/` contains pedagogical traditional-C17 equivalents for
+implemented reference programs. These are documentation, not compiler output.
+
 Current executable examples live in `examples/fr/` and `examples/en/`. Hello
-World and arithmetic require **no include**; the Prelude is automatic.
+World and arithmetic require **no include**; the Prelude is automatic, and the
+DO012 null-pointer reference programs live in both language directories.
