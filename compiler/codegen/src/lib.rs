@@ -24,7 +24,7 @@ use ec_semantic::{
     HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirProgram, HirStmt, HirWhile,
     SemanticOutput, SymbolId, SymbolKind, SymbolTable,
 };
-use ec_types::{Primitive, TypeId, TypeKind, TypeTable};
+use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
 use runtime::runtime_preamble;
 
@@ -33,7 +33,97 @@ use runtime::runtime_preamble;
 const MAX_FUNCTION_STORAGE_BYTES: usize = 256 * 1024;
 
 /// Upper bound on generated C text per translation unit.
-const MAX_GENERATED_C_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_GENERATED_C_BYTES: usize = 64 * 1024 * 1024;
+
+/// Test-configurable resource limits. Production uses [`CodegenLimits::default`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CodegenLimits {
+    pub(crate) generated_c_bytes: usize,
+    pub(crate) function_storage_bytes: usize,
+}
+
+impl Default for CodegenLimits {
+    fn default() -> Self {
+        Self {
+            generated_c_bytes: MAX_GENERATED_C_BYTES,
+            function_storage_bytes: MAX_FUNCTION_STORAGE_BYTES,
+        }
+    }
+}
+
+/// A UTF-8 text buffer with a hard byte limit and sticky overflow state.
+///
+/// Formatting is written directly into this buffer, so no large intermediate
+/// string is constructed before the budget is checked. Exceeding the limit is
+/// a controlled failure; a truncated buffer is never returned as success.
+#[derive(Debug)]
+struct BoundedText {
+    text: String,
+    limit: usize,
+    overflow: bool,
+}
+
+impl BoundedText {
+    fn new(limit: usize) -> Self {
+        Self {
+            text: String::new(),
+            limit,
+            overflow: false,
+        }
+    }
+
+    fn push_str(&mut self, text: &str) -> Result<(), BackendError> {
+        if self.overflow {
+            return Err(Self::limit_error(self.limit));
+        }
+        let next = self.text.len().checked_add(text.len());
+        if next.map_or(true, |bytes| bytes > self.limit) {
+            self.overflow = true;
+            return Err(Self::limit_error(self.limit));
+        }
+        self.text.push_str(text);
+        Ok(())
+    }
+
+    fn push_fmt(&mut self, args: std::fmt::Arguments<'_>) -> Result<(), BackendError> {
+        use std::fmt::Write;
+        if self.overflow {
+            return Err(Self::limit_error(self.limit));
+        }
+        self.write_fmt(args)
+            .map_err(|_| Self::limit_error(self.limit))
+    }
+
+    fn finish(self) -> Result<String, BackendError> {
+        if self.overflow {
+            Err(Self::limit_error(self.limit))
+        } else {
+            Ok(self.text)
+        }
+    }
+
+    fn limit_error(limit: usize) -> BackendError {
+        BackendError::new(
+            "E-C0010",
+            format!("generated C exceeds the compiler limit of {limit} bytes"),
+        )
+    }
+}
+
+impl std::fmt::Write for BoundedText {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        if self.overflow {
+            return Err(std::fmt::Error);
+        }
+        let next = self.text.len().checked_add(text.len());
+        if next.map_or(true, |bytes| bytes > self.limit) {
+            self.overflow = true;
+            return Err(std::fmt::Error);
+        }
+        self.text.push_str(text);
+        Ok(())
+    }
+}
 
 /// A deterministic backend failure. Codes are stable and distinct from
 /// lexical, syntax, semantic and runtime codes.
@@ -140,6 +230,15 @@ pub struct GeneratedC {
 
 /// Generate deterministic C17 for a checked program.
 pub fn generate(input: CodegenInput<'_>) -> Result<GeneratedC, BackendError> {
+    generate_with_limits(input, CodegenLimits::default())
+}
+
+/// Generate with explicit resource limits. Used by regression tests to
+/// exercise the same production code paths with small budgets.
+pub(crate) fn generate_with_limits(
+    input: CodegenInput<'_>,
+    limits: CodegenLimits,
+) -> Result<GeneratedC, BackendError> {
     if let Some(include) = input.program.includes.first() {
         return Err(BackendError::new(
             "E-C0001",
@@ -161,15 +260,16 @@ pub fn generate(input: CodegenInput<'_>) -> Result<GeneratedC, BackendError> {
             "more than one entry point cannot be lowered to a native executable",
         ));
     }
-    let mut generator = Generator::new(input);
+    let mut generator = Generator::new(input, limits);
     generator.build_name_maps()?;
     let generated = generator.render(entry_points.first().copied())?;
-    if generated.c_source.len() > MAX_GENERATED_C_BYTES {
+    if generated.c_source.len() > limits.generated_c_bytes {
         return Err(BackendError::new(
             "E-C0010",
             format!(
-                "generated C is {} bytes; the compiler limit is {MAX_GENERATED_C_BYTES} bytes",
-                generated.c_source.len()
+                "generated C is {} bytes; the compiler limit is {} bytes",
+                generated.c_source.len(),
+                limits.generated_c_bytes
             ),
         ));
     }
@@ -178,6 +278,7 @@ pub fn generate(input: CodegenInput<'_>) -> Result<GeneratedC, BackendError> {
 
 struct Generator<'a> {
     input: CodegenInput<'a>,
+    limits: CodegenLimits,
     user_functions: HashMap<SymbolId, String>,
     prelude_functions: HashMap<SymbolId, String>,
     prelude_exports: HashMap<String, String>,
@@ -185,7 +286,7 @@ struct Generator<'a> {
 }
 
 impl<'a> Generator<'a> {
-    fn new(input: CodegenInput<'a>) -> Self {
+    fn new(input: CodegenInput<'a>, limits: CodegenLimits) -> Self {
         let mut dependencies = BTreeSet::new();
         for dependency in [
             "stdint.h",
@@ -201,6 +302,7 @@ impl<'a> Generator<'a> {
         }
         Self {
             input,
+            limits,
             user_functions: HashMap::new(),
             prelude_functions: HashMap::new(),
             prelude_exports: HashMap::new(),
@@ -265,26 +367,20 @@ impl<'a> Generator<'a> {
             }
         }
 
-        let mut out = String::new();
-        out.push_str("/* Generated by the E Language compiler (ec). Do not edit. */\n");
-        out.push_str("/* Source locations are mapped with #line directives. */\n");
-        out.push_str(&format!(
+        let mut out = BoundedText::new(self.limits.generated_c_bytes);
+        out.push_str("/* Generated by the E Language compiler (ec). Do not edit. */\n")?;
+        out.push_str("/* Source locations are mapped with #line directives. */\n")?;
+        out.push_fmt(format_args!(
             "/* EC language: {} */\n",
             self.input.program.language.tag()
-        ));
+        ))?;
         for dependency in &self.dependencies {
-            out.push_str(&format!("#include <{dependency}>\n"));
+            out.push_fmt(format_args!("#include <{dependency}>\n"))?;
         }
-        out.push('\n');
-        Self::append_generated(&mut out, &runtime_preamble(self.input.program.language))?;
-        out.push('\n');
+        out.push_str("\n")?;
+        out.push_str(&runtime_preamble(self.input.program.language))?;
+        out.push_str("\n")?;
         self.render_structures(&mut out)?;
-        if out.len() > MAX_GENERATED_C_BYTES {
-            return Err(BackendError::new(
-                "E-C0010",
-                format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
-            ));
-        }
 
         // Prototypes: prelude first, then user functions (including main).
         for function in &self.input.prelude.output.program.functions {
@@ -292,13 +388,13 @@ impl<'a> Generator<'a> {
                 .prelude_functions
                 .get(&function.symbol)
                 .ok_or_else(|| BackendError::new("E-C0006", "missing Prelude symbol"))?;
-            let prototype = self.prototype(
+            self.prototype(
+                &mut out,
                 function,
                 name,
                 &self.input.prelude.output.symbols,
                 &self.input.prelude.output.types,
             )?;
-            Self::append_generated(&mut out, &prototype)?;
         }
         for function in &self.input.program.functions {
             let name = self
@@ -306,18 +402,23 @@ impl<'a> Generator<'a> {
                 .get(&function.symbol)
                 .ok_or_else(|| BackendError::new("E-C0006", "missing function symbol"))?;
             if function.is_entry_point {
-                out.push_str("int main(void);\n");
+                out.push_str("int main(void);\n")?;
             } else {
-                let prototype =
-                    self.prototype(function, name, self.input.symbols, self.input.types)?;
-                Self::append_generated(&mut out, &prototype)?;
+                self.prototype(
+                    &mut out,
+                    function,
+                    name,
+                    self.input.symbols,
+                    self.input.types,
+                )?;
             }
         }
-        out.push('\n');
+        out.push_str("\n")?;
 
         for function in &self.input.prelude.output.program.functions {
             let name = self.prelude_functions[&function.symbol].clone();
-            let definition = self.definition(
+            self.definition(
+                &mut out,
                 function,
                 &name,
                 &self.input.prelude.output.symbols,
@@ -325,12 +426,12 @@ impl<'a> Generator<'a> {
                 &self.input.prelude.source,
                 true,
             )?;
-            Self::append_generated(&mut out, &definition)?;
-            out.push('\n');
+            out.push_str("\n")?;
         }
         for function in &self.input.program.functions {
             let name = self.user_functions[&function.symbol].clone();
-            let definition = self.definition(
+            self.definition(
+                &mut out,
                 function,
                 &name,
                 self.input.symbols,
@@ -338,12 +439,11 @@ impl<'a> Generator<'a> {
                 self.input.source,
                 false,
             )?;
-            Self::append_generated(&mut out, &definition)?;
-            out.push('\n');
+            out.push_str("\n")?;
         }
 
         Ok(GeneratedC {
-            c_source: out,
+            c_source: out.finish()?,
             dependencies: self.dependencies.iter().copied().collect(),
             link_libraries: Vec::new(),
             has_entry_point: entry_point.is_some(),
@@ -353,61 +453,76 @@ impl<'a> Generator<'a> {
         })
     }
 
-    fn append_generated(out: &mut String, text: &str) -> Result<(), BackendError> {
-        let next = out.len().checked_add(text.len());
-        if next.map_or(true, |bytes| bytes > MAX_GENERATED_C_BYTES) {
-            return Err(BackendError::new(
-                "E-C0010",
-                format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
-            ));
+    fn write_signature(
+        out: &mut BoundedText,
+        return_type: &str,
+        c_name: &str,
+        params: &[String],
+    ) -> Result<(), BackendError> {
+        out.push_str(return_type)?;
+        out.push_str(" ")?;
+        out.push_str(c_name)?;
+        out.push_str("(")?;
+        if params.is_empty() {
+            out.push_str("void")?;
+        } else {
+            for (index, param) in params.iter().enumerate() {
+                if index != 0 {
+                    out.push_str(", ")?;
+                }
+                out.push_str(param)?;
+            }
         }
-        out.push_str(text);
-        Ok(())
+        out.push_str(")")
     }
 
     fn prototype(
         &self,
+        out: &mut BoundedText,
         function: &HirFunction,
         c_name: &str,
         symbols: &SymbolTable,
         types: &TypeTable,
-    ) -> Result<String, BackendError> {
+    ) -> Result<(), BackendError> {
         let return_type = if function.is_entry_point {
             "int".to_string()
         } else {
             self.c_type(types, function.return_type)?
         };
         let params = self.parameters(function, symbols, types)?;
-        Ok(format!(
-            "{return_type} {c_name}({});\n",
-            if params.is_empty() {
-                "void".to_string()
-            } else {
-                params.join(", ")
-            }
-        ))
+        Self::write_signature(out, &return_type, c_name, &params)?;
+        out.push_str(";\n")
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn definition(
         &self,
+        out: &mut BoundedText,
         function: &HirFunction,
         c_name: &str,
         symbols: &SymbolTable,
         types: &TypeTable,
         source: &SourceFile,
         prelude: bool,
-    ) -> Result<String, BackendError> {
+    ) -> Result<(), BackendError> {
         let return_type = if function.is_entry_point {
             "int".to_string()
         } else {
             self.c_type(types, function.return_type)?
         };
         let params = self.parameters(function, symbols, types)?;
-        let params = if params.is_empty() {
-            "void".to_string()
-        } else {
-            params.join(", ")
-        };
+
+        out.push_fmt(format_args!(
+            "#line {} \"{}\"\n",
+            source.line_col(function.span.start).0,
+            c_string_contents(source.name())
+        ))?;
+        out.push_fmt(format_args!(
+            "/* EC function: {} */\n",
+            comment_text(&function.name)
+        ))?;
+        Self::write_signature(out, &return_type, c_name, &params)?;
+        out.push_str(" {\n")?;
 
         let mut writer = FunctionWriter::new(
             self,
@@ -416,36 +531,27 @@ impl<'a> Generator<'a> {
             source,
             function.is_entry_point,
             prelude,
+            out,
         );
         writer.reserve_parameters(function)?;
-        writer.push_line(format!(
-            "#line {} \"{}\"",
-            source.line_col(function.span.start).0,
-            c_string_contents(source.name())
-        ));
-        writer.push_line(format!(
-            "/* EC function: {} */",
-            comment_text(&function.name)
-        ));
-        writer.push_line(format!("{return_type} {c_name}({params}) {{"));
         if function.is_entry_point {
             writer.push_line("ec_init_runtime();");
         }
         for param in &function.params {
-            writer.push_line(format!("(void){};", writer.variable(param.symbol)));
+            writer.push_fmt_line(format_args!("(void){};", writer.variable(param.symbol)));
         }
         writer.lower_function_body(&function.body)?;
         writer.push_line("}");
-        if writer.overflow {
+        if writer.overflow || writer.out.overflow {
             return Err(BackendError::new(
                 "E-C0010",
                 format!(
-                    "generated C for function `{}` exceeds the compiler limit",
-                    function.name
+                    "generated C for function `{}` exceeds the compiler limit of {} bytes",
+                    function.name, self.limits.generated_c_bytes
                 ),
             ));
         }
-        Ok(format!("{}\n", writer.finish()))
+        Ok(())
     }
 
     fn parameters(
@@ -475,7 +581,7 @@ impl<'a> Generator<'a> {
         Ok(params)
     }
 
-    fn render_structures(&self, out: &mut String) -> Result<(), BackendError> {
+    fn render_structures(&self, out: &mut BoundedText) -> Result<(), BackendError> {
         let mut emitted = HashSet::new();
         let mut visiting = HashSet::new();
         for structure in self.input.types.structures() {
@@ -499,7 +605,7 @@ impl<'a> Generator<'a> {
 
     fn emit_aggregate_type(
         &self,
-        out: &mut String,
+        out: &mut BoundedText,
         ty: TypeId,
         emitted: &mut HashSet<TypeId>,
         visiting: &mut HashSet<TypeId>,
@@ -522,18 +628,35 @@ impl<'a> Generator<'a> {
         match kind {
             TypeKind::Array(element, length) => {
                 self.emit_aggregate_type(out, element, emitted, visiting)?;
-                out.push_str(&format!(
+                let layout = self.input.types.native_layout(ty).ok_or_else(|| {
+                    BackendError::new(
+                        "E-C0009",
+                        format!(
+                            "cannot compute a native layout for array type {}",
+                            ty.index()
+                        ),
+                    )
+                })?;
+                out.push_fmt(format_args!(
                     "typedef struct {{\n    {} data[{}];\n}} ec_array_{};\n\n",
                     self.c_type(self.input.types, element)?,
                     length,
                     ty.index()
-                ));
-                if out.len() > MAX_GENERATED_C_BYTES {
-                    return Err(BackendError::new(
-                        "E-C0010",
-                        format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
-                    ));
-                }
+                ))?;
+                out.push_fmt(format_args!(
+                    "_Static_assert(sizeof(ec_array_{}) == {}, \"EC array size mismatch\");\n",
+                    ty.index(),
+                    layout.size
+                ))?;
+                out.push_fmt(format_args!(
+                    "_Static_assert(_Alignof(ec_array_{}) == {}, \"EC array alignment mismatch\");\n",
+                    ty.index(),
+                    layout.alignment
+                ))?;
+                out.push_fmt(format_args!(
+                    "_Static_assert(offsetof(ec_array_{}, data) == 0, \"EC array data offset mismatch\");\n\n",
+                    ty.index()
+                ))?;
             }
             TypeKind::Struct(struct_id) => {
                 let structure = self.input.types.structure_info(struct_id).ok_or_else(|| {
@@ -547,17 +670,17 @@ impl<'a> Generator<'a> {
                     structure.id.index(),
                     sanitize_identifier(&structure.name)
                 );
-                out.push_str(&format!("typedef struct {c_name} {{\n"));
+                out.push_fmt(format_args!("typedef struct {c_name} {{\n"))?;
                 for (index, field) in structure.fields.iter().enumerate() {
-                    out.push_str("    ");
+                    out.push_str("    ")?;
                     out.push_str(&self.declarator(
                         self.input.types,
                         field.ty,
                         &c_field_name(index, &field.name),
-                    )?);
-                    out.push_str(";\n");
+                    )?)?;
+                    out.push_str(";\n")?;
                 }
-                out.push_str(&format!("}} {c_name};\n"));
+                out.push_fmt(format_args!("}} {c_name};\n"))?;
                 let layout = self
                     .input
                     .types
@@ -571,10 +694,14 @@ impl<'a> Generator<'a> {
                             ),
                         )
                     })?;
-                out.push_str(&format!(
+                out.push_fmt(format_args!(
                     "_Static_assert(sizeof({c_name}) == {}, \"EC aggregate layout size mismatch\");\n",
                     layout.size
-                ));
+                ))?;
+                out.push_fmt(format_args!(
+                    "_Static_assert(_Alignof({c_name}) == {}, \"EC aggregate layout alignment mismatch\");\n",
+                    layout.alignment
+                ))?;
                 let offsets = self
                     .input
                     .types
@@ -589,19 +716,13 @@ impl<'a> Generator<'a> {
                         )
                     })?;
                 for (index, field) in structure.fields.iter().enumerate() {
-                    out.push_str(&format!(
+                    out.push_fmt(format_args!(
                         "_Static_assert(offsetof({c_name}, {}) == {}, \"EC aggregate field offset mismatch\");\n",
                         c_field_name(index, &field.name),
                         offsets[index]
-                    ));
+                    ))?;
                 }
-                out.push('\n');
-                if out.len() > MAX_GENERATED_C_BYTES {
-                    return Err(BackendError::new(
-                        "E-C0010",
-                        format!("generated C exceeds {MAX_GENERATED_C_BYTES} bytes"),
-                    ));
-                }
+                out.push_str("\n")?;
             }
             _ => {}
         }
@@ -654,19 +775,18 @@ impl<'a> Generator<'a> {
     }
 }
 
-struct FunctionWriter<'g, 'a> {
+struct FunctionWriter<'g, 'a, 'o> {
     generator: &'g Generator<'a>,
     symbols: &'a SymbolTable,
     types: &'a TypeTable,
     source: &'a SourceFile,
     is_entry: bool,
     prelude: bool,
-    lines: Vec<String>,
+    out: &'o mut BoundedText,
     temp: usize,
     index_temp: usize,
     loop_label: usize,
     local_bytes: usize,
-    generated_bytes: usize,
     overflow: bool,
     loops: Vec<ContinueTarget>,
 }
@@ -676,7 +796,7 @@ enum ContinueTarget {
     Label(String),
 }
 
-impl<'g, 'a> FunctionWriter<'g, 'a> {
+impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
     fn new(
         generator: &'g Generator<'a>,
         symbols: &'a SymbolTable,
@@ -684,6 +804,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         source: &'a SourceFile,
         is_entry: bool,
         prelude: bool,
+        out: &'o mut BoundedText,
     ) -> Self {
         Self {
             generator,
@@ -692,35 +813,39 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             source,
             is_entry,
             prelude,
-            lines: Vec::new(),
+            out,
             temp: 0,
             index_temp: 0,
             loop_label: 0,
             local_bytes: 0,
-            generated_bytes: 0,
             overflow: false,
             loops: Vec::new(),
         }
     }
 
-    fn push_line(&mut self, line: impl Into<String>) {
+    fn push_line(&mut self, line: impl std::fmt::Display) {
         if self.overflow {
             return;
         }
-        let line = line.into();
-        let next = self
-            .generated_bytes
-            .checked_add(line.len().saturating_add(1));
-        if next.map_or(true, |bytes| bytes > MAX_GENERATED_C_BYTES) {
+        use std::fmt::Write;
+        if writeln!(self.out, "{line}").is_err() {
             self.overflow = true;
-            return;
         }
-        self.generated_bytes = next.unwrap_or(MAX_GENERATED_C_BYTES);
-        self.lines.push(line);
     }
 
-    fn finish(self) -> String {
-        self.lines.join("\n")
+    fn push_fmt_line(&mut self, args: std::fmt::Arguments<'_>) {
+        if self.overflow {
+            return;
+        }
+        use std::fmt::Write;
+        if self
+            .out
+            .write_fmt(args)
+            .and_then(|_| self.out.write_char('\n'))
+            .is_err()
+        {
+            self.overflow = true;
+        }
     }
 
     fn variable(&self, symbol: SymbolId) -> String {
@@ -729,7 +854,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
 
     fn lower_function_body(&mut self, block: &HirBlock) -> Result<(), BackendError> {
         let (line, _) = self.source.line_col(block.span.start);
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             line,
             c_string_contents(self.source.name())
@@ -739,7 +864,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
 
     fn lower_block(&mut self, block: &HirBlock) -> Result<(), BackendError> {
         let (line, _) = self.source.line_col(block.span.start);
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             line,
             c_string_contents(self.source.name())
@@ -779,7 +904,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             HirStmt::Break(statement) => statement.span,
             HirStmt::Continue(statement) => statement.span,
         };
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             self.source.line_col(span.start).0,
             c_string_contents(self.source.name())
@@ -803,7 +928,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 match self.loops.last() {
                     Some(ContinueTarget::Label(label)) => {
                         let label = label.clone();
-                        self.push_line(format!("goto {label};"));
+                        self.push_fmt_line(format_args!("goto {label};"));
                     }
                     Some(ContinueTarget::Native) => self.push_line("continue;"),
                     None => {
@@ -820,7 +945,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
 
     fn lower_block_contents(&mut self, block: &HirBlock) -> Result<(), BackendError> {
         let (line, _) = self.source.line_col(block.span.start);
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             line,
             c_string_contents(self.source.name())
@@ -831,7 +956,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
 
     fn push_source_line(&mut self, span: ec_diagnostics::Span) {
         let (line, _) = self.source.line_col(span.start);
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             line,
             c_string_contents(self.source.name())
@@ -843,7 +968,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let condition = self.lower_expr(&statement.condition)?;
         let boolean = self.types.primitive(Primitive::Boolean);
         let condition = self.spill(condition, boolean)?;
-        self.push_line(format!("if ({condition}) {{"));
+        self.push_fmt_line(format_args!("if ({condition}) {{"));
         self.lower_block_contents(&statement.then_block)?;
         self.push_line("}");
         if let Some(else_branch) = &statement.else_branch {
@@ -864,7 +989,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let condition = self.lower_expr(&statement.condition)?;
         let boolean = self.types.primitive(Primitive::Boolean);
         let condition = self.spill(condition, boolean)?;
-        self.push_line(format!("if (!{condition}) break;"));
+        self.push_fmt_line(format_args!("if (!{condition}) break;"));
         self.push_line("{");
         self.lower_block_contents(&statement.body)?;
         self.push_line("}");
@@ -901,13 +1026,13 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             return Ok(());
         }
         if let Some(label) = &label {
-            self.push_line(format!("{label}: ;"));
+            self.push_fmt_line(format_args!("{label}: ;"));
         }
         self.push_source_line(statement.condition.span);
         let condition = self.lower_expr(&statement.condition)?;
         let boolean = self.types.primitive(Primitive::Boolean);
         let condition = self.spill(condition, boolean)?;
-        self.push_line(format!("if (!{condition}) break;"));
+        self.push_fmt_line(format_args!("if (!{condition}) break;"));
         self.loops.pop();
         self.push_line("}");
         Ok(())
@@ -937,7 +1062,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             let condition = self.lower_expr(condition)?;
             let boolean = self.types.primitive(Primitive::Boolean);
             let condition = self.spill(condition, boolean)?;
-            self.push_line(format!("if (!{condition}) break;"));
+            self.push_fmt_line(format_args!("if (!{condition}) break;"));
         }
         self.push_line("{");
         self.lower_block_contents(&statement.body)?;
@@ -945,7 +1070,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let exits_before_update = !body_flow.normal && !body_flow.continues;
         if !exits_before_update {
             if let Some(label) = &label {
-                self.push_line(format!("{label}: ;"));
+                self.push_fmt_line(format_args!("{label}: ;"));
             }
             if let Some(update) = &statement.update {
                 self.push_source_line(update.span);
@@ -983,7 +1108,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             }
             None => {
                 let name = self.declare_temp(statement.counter_ty)?;
-                self.push_line(format!(
+                self.push_fmt_line(format_args!(
                     "{name} = {};",
                     c_integer_literal(1, statement.counter_ty, self.types)?
                 ));
@@ -996,23 +1121,23 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             .map(|step| step.span)
             .unwrap_or(statement.loop_span);
         self.push_source_line(step_line);
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "{step} = ec_check_step_{suffix}({step}, {}, {});",
             c_source_literal(self.source.name()),
             self.source.line_col(step_line.start).0
         ));
 
         let ascending = self.declare_temp(boolean)?;
-        self.push_line(format!("{ascending} = ({start} <= {end});"));
+        self.push_fmt_line(format_args!("{ascending} = ({start} <= {end});"));
 
         let counter = self.variable(statement.counter);
         let counter_c_type = self.generator.c_type(self.types, statement.counter_ty)?;
         let declaration = self
             .generator
             .declarator(self.types, statement.counter_ty, &counter)?;
-        self.push_line(format!("{declaration} = {start};"));
+        self.push_fmt_line(format_args!("{declaration} = {start};"));
         self.push_line("for (;;) {");
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "if ({ascending} ? ({counter} > {end}) : ({counter} < {end})) break;"
         ));
 
@@ -1032,13 +1157,13 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.push_line("}");
         if needs_advance {
             if let Some(label) = &label {
-                self.push_line(format!("{label}: ;"));
+                self.push_fmt_line(format_args!("{label}: ;"));
             }
             self.push_source_line(statement.loop_span);
-            self.push_line(format!(
+            self.push_fmt_line(format_args!(
                 "if (!ec_step_fits_{suffix}({counter}, {end}, {step}, {ascending})) break;"
             ));
-            self.push_line(format!(
+            self.push_fmt_line(format_args!(
                 "{counter} = {ascending} ? ({counter_c_type})({counter} + {step}) : ({counter_c_type})({counter} - {step});"
             ));
         }
@@ -1058,7 +1183,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let HirStmt::Display(expression) = statement else {
             unreachable!("only display statements reach this helper");
         };
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
             self.source.line_col(expression.span.start).0,
             c_string_contents(self.source.name())
@@ -1078,22 +1203,22 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let declaration = self.generator.declarator(self.types, define.ty, &name)?;
         match &define.initializer {
             ec_semantic::HirInitializer::None => {
-                self.push_line(format!("{declaration} = {{0}};"));
+                self.push_fmt_line(format_args!("{declaration} = {{0}};"));
             }
             ec_semantic::HirInitializer::Expr(value) => {
                 self.push_source_line(value.span);
                 let value = self.lower_expr(value)?;
-                self.push_line(format!("{declaration} = {value};"));
+                self.push_fmt_line(format_args!("{declaration} = {value};"));
             }
             ec_semantic::HirInitializer::List(elements) => {
                 // C17 does not guarantee initializer-list evaluation order.
                 // Zero-initialize the storage, then materialize every element
                 // left-to-right as an ordinary assignment.
-                self.push_line(format!("{declaration} = {{0}};"));
+                self.push_fmt_line(format_args!("{declaration} = {{0}};"));
                 self.lower_initializer_into(&name, define.ty, elements)?;
             }
         }
-        self.push_line(format!("(void){name};"));
+        self.push_fmt_line(format_args!("(void){name};"));
         Ok(())
     }
 
@@ -1102,7 +1227,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
         let declaration = self.generator.declarator(self.types, ty, &name)?;
-        self.push_line(format!("{declaration} = {{0}};"));
+        self.push_fmt_line(format_args!("{declaration} = {{0}};"));
         Ok(name)
     }
 
@@ -1186,7 +1311,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
             ec_semantic::HirInitializer::Expr(value) => {
                 self.push_source_line(value.span);
                 let value = self.lower_expr(value)?;
-                self.push_line(format!("{target} = {value};"));
+                self.push_fmt_line(format_args!("{target} = {value};"));
                 Ok(())
             }
             ec_semantic::HirInitializer::List(elements) => {
@@ -1208,18 +1333,18 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                     }
                 };
                 let value = self.lower_expr(&assign.value)?;
-                self.push_line(format!("{name} = {value};"));
+                self.push_fmt_line(format_args!("{name} = {value};"));
             }
             ec_semantic::HirAssignTarget::PointerValue { operand, .. } => {
                 let pointer = self.lower_expr(operand)?;
                 let pointer = self.spill(pointer, operand.ty)?;
                 let value = self.lower_expr(&assign.value)?;
-                self.push_line(format!("(*{pointer}) = {value};"));
+                self.push_fmt_line(format_args!("(*{pointer}) = {value};"));
             }
             ec_semantic::HirAssignTarget::Expression { expression, .. } => {
                 let target = self.lower_lvalue(expression)?;
                 let value = self.lower_expr(&assign.value)?;
-                self.push_line(format!("{target} = {value};"));
+                self.push_fmt_line(format_args!("{target} = {value};"));
             }
         }
         Ok(())
@@ -1244,7 +1369,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 ))
             }
         };
-        self.push_line(format!("{helper}({value});"));
+        self.push_fmt_line(format_args!("{helper}({value});"));
         Ok(())
     }
 
@@ -1252,9 +1377,9 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         if let Some(expression) = &ret.value {
             let value = self.lower_expr(expression)?;
             if self.is_entry {
-                self.push_line(format!("return (int)({value});"));
+                self.push_fmt_line(format_args!("return (int)({value});"));
             } else {
-                self.push_line(format!("return {value};"));
+                self.push_fmt_line(format_args!("return {value};"));
             }
         } else {
             self.push_line("return;");
@@ -1311,14 +1436,14 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                     let left_value = self.lower_expr(left)?;
                     let left_value = self.spill(left_value, left.ty)?;
                     let result = self.declare_temp(expression.ty)?;
-                    self.push_line(format!("{result} = {left_value};"));
+                    self.push_fmt_line(format_args!("{result} = {left_value};"));
                     if matches!(op, HirBinaryOp::LogicalAnd) {
-                        self.push_line(format!("if ({result}) {{"));
+                        self.push_fmt_line(format_args!("if ({result}) {{"));
                     } else {
-                        self.push_line(format!("if (!{result}) {{"));
+                        self.push_fmt_line(format_args!("if (!{result}) {{"));
                     }
                     let right_value = self.lower_expr(right)?;
-                    self.push_line(format!("{result} = {right_value};"));
+                    self.push_fmt_line(format_args!("{result} = {right_value};"));
                     self.push_line("}");
                     Ok(result)
                 }
@@ -1425,11 +1550,11 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
                 let index_ty = index.ty;
                 let index_value = self.lower_expr(index)?;
                 let index_value = self.spill(index_value, index_ty)?;
-                self.reserve_bytes(std::mem::size_of::<usize>(), "index temporary")?;
+                self.reserve_bytes(NATIVE_SIZE_BYTES, "index temporary")?;
                 let checked = format!("ec_index_{}", self.index_temp);
                 self.index_temp += 1;
                 self.push_source_line(index.span);
-                self.push_line(format!(
+                self.push_fmt_line(format_args!(
                     "size_t {checked} = ec_check_index((int64_t)({index_value}), (size_t){length}, {}, {});",
                     c_source_literal(self.source.name()),
                     self.source.line_col(index.span.start).0
@@ -1640,20 +1765,17 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
     }
 
     fn reserve_bytes(&mut self, bytes: usize, context: &str) -> Result<(), BackendError> {
+        let limit = self.generator.limits.function_storage_bytes;
         let total = self.local_bytes.checked_add(bytes).ok_or_else(|| {
             BackendError::new(
                 "E-C0009",
-                format!(
-                    "local storage overflow while reserving {context} (limit {MAX_FUNCTION_STORAGE_BYTES} bytes)"
-                ),
+                format!("local storage overflow while reserving {context} (limit {limit} bytes)"),
             )
         })?;
-        if total > MAX_FUNCTION_STORAGE_BYTES {
+        if total > limit {
             return Err(BackendError::new(
                 "E-C0009",
-                format!(
-                    "function local storage exceeds {MAX_FUNCTION_STORAGE_BYTES} bytes while reserving {context}"
-                ),
+                format!("function local storage exceeds {limit} bytes while reserving {context}"),
             ));
         }
         self.local_bytes = total;
@@ -1681,7 +1803,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.reserve_type(ty, "temporary")?;
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "{};",
             self.generator.declarator(self.types, ty, &name)?
         ));
@@ -1698,7 +1820,7 @@ impl<'g, 'a> FunctionWriter<'g, 'a> {
         self.reserve_type(ty, "expression temporary")?;
         let name = format!("ec_t_{}", self.temp);
         self.temp += 1;
-        self.push_line(format!(
+        self.push_fmt_line(format_args!(
             "{} = {};",
             self.generator.declarator(self.types, ty, &name)?,
             value

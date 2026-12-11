@@ -2813,19 +2813,12 @@ impl Analyzer {
         let origin_symbol = match origin {
             PointerOrigin::Local(symbol) => symbol,
             PointerOrigin::MayLocal => {
-                if self
-                    .symbols
-                    .symbol(target)
-                    .map(|symbol| symbol.kind != SymbolKind::Parameter)
-                    .unwrap_or(false)
-                {
-                    self.report(
-                        SemanticMessage::InvalidPointerOperation {
-                            problem: PointerProblem::AddressOutlivesPointer,
-                        },
-                        span,
-                    );
-                }
+                self.report(
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::AddressOutlivesPointer,
+                    },
+                    span,
+                );
                 return;
             }
             _ => return,
@@ -2833,11 +2826,6 @@ impl Analyzer {
         let Some(target_symbol) = self.symbols.symbol(target) else {
             return;
         };
-        if target_symbol.kind == SymbolKind::Parameter {
-            // Reassigning a pointer parameter only changes the local copy.
-            // Returning it is checked separately.
-            return;
-        }
         let Some(origin_symbol) = self.symbols.symbol(origin_symbol) else {
             return;
         };

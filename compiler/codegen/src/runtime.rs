@@ -93,6 +93,15 @@ struct ec_abi_double_probe { char byte; double value; };
 
 _Static_assert(sizeof(void *) == 8, "EC native ABI requires 64-bit pointers");
 _Static_assert(sizeof(size_t) == 8, "EC native ABI requires 64-bit size_t");
+_Static_assert(_Alignof(uint8_t) == 1, "EC byte ABI requires 1-byte alignment");
+_Static_assert(_Alignof(int16_t) == 2, "EC short ABI requires 2-byte alignment");
+_Static_assert(_Alignof(int32_t) == 4, "EC integer ABI requires 4-byte alignment");
+_Static_assert(_Alignof(int64_t) == 8, "EC long ABI requires 8-byte alignment");
+_Static_assert(_Alignof(uint32_t) == 4, "EC character ABI requires 4-byte alignment");
+_Static_assert(_Alignof(float) == 4, "EC decimal ABI requires 4-byte alignment");
+_Static_assert(_Alignof(double) == 8, "EC double ABI requires 8-byte alignment");
+_Static_assert(sizeof(bool) == 1, "EC boolean requires a 1-byte representation");
+_Static_assert(_Alignof(bool) == 1, "EC boolean requires 1-byte alignment");
 _Static_assert(offsetof(struct ec_abi_pointer_probe, pointer) == 8,
                "EC native ABI requires 8-byte pointer alignment");
 _Static_assert(offsetof(struct ec_abi_u16_probe, value) == 2,
@@ -106,6 +115,7 @@ _Static_assert(offsetof(struct ec_abi_float_probe, value) == 4,
 _Static_assert(offsetof(struct ec_abi_double_probe, value) == 8,
                "EC native ABI requires 8-byte double alignment");
 _Static_assert(sizeof(ec_string) == 16, "EC string ABI requires 16 bytes");
+_Static_assert(_Alignof(ec_string) == 8, "EC string ABI requires 8-byte alignment");
 _Static_assert(offsetof(ec_string, length) == 8,
                "EC string ABI requires an 8-byte length offset");
 

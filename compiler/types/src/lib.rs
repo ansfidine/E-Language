@@ -47,6 +47,36 @@ pub const MAX_AGGREGATE_BYTES: usize = 64 * 1024;
 /// Maximum by-value structure nesting accepted by layout analysis.
 pub const MAX_STRUCTURE_NESTING: usize = 64;
 
+/// Authoritative pointer size for every supported native target (64-bit).
+pub const NATIVE_POINTER_BYTES: usize = 8;
+
+/// Authoritative pointer alignment for every supported native target.
+pub const NATIVE_POINTER_ALIGNMENT: usize = 8;
+
+/// Authoritative `size_t` size for every supported native target.
+pub const NATIVE_SIZE_BYTES: usize = 8;
+
+/// Authoritative `size_t` alignment for every supported native target.
+pub const NATIVE_SIZE_ALIGNMENT: usize = 8;
+
+/// Authoritative size of the E Language string representation.
+///
+/// The representation is `{ const char *data; size_t length; }`, so it is
+/// exactly two native 64-bit fields.
+pub const NATIVE_STRING_BYTES: usize = 16;
+
+/// Authoritative alignment of the E Language string representation.
+pub const NATIVE_STRING_ALIGNMENT: usize = 8;
+
+// The compiler's semantic layout is fixed to the approved 64-bit native ABI.
+// Compiling the compiler itself on an unsupported host is a hard, controlled
+// failure rather than a silent semantic change (DO012 §4).
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("E Language supports only 64-bit native targets with 8-byte pointers and size_t");
+
+const _: () = assert!(std::mem::size_of::<usize>() == NATIVE_SIZE_BYTES);
+const _: () = assert!(std::mem::align_of::<usize>() == NATIVE_SIZE_ALIGNMENT);
+
 /// Native size and alignment of a type under the supported C17 ABIs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeLayout {
@@ -369,17 +399,18 @@ impl TypeTable {
                 size: 4,
                 alignment: 4,
             }),
-            TypeKind::Long | TypeKind::Double | TypeKind::Pointer(_) => Some(NativeLayout {
+            TypeKind::Long | TypeKind::Double => Some(NativeLayout {
                 size: 8,
                 alignment: 8,
             }),
-            TypeKind::String => {
-                let pointer = std::mem::size_of::<usize>();
-                Some(NativeLayout {
-                    size: pointer.checked_mul(2)?,
-                    alignment: std::mem::align_of::<usize>(),
-                })
-            }
+            TypeKind::Pointer(_) => Some(NativeLayout {
+                size: NATIVE_POINTER_BYTES,
+                alignment: NATIVE_POINTER_ALIGNMENT,
+            }),
+            TypeKind::String => Some(NativeLayout {
+                size: NATIVE_STRING_BYTES,
+                alignment: NATIVE_STRING_ALIGNMENT,
+            }),
             TypeKind::Void | TypeKind::Error => None,
             TypeKind::Array(element, length) => {
                 let layout = self.native_layout_inner(element, depth + 1)?;
@@ -506,7 +537,66 @@ fn align_up(offset: usize, alignment: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FunctionSignature, Primitive, StructField, TypeKind, TypeTable};
+    use super::{
+        FunctionSignature, NativeLayout, Primitive, StructField, TypeKind, TypeTable,
+        NATIVE_POINTER_ALIGNMENT, NATIVE_POINTER_BYTES, NATIVE_SIZE_ALIGNMENT, NATIVE_SIZE_BYTES,
+        NATIVE_STRING_ALIGNMENT, NATIVE_STRING_BYTES,
+    };
+
+    #[test]
+    fn authoritative_native_layout_matches_the_approved_abi() {
+        let table = TypeTable::new();
+        let cases = [
+            (Primitive::Byte, 1, 1),
+            (Primitive::Short, 2, 2),
+            (Primitive::Integer, 4, 4),
+            (Primitive::Long, 8, 8),
+            (Primitive::Decimal, 4, 4),
+            (Primitive::Double, 8, 8),
+            (Primitive::Character, 4, 4),
+            (Primitive::Boolean, 1, 1),
+            (
+                Primitive::String,
+                NATIVE_STRING_BYTES,
+                NATIVE_STRING_ALIGNMENT,
+            ),
+        ];
+        for (primitive, size, alignment) in cases {
+            assert_eq!(
+                table.native_layout(table.primitive(primitive)),
+                Some(NativeLayout { size, alignment }),
+                "{}",
+                primitive.name()
+            );
+        }
+        assert_eq!(NATIVE_POINTER_BYTES, 8);
+        assert_eq!(NATIVE_POINTER_ALIGNMENT, 8);
+        assert_eq!(NATIVE_SIZE_BYTES, 8);
+        assert_eq!(NATIVE_SIZE_ALIGNMENT, 8);
+        assert_eq!(NATIVE_STRING_BYTES, 16);
+        assert_eq!(NATIVE_STRING_ALIGNMENT, 8);
+    }
+
+    #[test]
+    fn pointer_and_string_layout_does_not_depend_on_host_pointer_width() {
+        let mut table = TypeTable::new();
+        let integer = table.primitive(Primitive::Integer);
+        let pointer = table.pointer(integer);
+        assert_eq!(
+            table.native_layout(pointer),
+            Some(NativeLayout {
+                size: 8,
+                alignment: 8
+            })
+        );
+        assert_eq!(
+            table.native_layout(table.primitive(Primitive::String)),
+            Some(NativeLayout {
+                size: 16,
+                alignment: 8
+            })
+        );
+    }
 
     #[test]
     fn primitive_ids_are_canonical() {
