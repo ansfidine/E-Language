@@ -3,14 +3,15 @@
 //! The backend consumes typed HIR produced by `ec-semantic`. It never
 //! re-parses source text and never reconstructs types from identifiers.
 //!
-//! Supported lowering: primitive and pointer types, functions and calls,
-//! arithmetic with checked runtime helpers, explicit conversions, the ELib
-//! Prelude compiled from `elib/prelude/arithmetic.e`, display, strings,
-//! Unicode characters, and the approved entry-point forms without arguments.
+//! Supported lowering: primitive, pointer, array and structure types; functions
+//! and calls; arithmetic, comparisons and short-circuit logic with checked
+//! runtime helpers; control flow; explicit conversions; the ELib Prelude;
+//! display; strings; Unicode characters; contextual null pointers with mandatory
+//! null guards; and the approved entry-point forms without arguments.
 //!
 //! Deferred (reported as backend errors rather than silently miscompiled):
-//! unresolved includes, array parameters, entry points with arguments,
-//! control flow, comparisons, arrays, structures, dynamic strings and file I/O.
+//! unresolved includes, dynamic allocation, pointer fields, pointer arithmetic,
+//! dynamic strings and file I/O.
 
 mod runtime;
 

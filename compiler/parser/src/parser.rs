@@ -4,12 +4,13 @@
 //! - program, include, function and entry-point declarations,
 //! - typed variables, assignment, display, return, conditionals and loops,
 //! - arithmetic, relational, equality and logical expressions,
-//! - break/continue, integer/float/boolean/character/string literals,
+//! - break/continue, integer/float/boolean/character/string/null literals,
 //! - pointer types (`Pointer<T>`) and the approved pointer intrinsics,
+//! - arrays, structures, named initializers and simplified range loops,
 //! - source spans and syntax error recovery.
 //!
-//! Switch, bitwise operators, structures and other deferred forms are rejected
-//! explicitly with dedicated localized diagnostics, never silently accepted.
+//! Switch, bitwise operators and other deferred forms are rejected explicitly
+//! with dedicated localized diagnostics, never silently accepted.
 //!
 //! Nested pointer types such as `Pointer<Pointer<integer>>` end with `>>`,
 //! which the lexer emits as one `ShiftRight` token. In type position the parser

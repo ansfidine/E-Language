@@ -1,13 +1,14 @@
 //! Semantic analysis and type checking (M04.1/M04.2).
 //!
-//! Supported: primitives, pointers, typed HIR, symbol resolution, entry-point
-//! and function signatures, arithmetic expressions with C17 precedence,
-//! context-sensitive literals, checked constant arithmetic, conversions,
-//! function calls and the integer ELib Prelude.
+//! Supported: primitives, pointers, arrays, structures, typed HIR, symbol
+//! resolution, signatures, arithmetic/comparisons/logical expressions,
+//! context-sensitive literals and null pointers, checked constant arithmetic,
+//! conversions, calls, control flow, aggregate initialization and the integer
+//! ELib Prelude.
 //!
-//! Deferred: runtime overflow checks (M05), string ownership/allocation,
-//! include/module resolution, general arrays, control flow, structures,
-//! file I/O, code generation.
+//! Deferred: dynamic allocation/release, pointer fields, pointer arithmetic,
+//! general pointer equality, include/module resolution, dynamic strings and
+//! file I/O.
 
 use std::collections::HashMap;
 
