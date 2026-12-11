@@ -16,7 +16,8 @@ allocation remains unimplemented and is deferred to DO013.
 
 Local results: 433 automated tests pass (404 baseline preserved), including 79
 native execution tests; formatting, clippy, workspace build and ASan/UBSan pass.
-The final tree still requires the three-platform CI run and independent review.
+The three-platform CI run passed on `8286907` (Ubuntu, macOS, Windows).
+Independent review and owner authorization remain pending.
 
 ## 2. DO011 independent audit reconciliation
 
@@ -362,10 +363,14 @@ platform limitation.
 
 ## 35. Cross-platform CI run links
 
-Not yet available for this branch. The required CI is the existing quality job on
-Ubuntu, macOS and Windows (fmt, clippy, workspace tests, build, Linux/macOS
-sanitizers). A green run on the final commit is an outstanding gate; earlier
-DO011 CI is not evidence for DO012.
+Green run on implementation/docs commit `8286907`:
+
+- https://github.com/ansfidine/E-Language/actions/runs/48736456067
+
+All three `Quality` jobs passed: Ubuntu, macOS and Windows, covering formatting,
+clippy, workspace tests, build and Linux/macOS ASan/UBSan. The subsequent
+documentation-only CI-evidence commit is verified by its own run on the same
+workflow. Earlier DO011 CI is not used as evidence.
 
 ## 36. Updated integration plan
 
@@ -416,8 +421,8 @@ DO011 CI is not evidence for DO012.
 
 ## 40. Final completion assessment
 
-Phase A audit corrections and Phase B null-pointer implementation are complete in
-source and locally verified. DO012 is **not yet closed**: the final commit needs
-tri-platform CI, independent architectural verification and owner authorization.
-Dynamic allocation remains unimplemented. No merge, tag or publication was
-performed.
+Phase A audit corrections and Phase B null-pointer implementation are complete,
+locally verified and green on tri-platform CI. DO012 is **not yet closed**:
+independent architectural verification and owner merge authorization remain.
+Dynamic allocation remains unimplemented. No merge, tag or release publication
+was performed.

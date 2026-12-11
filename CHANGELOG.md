@@ -38,8 +38,9 @@ Milestone numbers refer to the Master Development Specification v1.0.
   79 lexer, 46 parser, 36 codegen, 38 CLI integration, 12 diagnostics, 8 types,
   13 parity/integration tests.
 - fmt, clippy, workspace build and ASan/UBSan pass locally.
-- Tri-platform CI and independent review remain pending. Dynamic allocation is
-  deferred to DO013; no merge, tag or publication.
+- Tri-platform CI green on `8286907` (Ubuntu, macOS, Windows). Independent
+  review remains pending. Dynamic allocation is deferred to DO013; no merge,
+  tag or release publication.
 
 ## [0.1.0-alpha.1] — 2026-12-11 (prepared, not tagged or published)
 

@@ -76,8 +76,9 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
   (`E-R0012`), including writes/member/index/nested access with checks before
   RHS side effects.
 - Bilingual null reference programs and ASan/UBSan cases.
-- Local gates: 433 tests, fmt, clippy, build, sanitizers. Tri-platform CI,
-  independent review and owner merge authorization remain pending.
+- Gates: 433 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
+  green on `8286907`. Independent review and owner merge authorization remain
+  pending.
 
 ## 2. Delivered in this cycle
 
