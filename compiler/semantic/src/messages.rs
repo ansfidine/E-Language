@@ -1,8 +1,9 @@
 //! Localized semantic and type diagnostics (M04.1/M04.2).
 //!
 //! Stable codes:
-//! `E-S0001`–`E-S0006` semantic/scope; `E-T0001`–`E-T0019` types.
-//! Warnings (`E-S0005`, `E-S0006`) do not change the exit status.
+//! `E-S0001`–`E-S0009` semantic/scope; `E-T0001`–`E-T0055` types and memory
+//! checks. Warnings (`E-S0005`, `E-S0006`, `E-S0008`) do not change the exit
+//! status.
 
 use ec_diagnostics::{Diagnostic, Locale, Severity, Span};
 

@@ -7,11 +7,13 @@
 //! and calls; arithmetic, comparisons and short-circuit logic with checked
 //! runtime helpers; control flow; explicit conversions; the ELib Prelude;
 //! display; strings; Unicode characters; contextual null pointers with mandatory
-//! null guards; and the approved entry-point forms without arguments.
+//! null guards; the compiler-assisted `elib.memory` allocation/release runtime;
+//! and the approved entry-point forms without arguments.
 //!
 //! Deferred (reported as backend errors rather than silently miscompiled):
-//! unresolved includes, dynamic allocation, pointer fields, pointer arithmetic,
-//! dynamic strings and file I/O.
+//! general unresolved includes, pointer fields, pointer arrays, pointer
+//! arithmetic/indexing, dynamic arrays, dynamic strings, general generics and
+//! file I/O.
 
 mod runtime;
 

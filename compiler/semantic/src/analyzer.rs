@@ -3,12 +3,12 @@
 //! Supported: primitives, pointers, arrays, structures, typed HIR, symbol
 //! resolution, signatures, arithmetic/comparisons/logical expressions,
 //! context-sensitive literals and null pointers, checked constant arithmetic,
-//! conversions, calls, control flow, aggregate initialization and the integer
-//! ELib Prelude.
+//! conversions, calls, control flow, aggregate initialization, the integer
+//! ELib Prelude, null pointers and the compiler-assisted `elib.memory` module.
 //!
-//! Deferred: dynamic allocation/release, pointer fields, pointer arithmetic,
-//! general pointer equality, include/module resolution, dynamic strings and
-//! file I/O.
+//! Deferred: pointer fields, pointer arrays, pointer arithmetic/indexing,
+//! general pointer equality, general include/module resolution, dynamic arrays,
+//! dynamic strings, general generics, ownership/borrowing types and file I/O.
 
 use std::collections::HashMap;
 

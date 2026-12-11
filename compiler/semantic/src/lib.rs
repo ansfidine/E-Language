@@ -3,8 +3,10 @@
 //! Implements symbol tables, lexical scopes, identifier resolution, entry-point
 //! and function signature validation, the supported primitive/pointer type
 //! system, context-sensitive literals, checked constant arithmetic, explicit
-//! and implicit conversions, function calls, the integer ELib Prelude and a
-//! typed HIR. Runtime checks, include resolution and C generation are deferred.
+//! and implicit conversions, function calls, the integer ELib Prelude, the
+//! compiler-assisted `elib.memory` module and a typed HIR. General include
+//! resolution, runtime C generation and most of the memory surface remain
+//! deferred as documented.
 
 mod analyzer;
 mod flow;
