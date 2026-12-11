@@ -1335,11 +1335,12 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 let value = self.lower_expr(&assign.value)?;
                 self.push_fmt_line(format_args!("{name} = {value};"));
             }
-            ec_semantic::HirAssignTarget::PointerValue { operand, .. } => {
-                let pointer = self.lower_expr(operand)?;
-                let pointer = self.spill(pointer, operand.ty)?;
+            ec_semantic::HirAssignTarget::PointerValue { operand, span, .. } => {
+                // Resolve and null-check the destination before evaluating the
+                // RHS so a failing destination cannot trigger later side effects.
+                let target = self.lower_pointer_deref(operand, *span)?;
                 let value = self.lower_expr(&assign.value)?;
-                self.push_fmt_line(format_args!("(*{pointer}) = {value};"));
+                self.push_line(format!("{target} = {value};"));
             }
             ec_semantic::HirAssignTarget::Expression { expression, .. } => {
                 let target = self.lower_lvalue(expression)?;
@@ -1406,6 +1407,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             }),
             HirExprKind::CharacterLiteral { value } => Ok(format!("((uint32_t){})", *value as u32)),
             HirExprKind::StringLiteral { value } => Ok(c_string_literal(value)),
+            HirExprKind::Null => Ok("NULL".to_string()),
             HirExprKind::Identifier { symbol, .. } => symbol
                 .map(|symbol| self.variable(symbol))
                 .ok_or_else(|| BackendError::new("E-C0006", "unresolved identifier")),
@@ -1508,9 +1510,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 }
             }
             HirExprKind::PointerValue { operand } => {
-                let pointer = self.lower_expr(operand)?;
-                let pointer = self.spill(pointer, operand.ty)?;
-                Ok(format!("(*{pointer})"))
+                self.lower_pointer_deref(operand, expression.span)
             }
             HirExprKind::Index { .. } | HirExprKind::Member { .. } => self.lower_lvalue(expression),
             HirExprKind::InitializerList { .. } => Err(BackendError::new(
@@ -1525,6 +1525,26 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
         }
     }
 
+    /// Lower one pointer dereference with a mandatory null guard. The pointer
+    /// expression is materialized exactly once before the check, and the check
+    /// is emitted as its own statement so later RHS side effects cannot run
+    /// before a failing destination is rejected.
+    fn lower_pointer_deref(
+        &mut self,
+        operand: &HirExpr,
+        span: ec_diagnostics::Span,
+    ) -> Result<String, BackendError> {
+        let pointer = self.lower_expr(operand)?;
+        let pointer = self.spill(pointer, operand.ty)?;
+        self.push_source_line(span);
+        self.push_fmt_line(format_args!(
+            "(void)ec_null_check((void*){pointer}, {}, {});",
+            c_source_literal(self.source.name()),
+            self.source.line_col(span.start).0
+        ));
+        Ok(format!("(*{pointer})"))
+    }
+
     /// Resolve a writable/readable storage location. Index expressions are
     /// evaluated once, checked immediately, and materialized before any later
     /// expression (including an assignment RHS) is evaluated.
@@ -1533,9 +1553,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::Identifier { .. } => self.lower_expr(expression),
             HirExprKind::Parenthesized { inner } => self.lower_lvalue(inner),
             HirExprKind::PointerValue { operand } => {
-                let pointer = self.lower_expr(operand)?;
-                let pointer = self.spill(pointer, operand.ty)?;
-                Ok(format!("(*{pointer})"))
+                self.lower_pointer_deref(operand, expression.span)
             }
             HirExprKind::Index { base, index } => {
                 let base_value = if hir_is_lvalue(base) {

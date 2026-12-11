@@ -101,6 +101,15 @@ enum PointerOrigin {
     MayLocal,
 }
 
+/// Conservative abstract nullness state. Only `Null` enables a
+/// compile-time rejection; every other state still receives a runtime check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Nullness {
+    Null,
+    NonNull,
+    Uncertain,
+}
+
 struct FunctionHeader<'a> {
     function: &'a ast::FunctionDecl,
     symbol: SymbolId,
@@ -120,6 +129,7 @@ struct Analyzer {
     prelude_scope: ScopeId,
     program_scope: ScopeId,
     pointer_origins: HashMap<SymbolId, PointerOrigin>,
+    pointer_nullness: HashMap<SymbolId, Nullness>,
     loop_depth: usize,
     structures: HashMap<String, TypeId>,
     expr_depth: usize,
@@ -146,6 +156,7 @@ impl Analyzer {
             prelude_scope,
             program_scope,
             pointer_origins: HashMap::new(),
+            pointer_nullness: HashMap::new(),
             loop_depth: 0,
             structures: HashMap::new(),
             expr_depth: 0,
@@ -477,6 +488,9 @@ impl Analyzer {
 
     fn analyze_function_body(&mut self, header: FunctionHeader<'_>) -> HirFunction {
         self.loop_depth = 0;
+        // Nullness is a per-function flow state. Provenance uses stable symbol
+        // IDs and is intentionally retained across function analyses.
+        self.pointer_nullness.clear();
         let function_scope = self
             .symbols
             .new_scope(self.program_scope, ScopeKind::Function);
@@ -496,6 +510,7 @@ impl Analyzer {
             );
             if self.types.is_pointer(ty) {
                 self.pointer_origins.insert(symbol, PointerOrigin::Caller);
+                self.pointer_nullness.insert(symbol, Nullness::Uncertain);
             }
             params.push(HirParam {
                 symbol,
@@ -726,11 +741,16 @@ impl Analyzer {
         );
         self.maybe_warn_shadow(scope, &define.name, define.name_span);
         if self.types.is_pointer(ty) {
-            if let HirInitializer::Expr(value) = &initializer {
-                let origin = self.pointer_origin_of(value);
-                self.check_pointer_target_lifetime(symbol, origin, value.span);
-                self.pointer_origins.insert(symbol, origin);
-            }
+            let nullness = match &initializer {
+                HirInitializer::Expr(value) => {
+                    let origin = self.pointer_origin_of(value);
+                    self.check_pointer_target_lifetime(symbol, origin, value.span);
+                    self.pointer_origins.insert(symbol, origin);
+                    self.nullness_of_hir(value)
+                }
+                _ => Nullness::Uncertain,
+            };
+            self.pointer_nullness.insert(symbol, nullness);
         }
         HirDefine {
             symbol,
@@ -883,6 +903,7 @@ impl Analyzer {
         );
         if self.types.is_pointer(target_ty) {
             let origin = self.pointer_origin_of(&value);
+            let nullness = self.nullness_of_hir(&value);
             match &target {
                 HirAssignTarget::Variable {
                     symbol: Some(symbol),
@@ -890,23 +911,26 @@ impl Analyzer {
                 } => {
                     self.check_pointer_target_lifetime(*symbol, origin, assign.value.span());
                     self.pointer_origins.insert(*symbol, origin);
+                    self.pointer_nullness.insert(*symbol, nullness);
                 }
                 HirAssignTarget::PointerValue { operand, .. } => {
-                    if let Some(symbol) = self.pointer_pointee_symbol(operand) {
-                        if self
-                            .symbols
-                            .symbol(symbol)
-                            .map(|symbol| {
-                                symbol
-                                    .type_id
-                                    .map(|ty| self.types.is_pointer(ty))
-                                    .unwrap_or(false)
-                            })
+                    let pointee = self.pointer_pointee_symbol(operand).filter(|symbol| {
+                        self.symbols
+                            .symbol(*symbol)
+                            .and_then(|symbol| symbol.type_id)
+                            .map(|ty| self.types.is_pointer(ty))
                             .unwrap_or(false)
-                        {
-                            self.check_pointer_target_lifetime(symbol, origin, assign.value.span());
-                            self.pointer_origins.insert(symbol, origin);
-                        }
+                    });
+                    if let Some(symbol) = pointee {
+                        self.check_pointer_target_lifetime(symbol, origin, assign.value.span());
+                        self.pointer_origins.insert(symbol, origin);
+                        // Writing through a pointer may update any alias of the
+                        // pointee, so only the statically identified target keeps
+                        // refined nullness.
+                        self.weaken_all_pointer_nullness();
+                        self.pointer_nullness.insert(symbol, nullness);
+                    } else {
+                        self.weaken_all_pointer_nullness();
                     }
                 }
                 _ => {}
@@ -938,15 +962,20 @@ impl Analyzer {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
         let incoming = self.pointer_origins.clone();
+        let incoming_nullness = self.pointer_nullness.clone();
+        self.apply_condition_refinements(&condition, true);
 
         let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         let then_block =
             self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
         let then_completes = block_can_complete(&then_block);
+        let then_nullness = self.pointer_nullness.clone();
         let mut then_state = incoming.clone();
         self.apply_pointer_block(&then_block, &mut then_state, false);
 
         self.pointer_origins = incoming.clone();
+        self.pointer_nullness = incoming_nullness.clone();
+        self.apply_condition_refinements(&condition, false);
         let (else_branch, else_completes, else_state) = match &statement.else_branch {
             None => (None, true, incoming.clone()),
             Some(ast::ElseBranch::Block(block)) => {
@@ -977,6 +1006,8 @@ impl Analyzer {
             else_completes,
             &else_state,
         );
+        let else_nullness = self.pointer_nullness.clone();
+        self.pointer_nullness = Self::merge_nullness(&then_nullness, &else_nullness);
         HirIf {
             condition,
             then_block,
@@ -993,12 +1024,14 @@ impl Analyzer {
     ) -> HirWhile {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
+        self.apply_condition_refinements(&condition, true);
         let before = self.pointer_origins.clone();
         let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         self.loop_depth += 1;
         let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
         self.loop_depth -= 1;
         self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        self.weaken_all_pointer_nullness();
         HirWhile {
             condition,
             body,
@@ -1020,6 +1053,7 @@ impl Analyzer {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
         self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        self.weaken_all_pointer_nullness();
         HirDoWhile {
             body,
             condition,
@@ -1119,6 +1153,7 @@ impl Analyzer {
         if let Some(exit) = self.pointer_loop_exit(&body, None, &before, true) {
             self.pointer_origins = exit;
         }
+        self.weaken_all_pointer_nullness();
 
         HirSimplifiedLoop {
             counter,
@@ -1155,6 +1190,9 @@ impl Analyzer {
             .as_ref()
             .map(|condition| self.check_condition(condition, loop_scope, condition.span()));
         let loop_entry = self.pointer_origins.clone();
+        if let Some(condition) = &condition {
+            self.apply_condition_refinements(condition, true);
+        }
 
         // Type-check/analyze the body first, then the update, matching the
         // execution order (initializer -> condition -> body -> update).
@@ -1167,6 +1205,7 @@ impl Analyzer {
             .as_ref()
             .map(|update| self.analyze_assign(update, loop_scope));
         self.pointer_origins = self.loop_pointer_exit(&body, update.as_ref(), &loop_entry);
+        self.weaken_all_pointer_nullness();
         HirFor {
             scope: loop_scope,
             initializer,
@@ -1236,6 +1275,11 @@ impl Analyzer {
             }
             ast::AssignTarget::PointerValue { operand, span } => {
                 let expression = self.check_expr(operand, scope, None);
+                if self.types.is_pointer(expression.ty)
+                    && self.nullness_of_hir(&expression) == Nullness::Null
+                {
+                    self.report(SemanticMessage::NullDereference, expression.span);
+                }
                 match self.types.pointer_target(expression.ty) {
                     Some(ty) => (
                         HirAssignTarget::PointerValue {
@@ -1332,6 +1376,7 @@ impl Analyzer {
                 ty: self.types.primitive(Primitive::String),
                 span: *span,
             },
+            ast::Expr::NullLiteral { span } => self.check_null_literal(*span, expected),
             ast::Expr::Identifier { name, span } => {
                 let symbol = self.resolve(scope, name, *span);
                 let (kind, type_id) = match symbol.and_then(|id| self.symbols.symbol(id)) {
@@ -1848,7 +1893,11 @@ impl Analyzer {
     ) -> HirExpr {
         let boolean = self.types.primitive(Primitive::Boolean);
         let left = self.check_expr(left_ast, scope, Some(boolean));
+        let before_right = self.pointer_nullness.clone();
+        self.apply_condition_refinements(&left, matches!(op, ast::BinaryOp::LogicalAnd));
         let right = self.check_expr(right_ast, scope, Some(boolean));
+        let after_right = self.pointer_nullness.clone();
+        self.pointer_nullness = Self::merge_nullness(&before_right, &after_right);
         let mut invalid = false;
         for operand in [&left, &right] {
             if !self.types.is_error(operand.ty)
@@ -1884,6 +1933,49 @@ impl Analyzer {
         span: Span,
         scope: ScopeId,
     ) -> HirExpr {
+        // Null comparisons are typed by the non-null pointer operand. Ordering
+        // and null-to-null comparisons require an explicit future decision.
+        let left_null = is_null_literal(left_ast);
+        let right_null = is_null_literal(right_ast);
+        if left_null || right_null {
+            if left_null && right_null
+                || !matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual)
+            {
+                self.report(SemanticMessage::NullComparisonRequiresPointer, span);
+                return self.error_expr(span);
+            }
+            let (pointer_ast, null_ast) = if left_null {
+                (right_ast, left_ast)
+            } else {
+                (left_ast, right_ast)
+            };
+            let pointer = self.check_expr(pointer_ast, scope, None);
+            if self.types.is_error(pointer.ty) {
+                return self.error_expr(span);
+            }
+            if !self.types.is_pointer(pointer.ty) {
+                self.report(SemanticMessage::NullComparisonRequiresPointer, span);
+                return self.error_expr(span);
+            }
+            let null = self.check_expr(null_ast, scope, Some(pointer.ty));
+            if self.types.is_error(null.ty) {
+                return self.error_expr(span);
+            }
+            let (left, right) = if left_null {
+                (null, pointer)
+            } else {
+                (pointer, null)
+            };
+            return HirExpr {
+                kind: HirExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                ty: self.types.primitive(Primitive::Boolean),
+                span,
+            };
+        }
         let left_is_literal = is_context_literal(left_ast);
         let right_is_literal = is_context_literal(right_ast);
         let (left, right) = if left_is_literal && !right_is_literal {
@@ -2143,6 +2235,10 @@ impl Analyzer {
             let value = self.coerce(value, expected, TypeContext::Argument, argument.span());
             hir_args.push(value);
         }
+        // A call may mutate pointer variables through pointer arguments or
+        // otherwise return aliases. Refined nullness is not propagated across
+        // an arbitrary call boundary.
+        self.weaken_all_pointer_nullness();
         HirExpr {
             kind: HirExprKind::Call {
                 symbol: Some(canonical),
@@ -2289,13 +2385,19 @@ impl Analyzer {
             return self.error_expr(span);
         }
         match self.types.pointer_target(operand.ty) {
-            Some(ty) => HirExpr {
-                kind: HirExprKind::PointerValue {
-                    operand: Box::new(operand),
-                },
-                ty,
-                span,
-            },
+            Some(ty) => {
+                if self.nullness_of_hir(&operand) == Nullness::Null {
+                    self.report(SemanticMessage::NullDereference, operand.span);
+                    return self.error_expr(span);
+                }
+                HirExpr {
+                    kind: HirExprKind::PointerValue {
+                        operand: Box::new(operand),
+                    },
+                    ty,
+                    span,
+                }
+            }
             None => {
                 self.report(
                     SemanticMessage::InvalidPointerOperation {
@@ -2309,6 +2411,33 @@ impl Analyzer {
     }
 
     // --- Type helpers ------------------------------------------------------
+
+    fn check_null_literal(&mut self, span: Span, expected: Option<TypeId>) -> HirExpr {
+        if let Some(expected) = expected {
+            if self.types.is_pointer(expected) {
+                return HirExpr {
+                    kind: HirExprKind::Null,
+                    ty: expected,
+                    span,
+                };
+            }
+            if self.types.is_error(expected) {
+                return self.error_expr(span);
+            }
+            self.report(
+                SemanticMessage::NullRequiresPointerContext {
+                    found: Some(self.type_name(expected)),
+                },
+                span,
+            );
+            return self.error_expr(span);
+        }
+        self.report(
+            SemanticMessage::NullRequiresPointerContext { found: None },
+            span,
+        );
+        self.error_expr(span)
+    }
 
     fn error_expr(&self, span: Span) -> HirExpr {
         HirExpr {
@@ -2350,6 +2479,128 @@ impl Analyzer {
             HirExprKind::Parenthesized { inner } => self.lvalue_root_symbol_in(inner, state),
             _ => None,
         }
+    }
+
+    fn nullness_of_hir(&self, expression: &HirExpr) -> Nullness {
+        match &expression.kind {
+            HirExprKind::Null => Nullness::Null,
+            HirExprKind::PointerAddress { .. } => Nullness::NonNull,
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self.types.is_pointer(expression.ty) => self
+                .pointer_nullness
+                .get(symbol)
+                .copied()
+                .unwrap_or(Nullness::Uncertain),
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.nullness_of_hir(value)
+            }
+            _ => Nullness::Uncertain,
+        }
+    }
+
+    fn pointer_symbol_of(&self, expression: &HirExpr) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self.types.is_pointer(expression.ty) => Some(*symbol),
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.pointer_symbol_of(value)
+            }
+            _ => None,
+        }
+    }
+
+    /// Apply the nullness facts established when `expression` evaluates to
+    /// `truth`. The analysis is deliberately local: it recognizes pointer/null
+    /// comparisons and short-circuit combinations, and never guesses beyond
+    /// facts that are actually guaranteed on that path.
+    fn apply_condition_refinements(&mut self, expression: &HirExpr, truth: bool) {
+        match &expression.kind {
+            HirExprKind::Binary { op, left, right }
+                if matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual) =>
+            {
+                let symbol = match (&left.kind, &right.kind) {
+                    (HirExprKind::Null, _) => self.pointer_symbol_of(right),
+                    (_, HirExprKind::Null) => self.pointer_symbol_of(left),
+                    _ => None,
+                };
+                let Some(symbol) = symbol else {
+                    return;
+                };
+                let is_null = if truth {
+                    *op == ast::BinaryOp::Equal
+                } else {
+                    *op == ast::BinaryOp::NotEqual
+                };
+                self.pointer_nullness.insert(
+                    symbol,
+                    if is_null {
+                        Nullness::Null
+                    } else {
+                        Nullness::NonNull
+                    },
+                );
+            }
+            HirExprKind::Binary {
+                op: ast::BinaryOp::LogicalAnd,
+                left,
+                right,
+            } if truth => {
+                self.apply_condition_refinements(left, true);
+                self.apply_condition_refinements(right, true);
+            }
+            HirExprKind::Binary {
+                op: ast::BinaryOp::LogicalOr,
+                left,
+                right,
+            } if !truth => {
+                self.apply_condition_refinements(left, false);
+                self.apply_condition_refinements(right, false);
+            }
+            HirExprKind::Unary {
+                op: ast::UnaryOp::Not,
+                operand,
+            } => self.apply_condition_refinements(operand, !truth),
+            HirExprKind::Parenthesized { inner } => {
+                self.apply_condition_refinements(inner, truth);
+            }
+            _ => {}
+        }
+    }
+
+    fn weaken_all_pointer_nullness(&mut self) {
+        for symbol in self.symbols.symbols() {
+            if symbol
+                .type_id
+                .map(|ty| self.types.is_pointer(ty))
+                .unwrap_or(false)
+            {
+                self.pointer_nullness.insert(symbol.id, Nullness::Uncertain);
+            }
+        }
+    }
+
+    fn merge_nullness(
+        left: &HashMap<SymbolId, Nullness>,
+        right: &HashMap<SymbolId, Nullness>,
+    ) -> HashMap<SymbolId, Nullness> {
+        let mut merged = left.clone();
+        for (symbol, right_state) in right {
+            let state = match left.get(symbol) {
+                Some(left_state) if left_state == right_state => *left_state,
+                _ => Nullness::Uncertain,
+            };
+            merged.insert(*symbol, state);
+        }
+        for symbol in left.keys() {
+            if !right.contains_key(symbol) {
+                merged.insert(*symbol, Nullness::Uncertain);
+            }
+        }
+        merged
     }
 
     fn pointer_origin_of(&self, expression: &HirExpr) -> PointerOrigin {
@@ -2904,6 +3155,8 @@ impl Analyzer {
                 self.report(
                     SemanticMessage::UndefinedIdentifier {
                         name: name.to_string(),
+                        suggestion: keywords::case_variant(self.language(), name)
+                            .map(str::to_string),
                     },
                     span,
                 );
@@ -3528,6 +3781,14 @@ fn is_context_literal(expression: &ast::Expr) -> bool {
         ast::Expr::IntegerLiteral { .. } | ast::Expr::FloatLiteral { .. } => true,
         ast::Expr::Unary { operand, .. } => is_context_literal(operand),
         ast::Expr::Parenthesized { inner, .. } => is_context_literal(inner),
+        _ => false,
+    }
+}
+
+fn is_null_literal(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::NullLiteral { .. } => true,
+        ast::Expr::Parenthesized { inner, .. } => is_null_literal(inner),
         _ => false,
     }
 }

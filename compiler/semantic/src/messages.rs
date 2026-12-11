@@ -46,6 +46,7 @@ pub(crate) enum SemanticMessage {
     },
     UndefinedIdentifier {
         name: String,
+        suggestion: Option<String>,
     },
     EntryPointParameterCount {
         found: usize,
@@ -199,6 +200,11 @@ pub(crate) enum SemanticMessage {
         field: String,
         structure: String,
     },
+    NullRequiresPointerContext {
+        found: Option<String>,
+    },
+    NullComparisonRequiresPointer,
+    NullDereference,
 }
 
 impl SemanticMessage {
@@ -257,6 +263,9 @@ impl SemanticMessage {
             Self::InitializerTooLarge { .. } => "E-T0044",
             Self::DuplicateInitializerField { .. } => "E-T0045",
             Self::MissingInitializerField { .. } => "E-T0046",
+            Self::NullRequiresPointerContext { .. } => "E-T0047",
+            Self::NullComparisonRequiresPointer => "E-T0048",
+            Self::NullDereference => "E-T0049",
         }
     }
 
@@ -297,7 +306,12 @@ impl SemanticMessage {
                 "duplicate {} `{name}` in the same scope",
                 category_english(*category)
             ),
-            Self::UndefinedIdentifier { name } => format!("undefined identifier `{name}`"),
+            Self::UndefinedIdentifier { name, suggestion } => match suggestion {
+                Some(suggestion) => format!(
+                    "undefined identifier `{name}`; did you mean `{suggestion}`? (keywords are case-sensitive)"
+                ),
+                None => format!("undefined identifier `{name}`"),
+            },
             Self::EntryPointParameterCount { found } => format!(
                 "the entry point must take no parameters or exactly two parameters (`argumentC`, `argumentV`), found {found}"
             ),
@@ -466,6 +480,18 @@ impl SemanticMessage {
             Self::MissingInitializerField { field, structure } => format!(
                 "named initializer for `{structure}` is missing field `{field}`"
             ),
+            Self::NullRequiresPointerContext { found } => match found {
+                Some(found) => format!(
+                    "`null` requires a pointer type context, but `{found}` was expected here"
+                ),
+                None => "`null` requires a pointer type context".to_string(),
+            },
+            Self::NullComparisonRequiresPointer => {
+                "`null` can only be compared with a typed pointer using `==` or `!=`".to_string()
+            }
+            Self::NullDereference => {
+                "this pointer is definitely null and cannot be dereferenced".to_string()
+            }
         }
     }
 
@@ -475,7 +501,12 @@ impl SemanticMessage {
                 "déclaration en double : {} `{name}` dans la même portée",
                 category_french(*category)
             ),
-            Self::UndefinedIdentifier { name } => format!("identifiant `{name}` non défini"),
+            Self::UndefinedIdentifier { name, suggestion } => match suggestion {
+                Some(suggestion) => format!(
+                    "identifiant `{name}` non défini ; vouliez-vous dire `{suggestion}` ? (les mots-clés sont sensibles à la casse)"
+                ),
+                None => format!("identifiant `{name}` non défini"),
+            },
             Self::EntryPointParameterCount { found } => format!(
                 "le point d'entrée doit prendre aucun paramètre ou exactement deux paramètres (`argumentC`, `argumentV`), trouvé {found}"
             ),
@@ -648,6 +679,18 @@ impl SemanticMessage {
             Self::MissingInitializerField { field, structure } => format!(
                 "l'initialisation nommée de `{structure}` omet le champ `{field}`"
             ),
+            Self::NullRequiresPointerContext { found } => match found {
+                Some(found) => format!(
+                    "`nul` nécessite un contexte de type pointeur, mais `{found}` était attendu ici"
+                ),
+                None => "`nul` nécessite un contexte de type pointeur".to_string(),
+            },
+            Self::NullComparisonRequiresPointer => {
+                "`nul` ne peut être comparé qu'à un pointeur typé avec `==` ou `!=`".to_string()
+            }
+            Self::NullDereference => {
+                "ce pointeur est définitivement nul et ne peut pas être déréférencé".to_string()
+            }
         }
     }
 }

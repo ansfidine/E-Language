@@ -26,6 +26,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_CONVERSION: return "conversion hors limites ou valeur non finie";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "indice de tableau hors bornes";
         case EC_R_INVALID_LOOP_STEP: return "pas de boucle invalide (doit être strictement positif)";
+        case EC_R_NULL_DEREFERENCE: return "déréférencement d'un pointeur nul";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -41,6 +42,7 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_CONVERSION: return "conversion out of range or non-finite value";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "array index out of bounds";
         case EC_R_INVALID_LOOP_STEP: return "invalid loop step (must be strictly positive)";
+        case EC_R_NULL_DEREFERENCE: return "null pointer dereference";
         default: return "unknown runtime error";
 "#
         }
@@ -144,7 +146,8 @@ enum {
     EC_R_NEGATION_OVERFLOW,
     EC_R_INVALID_CONVERSION,
     EC_R_INDEX_OUT_OF_BOUNDS,
-    EC_R_INVALID_LOOP_STEP
+    EC_R_INVALID_LOOP_STEP,
+    EC_R_NULL_DEREFERENCE
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -160,6 +163,7 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_INVALID_CONVERSION: return "E-R0009";
         case EC_R_INDEX_OUT_OF_BOUNDS: return "E-R0010";
         case EC_R_INVALID_LOOP_STEP: return "E-R0011";
+        case EC_R_NULL_DEREFERENCE: return "E-R0012";
         default: return "E-R9999";
     }
 }
@@ -181,6 +185,15 @@ EC_RUNTIME_FN size_t ec_check_index(int64_t index, size_t length,
         ec_runtime_fail(EC_R_INDEX_OUT_OF_BOUNDS, file, line);
     }
     return (size_t)index;
+}
+
+/* Mandatory null-dereference guard. This is emitted for every dereference in
+   both debug and release builds; it is a real call, not a removable assert. */
+EC_RUNTIME_FN void *ec_null_check(void *pointer, const char *file, int line) {
+    if (pointer == NULL) {
+        ec_runtime_fail(EC_R_NULL_DEREFERENCE, file, line);
+    }
+    return pointer;
 }
 
 #define EC_DEFINE_STEP_CHECK(SUFFIX, TYPE) \

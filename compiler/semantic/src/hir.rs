@@ -257,6 +257,9 @@ pub enum HirExprKind {
     StringLiteral {
         value: String,
     },
+    /// Contextually typed null pointer literal. The `ty` of the containing
+    /// expression is always a pointer type.
+    Null,
     Identifier {
         name: String,
         symbol: Option<SymbolId>,

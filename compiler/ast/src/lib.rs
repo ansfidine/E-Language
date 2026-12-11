@@ -342,6 +342,10 @@ pub enum Expr {
         value: String,
         span: Span,
     },
+    /// `nul` / `null`; typed by its surrounding pointer context.
+    NullLiteral {
+        span: Span,
+    },
     Identifier {
         name: String,
         span: Span,
@@ -412,6 +416,7 @@ impl Expr {
             | Self::BooleanLiteral { span, .. }
             | Self::CharacterLiteral { span, .. }
             | Self::StringLiteral { span, .. }
+            | Self::NullLiteral { span }
             | Self::Identifier { span, .. }
             | Self::Binary { span, .. }
             | Self::Unary { span, .. }

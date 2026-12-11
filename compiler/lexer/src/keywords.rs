@@ -322,12 +322,12 @@ pub const REGISTRY: &[Keyword] = &[
         "M04.2",
         "`False` is an ordinary identifier"
     ),
-    reserved_future!(
+    reserved!(
         "nul",
         "null",
         TokenKind::Null,
-        "OQ-17",
-        "null semantics are pending; exact spelling is reserved"
+        "DO012",
+        "`Null`, `NUL` and `Nul` are ordinary identifiers"
     ),
     // --- Conditionals ----------------------------------------------------
     reserved!(
@@ -862,7 +862,7 @@ mod tests {
                 .iter()
                 .filter(|keyword| keyword.class == KeywordClass::Reserved)
                 .count(),
-            20
+            21
         );
         assert_eq!(
             token_registry()
@@ -883,7 +883,7 @@ mod tests {
                 .iter()
                 .filter(|keyword| keyword.class == KeywordClass::ReservedFuture)
                 .count(),
-            10
+            9
         );
     }
 
@@ -1046,6 +1046,7 @@ mod tests {
             case_variant(LanguageMode::English, "Define"),
             Some("define")
         );
+        assert_eq!(case_variant(LanguageMode::English, "Null"), Some("null"));
         assert_eq!(
             case_variant(LanguageMode::French, "Definir"),
             Some("definir")

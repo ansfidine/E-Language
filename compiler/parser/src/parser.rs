@@ -614,13 +614,6 @@ impl<'s> Parser<'s> {
                 self.synchronize_statement();
                 None
             }
-            TokenKind::Null => {
-                let keyword = self.text(self.peek_span()).to_string();
-                let span = self.peek_span();
-                self.report(ParserMessage::UnsupportedLiteral { keyword }, span);
-                self.synchronize_statement();
-                None
-            }
             _ => {
                 let found = self.describe_here();
                 let span = self.peek_span();
@@ -1376,10 +1369,8 @@ impl<'s> Parser<'s> {
             }
             TokenKind::OpenBrace => self.parse_initializer_list(token.span),
             TokenKind::Null => {
-                let keyword = self.text(token.span).to_string();
-                self.report(ParserMessage::UnsupportedLiteral { keyword }, token.span);
                 self.bump();
-                None
+                Some(Expr::NullLiteral { span: token.span })
             }
             _ => {
                 let found = describe_token(self.locale, self.language, Some(&token.kind));
@@ -1775,11 +1766,18 @@ function main(integer argumentC, string argumentV[]) {
     }
 
     #[test]
-    fn unsupported_literals_are_rejected() {
-        let output =
-            parse_source("@lang fr;\nfonction principal() { afficher nul; returner 0; }\n");
-        assert_eq!(codes(&output), vec!["E-P0105"]);
-        assert!(output.diagnostics.as_slice()[0].message.contains("`nul`"));
+    fn null_literals_parse_and_share_one_canonical_node() {
+        let french = parse_source(
+            "@lang fr;\nfonction principal() { definir Pointeur<entier> p = nul; returner 0; }\n",
+        );
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert!(french.program.canonical().contains("(null)"));
+
+        let english = parse_source(
+            "@lang en;\nfunction main() { define Pointer<integer> p = null; return 0; }\n",
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert_eq!(french.program.canonical(), english.program.canonical());
     }
 
     #[test]

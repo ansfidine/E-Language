@@ -37,7 +37,6 @@ pub(crate) enum ParserMessage {
     UnsupportedConst,
     UnsupportedRead,
     UnsupportedFileWrite { keyword: String },
-    UnsupportedLiteral { keyword: String },
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
     InvalidAssignmentTarget,
@@ -56,7 +55,6 @@ impl ParserMessage {
             Self::UnsupportedConst => "E-P0103",
             Self::UnsupportedRead => "E-P0104",
             Self::UnsupportedFileWrite { .. } => "E-P0109",
-            Self::UnsupportedLiteral { .. } => "E-P0105",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::InvalidAssignmentTarget => "E-P0111",
@@ -107,9 +105,6 @@ impl ParserMessage {
             Self::UnsupportedFileWrite { keyword } => format!(
                 "file writing with `{keyword}` is not supported yet (file I/O specification pending)"
             ),
-            Self::UnsupportedLiteral { keyword } => format!(
-                "the literal `{keyword}` is not supported yet (null-pointer semantics are pending)"
-            ),
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "operator `{operator}` is not supported yet (only arithmetic operators `+ - * / %` are implemented)"
             ),
@@ -153,9 +148,6 @@ impl ParserMessage {
             }
             Self::UnsupportedFileWrite { keyword } => format!(
                 "l'écriture de fichiers avec `{keyword}` n'est pas encore prise en charge (spécification d'E/S de fichiers en attente)"
-            ),
-            Self::UnsupportedLiteral { keyword } => format!(
-                "le littéral `{keyword}` n'est pas encore pris en charge (sémantique des pointeurs nuls en attente)"
             ),
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "l'opérateur `{operator}` n'est pas encore pris en charge (seuls les opérateurs arithmétiques `+ - * / %` sont implémentés)"

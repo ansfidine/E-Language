@@ -281,6 +281,7 @@ fn write_expr(out: &mut String, expression: &Expr) {
         Expr::StringLiteral { value, .. } => {
             out.push_str(&format!("(str \"{}\")", escape(value)));
         }
+        Expr::NullLiteral { .. } => out.push_str("(null)"),
         Expr::Identifier { name, .. } => out.push_str(&format!("(id {name})")),
         Expr::Binary {
             op, left, right, ..
