@@ -41,9 +41,11 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - 461 tests pass, including 94 native execution tests; fmt, clippy, workspace
   build and ASan/UBSan pass locally.
 - Implementation commits `da8fd0f` (Phase A corrections), `64d262b` (memory
-  feature) and `f919fe9` (sanitizer coverage). Dynamic memory is implemented
-  for the documented subset; pointer arithmetic/indexing, pointer fields,
-  pointer arrays, dynamic arrays, general generics and FFI remain deferred.
+  feature), `f919fe9` (sanitizer coverage) and `6492834` (report/status).
+  Tri-platform CI run `48760684468` is green on Ubuntu, macOS and Windows. Dynamic
+  memory is implemented for the documented subset; pointer arithmetic/indexing,
+  pointer fields, pointer arrays, dynamic arrays, general generics and FFI
+  remain deferred.
 
 ## [Unreleased] — Development Order 012 (null pointers and compiler hardening)
 

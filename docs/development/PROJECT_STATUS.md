@@ -107,7 +107,8 @@ Test detail: 38 CLI integration, 3 CLI unit, 2 memory-module contract,
   keeps registry checks without the leak hook.
 - Bilingual examples plus pedagogical traditional C17 reference; ASan/UBSan
   memory cases.
-- Gates: 461 tests, fmt, clippy, build and sanitizers locally.
+- Gates: 461 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
+  run [`48760684468`](https://github.com/ansfidine/E-Language/actions/runs/48760684468) is green on Ubuntu, macOS and Windows at `6492834`.
 
 ## 2. Delivered in this cycle
 

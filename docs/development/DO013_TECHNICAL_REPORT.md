@@ -594,11 +594,19 @@ tag was created.
 
 ## 59. Cross-platform CI
 
-The branch is pushed to `origin/feature/do013-dynamic-memory`. The tri-platform
-workflow runs Ubuntu, macOS and Windows with native compilation required. Final
-run identifiers and conclusions are recorded in the project status after the
-run completes; this section is updated by the documentation commit that follows
-CI.
+The branch is pushed to `origin/feature/do013-dynamic-memory`. CI run
+[`48760684468`](https://github.com/ansfidine/E-Language/actions/runs/48760684468) passed on implementation/report head `6492834` on all three
+platforms:
+
+| Job | Result |
+|---|---|
+| Quality (ubuntu-latest) | success |
+| Quality (macos-latest) | success |
+| Quality (windows-latest) | success |
+
+Each job ran formatting, clippy, workspace tests, build and sanitizers. The
+documentation-only evidence update that records this result does not change
+compiler or test code.
 
 ## 60. Remaining limitations and completion assessment
 
