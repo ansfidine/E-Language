@@ -43,7 +43,10 @@ immutable. No mutable global variables are implemented.
 ### 2.3 Aggregate value storage
 
 Fixed arrays and structures are values. Copies are independent. Addresses of
-fields/elements are borrowed from the containing object.
+fields/elements are borrowed from the containing object. Structures may contain
+typed pointer fields, including self and mutual references; copies remain
+shallow and pointer-containing aggregates require explicit pointer-field
+initialization.
 
 ### 2.4 Dynamic storage
 
@@ -72,8 +75,8 @@ dangling or expired.
 
 - Multiple borrowed pointers may alias one object.
 - Mutation through one alias is visible through others.
-- Aggregate assignment copies values; pointer fields, once approved, are copied
-  shallowly. Pointed-to objects are not copied or freed.
+- Aggregate assignment copies values; pointer fields are copied shallowly.
+  Pointed-to objects are not copied or freed.
 - There is no mandatory unique-owner rule, move operation or hidden reference
   counting in ordinary pointer semantics.
 - No implicit deep copy and no implicit release.
@@ -104,7 +107,8 @@ and inequality, arguments and returns:
 - every other dereference runs a mandatory `ec_null_check` (`E-R0012`) in debug
   and release;
 - null is distinct from an empty string and from zero integers;
-- pointer-field and uninitialized-pointer defaults remain **pending**.
+- pointer fields are implemented with explicit initialization; implicit
+  pointer-field defaults remain rejected.
 
 ## 7. Failure and diagnostics
 
@@ -138,6 +142,7 @@ not a C language guarantee; pointers escaping to C may bypass its visibility.
 No tracing GC, no automatic heap allocation, no implicit deep copy, no
 unchecked allocation arithmetic, no silent ownership transfer, and no promise
 of complete invalid-access detection with ordinary native pointers. Pointer
-fields, pointer arrays, pointer arithmetic/indexing, dynamic arrays, array
-decay, generics, ownership/borrowing types, `MemorySize/Copy/Move/Fill`, FFI,
-packages, file I/O, OOP and E Studio remain deferred.
+arrays, pointer arithmetic/indexing, dynamic arrays, array decay, general
+pointer equality, generics, ownership/borrowing types,
+`MemorySize/Copy/Move/Fill`, FFI, packages, file I/O, OOP and E Studio remain
+deferred.

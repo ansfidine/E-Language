@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 014 (memory architecture and recursive structures)
+
+### Added
+
+- Canonical runtime `TypeIdentity` values for allocation bookkeeping; recursive
+  textual type signatures and hash-based identity are removed.
+- Transactional open-addressing hash registry with collision handling, tombstone
+  reuse, checked growth and pre-reallocation metadata preparation.
+- Internal deterministic fault injection for registry growth/rehash, user
+  allocation and user reallocation, with consistency and preservation tests.
+- Exact `memoire.eh`/`memory.eh` standard-library imports in both languages.
+- Single authoritative `elib/memory/module.toml` contract embedded at compiler
+  build time.
+- Typed pointer fields, self-referencing structures and mutually recursive
+  structures with native forward declarations and layout assertions.
+- Explicit pointer-field initialization; implicit default construction of
+  pointer-containing aggregates remains rejected.
+- Pointer field access, assignment and addressability with mandatory null checks.
+- Aggregate pointer provenance across copies, parameters, returns, branches,
+  loops, aliases, heap/caller storage and calls.
+- Bilingual linked-list reference programs and a pedagogical C17 equivalent.
+- Deterministic linked-list cleanup tests at the first, second and third
+  allocation failure.
+
+### Fixed
+
+- Pointer provenance through direct and aliased pointer-to-pointer calls.
+- Storing local addresses or local-containing aggregates into caller/heap
+  storage.
+- Leak-report byte-total overflow and localized record units.
+- Registry metadata failure after a moved reallocation.
+
+### Verified
+
+- 484 tests pass, including 101 native execution tests; fmt, clippy, workspace
+  build and ASan/UBSan pass locally.
+- Recursive by-value layouts, forward by-value embedding and pointer arrays are
+  rejected with stable localized diagnostics.
+- Linked-list examples execute bilingually with zero unreleased user allocations.
+
 ## [Unreleased] — Development Order 013 (dynamic memory and nullness hardening)
 
 ### Added

@@ -24,17 +24,18 @@ concepts to learn.
 > conditionals, while/for/do loops, break/continue, recursion, conversions,
 > function calls, fixed-size arrays, nominal structures, nested aggregates,
 > checked array bounds, aggregate by-value parameters/returns and copying,
-> named structure initialization, addressable fields/elements, checked
-> simplified range iteration (`boucle`/`loop`), contextual null pointers
-> (`nul`/`null`) with mandatory dereference checks, explicit dynamic memory
-> (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate), and the
+> named structure initialization, addressable fields/elements, typed pointer
+> fields, self-referencing and mutually recursive structures, shallow aggregate
+> copies, checked simplified range iteration (`boucle`/`loop`), contextual null
+> pointers (`nul`/`null`) with mandatory dereference checks, explicit dynamic
+> memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate), and the
 > integer ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, dynamic arrays, unions/enums, pointer fields, arrays of
-> pointers, dynamic strings, file I/O, general include/module resolution,
-> floating-point ranges and general pointer operations (arithmetic, indexing,
-> ordering, casts) remain future milestones. The built-in `elib.memory` module
+> Switch statements, dynamic arrays, unions/enums, pointer arrays, dynamic
+> strings, file I/O, general include/module resolution, floating-point ranges
+> and general pointer operations (arithmetic, indexing, ordering, casts) remain
+> future milestones. The built-in `elib.memory` module
 > and its two headers are implemented.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
@@ -179,9 +180,10 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [Memory library](docs/architecture/MEMORY_LIBRARY.md) | Implemented `memoire.eh`/`memory.eh` allocation, release and reallocation |
 | [DO012 technical report](docs/development/DO012_TECHNICAL_REPORT.md) | Null semantics, ABI corrections, resource bounds and evidence |
 | [DO013 technical report](docs/development/DO013_TECHNICAL_REPORT.md) | Dynamic memory, nullness hardening, registry, evidence and limitations |
+| [DO014 technical report](docs/development/DO014_TECHNICAL_REPORT.md) | Recursive structures, pointer fields, canonical identities, hash registry and evidence |
 | [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Original typed allocation, release and owner-gate proposal (historical) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; mixed accepted/pending status is recorded per ADR) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…050; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -257,13 +259,13 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, dynamic
-arrays/VLAs, unions/enums/aliases, pointer fields, arrays of pointers, dynamic
-strings, file I/O, general include/module resolution and packages, pointer
+arrays/VLAs, unions/enums/aliases, pointer arrays, dynamic strings, file I/O,
+general include/module resolution and packages, pointer
 arithmetic/indexing/ordering/casts, general pointer-to-pointer equality,
 floating-point ranges, general pointer-lifetime analysis, overloads, general
 generics, debugger and package manager. Null pointers, mandatory null
-dereference checks, `elib.memory` allocation/release and typed reallocation
-**are** implemented. Direct and block-scoped local-address escapes are
+dereference checks, typed pointer fields, self/mutually recursive structures,
+`elib.memory` allocation/release and typed reallocation **are** implemented. Direct and block-scoped local-address escapes are
 rejected; indirect pointer escape and dangling/freed pointers are not covered
 by a complete memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).

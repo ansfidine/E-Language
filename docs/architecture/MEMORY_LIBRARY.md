@@ -49,6 +49,8 @@ system. It is accepted only for the memory-module exports above.
   allocator, the checked size arithmetic and generated-code resource limits.
 - The element type must have a non-empty native layout. `void`, pointers,
   arrays and types without a native layout are rejected with `E-T0051`.
+- Structures containing typed pointer fields may be allocated. Their pointer
+  fields are **not** initialized by allocation; write them explicitly.
 
 ## 4. Release
 
@@ -83,6 +85,11 @@ The registry is updated only after a successful native reallocation. On
 failure, the original record is unchanged. Assigning the null result back to
 the only pointer variable loses the handle to the preserved allocation; this is
 the usual C `realloc` responsibility and is documented rather than guessed.
+
+Reallocating a structure containing pointer fields copies the stored pointer
+values. It does not deep-copy or release pointees, repair self-references, or
+rewrite links that pointed to the old address. If other nodes reference a moved
+allocation, the programmer must update them explicitly.
 
 ## 6. Live-allocation registry
 

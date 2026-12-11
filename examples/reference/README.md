@@ -33,6 +33,13 @@ DO013 adds the bilingual dynamic-memory examples:
 - `examples/reference/c17/dynamic_memory.c` (pedagogical traditional C17,
   hand-written documentation, **not** compiler output)
 
+DO014 adds the recursive structure and linked-list examples:
+
+- `examples/en/linked_list.e`
+- `examples/fr/linked_list.e`
+- `examples/reference/c17/linked_list.c` (pedagogical traditional C17,
+  hand-written documentation, **not** compiler output)
+
 The traditional C17 file uses untyped `malloc`/`realloc`/`free`; the E examples
 use the canonical `elib.memory` module (`memory.eh` / `memoire.eh`). Generated
 C17 is a separate artifact produced by `ec translate --to c`.

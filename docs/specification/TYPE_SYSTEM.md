@@ -310,7 +310,7 @@ distinguished.
 
 - Dynamic string ownership and allocation/deallocation (ADR-012 details).
 - Dynamic arrays/VLAs and pointer arrays.
-- Pointer fields and pointer/array default initialization.
+- Pointer arrays and implicit pointer/array default initialization.
 - Unions/enums/aliases (M09).
 - Pointer arithmetic, ordering and casts (`OQ-16`), beyond null equality.
 - Ownership/borrowing types and the deferred `MemorySize/Copy/Move/Fill` surface.

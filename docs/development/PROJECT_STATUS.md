@@ -1,9 +1,10 @@
 # Project Status
 
-**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-11
-**Branch of record for this work:** `feature/do013-dynamic-memory` from
-`cd290a7` (DO012 implementation `1a0dc24`; DO011 `7dd91df`; DO010 `12a8af1`;
-DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
+**Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
+**Branch of record for this work:** `feature/do014-recursive-structures` from
+`37d51a9` (DO013 implementation; DO012 implementation `1a0dc24`; DO011
+`7dd91df`; DO010 `12a8af1`; DO009 `537296a`; M07 `931157f`; M06 corrections
+`74b4d96`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -20,7 +21,9 @@ bounded reading/generation, 64-bit ABI verification, memory-model design) +
 DO012 (native ABI correction, bounded writer, block-scope lifetime fix,
 contextual null pointers, mandatory runtime null checks) + DO013 (nullness
 hardening, typed `elib.memory` allocation/release/reallocation, live registry
-and debug leak reporting).
+and debug leak reporting) + DO014 (canonical runtime identities, hash registry,
+deterministic fault injection, exact imports, recursive structures, pointer
+fields, aggregate provenance and linked-list examples).
 
 ## 1. Snapshot
 
@@ -35,11 +38,11 @@ and debug leak reporting).
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 79 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 94 native + 2 module-contract tests |
-| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013) | **Implemented** | `ec-ast` + `ec-parser`; 48 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013) | **Implemented (supported subset)** | `ec-types` (8 tests) + `ec-semantic` (125 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability, contextual nullness, memory-module resolution and typed allocation/release/reallocation checks |
-| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013) | **Implemented (supported subset)** | `ec-codegen` (38 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, bounded writer, null guards, memory runtime/registry lowering, source mapping |
-| Native execution | **Implemented and tested locally** | 94 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, allocation/reallocation/release, registry errors, leak reporting, runtime traps |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 101 native + 2 module-contract + 1 memory-fault + 1 list-fault tests |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014) | **Implemented** | `ec-ast` + `ec-parser`; 48 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (135 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability, contextual nullness, memory-module resolution, typed allocation/release/reallocation, recursive structures, pointer fields and aggregate provenance |
+| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014) | **Implemented (supported subset)** | `ec-codegen` (40 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, bounded writer, null guards, hash registry, memory runtime, forward typedefs, recursive layouts, source mapping |
+| Native execution | **Implemented and tested locally** | 101 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, allocation/reallocation/release, registry errors, leak reporting, pointer fields, recursive trees, shallow copies, linked lists, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
@@ -56,15 +59,15 @@ Quality gates — all passing locally at the DO013 implementation head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  461 tests PASS
+cargo test --workspace                                  484 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
 Test detail: 38 CLI integration, 3 CLI unit, 2 memory-module contract,
-94 native execution, 38 codegen unit, 12 diagnostics unit, 79 lexer unit,
-5 lexer parity, 48 parser unit, 9 parser bilingual parity, 125 semantic unit,
-8 type-table unit.
+1 memory-runtime fault, 1 linked-list fault, 101 native execution, 40 codegen
+unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 48 parser unit,
+9 parser bilingual parity, 135 semantic unit, 10 type-table unit.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -109,6 +112,32 @@ Test detail: 38 CLI integration, 3 CLI unit, 2 memory-module contract,
   memory cases.
 - Gates: 461 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
   run [`48760684468`](https://github.com/ansfidine/E-Language/actions/runs/48760684468) is green on Ubuntu, macOS and Windows at `6492834`.
+
+### DO014 — Memory architecture hardening and recursive structures (2026-12-12)
+
+- Canonical runtime `TypeIdentity` values replace recursive textual allocation
+  signatures; nominal structures remain distinct and recursive expansion is
+  eliminated.
+- Transactional open-addressing hash registry with tombstones, checked growth,
+  collision handling and pre-reallocation metadata preparation.
+- Internal deterministic fault injection for registry growth/rehash, user
+  allocation and user reallocation; tests cover preservation and consistency.
+- Exact `memoire.eh`/`memory.eh` standard-library imports; path-prefixed
+  near-misses no longer resolve implicitly.
+- `elib/memory/module.toml` is the single authoritative contract, embedded at
+  compiler build time.
+- Pointer provenance through calls hardened for direct and aliased
+  pointer-to-pointer mutation.
+- Typed pointer fields, self-referencing structures and mutually recursive
+  structures; by-value forward references and recursive value layouts rejected.
+- Explicit pointer-field initialization; implicit default construction of
+  pointer-containing aggregates remains rejected.
+- Aggregate pointer provenance across copies, parameters, returns, branches,
+  loops, aliases, heap/caller storage and calls.
+- Shallow-copy semantics and native recursive layout/code generation preserved.
+- Bilingual linked-list examples plus pedagogical traditional C17; allocation
+  failure cleanup verified at the first, second and third allocation.
+- Gates: 484 tests, fmt, clippy, build and sanitizers locally.
 
 ## 2. Delivered in this cycle
 
@@ -577,11 +606,12 @@ main native/library limitations. Remaining OQs stay open.
   not implemented; `lib.eh` is not required for basic programs.
 - Null pointers, null assignment/equality, typed null arguments/returns, static
   definite-null rejection, mandatory runtime guards, `elib.memory` allocation,
-  release, typed reallocation and registry checks are implemented. Pointer
-  arithmetic/indexing, ordering, casts, void pointers, general pointer
-  equality, pointer fields, pointer arrays, dynamic arrays and general generics
-  are not implemented. Direct and block-scoped local-address escapes are
-  rejected; indirect/dangling lifetime safety is not claimed.
+  release, typed reallocation, registry checks, typed pointer fields,
+  self/mutually recursive structures and shallow aggregate copies are
+  implemented. Pointer arithmetic/indexing, ordering, casts, void pointers,
+  general pointer equality, pointer arrays, dynamic arrays and general generics
+  are not implemented. Aggregate pointer provenance rejects known local-address
+  escapes; complete interprocedural lifetime safety is not claimed.
 - The parser has a 96-level nesting guard; semantic tests cover large tables and
   deterministic analysis. Resource-exhaustion safety is not formally proven;
   fuzzing and memory-limit harnesses remain future work.

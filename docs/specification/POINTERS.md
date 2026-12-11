@@ -138,6 +138,14 @@ functions:
 - Simplified-loop counters are read-only; taking their address is rejected with
   `E-T0042` so the read-only contract cannot be bypassed (`ADR-035`).
 
+## 4.1 Pointer fields (implemented)
+
+Structures may declare typed pointer fields, including self and mutually
+recursive references. Pointer fields require explicit null or compatible-pointer
+initialization; implicit default construction is rejected. Field access,
+assignment and addressability use the existing pointer syntax. Copies are
+shallow. See ADR-048/049/050.
+
 ## 5. Memory management (implemented)
 
 Dynamic memory is implemented in DO013 through the canonical `elib.memory`

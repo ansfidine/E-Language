@@ -103,8 +103,8 @@ ec_array_12 ec_fn_make_4(void) {
 
 ## 6. Not covered
 
-- pointer fields, arrays of pointers and pointer default initialization (null
-  itself is implemented);
+- pointer arrays and implicit pointer-field default initialization (typed
+  pointer fields and explicit null/pointer initialization are implemented);
 - dynamic arrays/VLAs; dynamic allocation/release is implemented through
   `elib.memory` and does not change aggregate layout;
 - pointer arithmetic and array-to-pointer decay;

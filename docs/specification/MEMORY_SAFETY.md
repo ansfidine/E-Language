@@ -86,6 +86,18 @@ release. Sanitizer success does not prove complete temporal memory safety.
 - Reallocation failure preserves the original allocation in the registry.
 - The registry is active in debug and release.
 
+## 4.1 Pointer-containing aggregates
+
+- Pointer fields require explicit null or compatible-pointer initialization.
+- Implicit default construction of a pointer-containing aggregate is rejected.
+- Pointer fields are shallow-copied; no hidden allocation, release or ownership
+  transfer occurs.
+- Aggregate pointer provenance rejects known local-address escapes through
+  returns, copies, branches, loops, aliases, parameters and heap/caller storage.
+- Heap allocation does not initialize pointer fields.
+- Reallocation does not repair self-references or links to a moved allocation.
+- Pointer arrays and pointer arithmetic remain deferred.
+
 ## 5. Guarantees and non-guarantees
 
 Guaranteed for the implemented subset:
