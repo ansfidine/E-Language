@@ -1,8 +1,9 @@
-# Bilingual Keyword and Vocabulary Registry — v0.4
+# Bilingual Keyword and Vocabulary Registry — v0.5
 
 **Status:** DO009 §30–§31 audit. Case sensitivity is approved and enforced.
-Simplified-loop vocabulary and execution contract are approved and implemented
-(ADR-035).
+Simplified-loop vocabulary is implemented (ADR-035). DO012 moves `nul`/`null`
+to implemented reserved vocabulary; the approved memory-library names remain
+ELib APIs, not keywords.
 **Machine-readable registry:** `compiler/lexer/src/keywords.rs` — one
 centralized `REGISTRY` table. There is no second keyword dictionary.
 **Lexical matching:** exact, case-sensitive string equality in the active
@@ -183,7 +184,7 @@ until the relevant milestone.
 
 | French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
 |---|---|---|---|---|---|---|
-| `nul` | `null` | `TokenKind::Null` | global | reserved | OQ-17 | Null semantics pending. |
+| `nul` | `null` | `TokenKind::Null` | global | reserved | DO012 | Contextual pointer literal; implemented. `Null`/`NUL` are ordinary identifiers. |
 | `choisir` | `switch` | `TokenKind::Switch` | global | reserved | M06+ | Switch deferred. |
 | `cas` | `case` | `TokenKind::Case` | global | reserved | M06+ | Switch deferred. |
 | `defaut` | `default` | `TokenKind::Default` | global | reserved | M06+ | Switch deferred. |
@@ -215,13 +216,13 @@ them. They are excluded from capitalization suggestions.
 | `virtuel` | `virtual` | semantic: virtual member | proposed | future | proposed | v2.0 | Ordinary identifier. |
 | `redefinir` | `override` | semantic: override modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
 | `statique` | `static` | semantic: static storage modifier | proposed | future | proposed | v2.0 | Ordinary identifier. |
-| `MemoireAllouer` | `MemoryAllocate` | intrinsic: memory allocate | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireReallouer` | `MemoryReallocate` | intrinsic: memory reallocate | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireLiberer` | `MemoryFree` | intrinsic: memory free | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireTaille` | `MemorySize` | intrinsic: memory size | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireCopier` | `MemoryCopy` | intrinsic: memory copy | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireDeplacer` | `MemoryMove` | intrinsic: memory move | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
-| `MemoireRemplir` | `MemoryFill` | intrinsic: memory fill | proposed intrinsic | future | proposed | Phase 4 | Ordinary identifier. |
+| `MemoireAllouer` | `MemoryAllocate` | library API: memory allocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireReallouer` | `MemoryReallocate` | library API: memory reallocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireLiberer` | `MemoryFree` | library API: memory free | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireTaille` | `MemorySize` | library API: memory size | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireCopier` | `MemoryCopy` | library API: memory copy | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireDeplacer` | `MemoryMove` | library API: memory move | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
+| `MemoireRemplir` | `MemoryFill` | library API: memory fill | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier until the memory module is implemented. |
 
 ## 10. Directives — approved syntax, not keyword tokens
 

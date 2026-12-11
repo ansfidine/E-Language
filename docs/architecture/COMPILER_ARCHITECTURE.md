@@ -144,7 +144,7 @@ casually.
 | `E-P0102` | Data-structure declaration not supported yet |
 | `E-P0103` | Constant declaration not supported yet |
 | `E-P0104` | `lire`/`read` statement not supported yet |
-| `E-P0105` | Boolean/null literal not supported yet |
+| `E-P0105` | Reserved; null literals are now supported (DO012) |
 | `E-P0106` | Binary operator not supported yet (precedence pending) |
 | `E-P0107` | Reserved (floating-point literals are now supported) |
 | `E-P0108` | Top-level declaration not supported (OQ-12) |
@@ -214,9 +214,14 @@ lexer/parser catalogs. M04.2 checks constants; M05 enforces runtime behavior.
 | `E-R0007` | Signed minimum remainder by `-1` |
 | `E-R0008` | Unary integer negation overflow |
 | `E-R0009` | Out-of-range or non-finite explicit conversion |
+| `E-R0010` | Array index out of bounds |
+| `E-R0011` | Invalid simplified-loop step |
+| `E-R0012` | Null pointer dereference |
 
 Runtime messages are localized from the source language (`@lang fr/en`), carry
-the original EC file/line, and terminate with status `1`. Native compiler
+the original EC file/line, and terminate with status `1`. Null guards are
+emitted for every dereference in debug and release builds; they are ordinary
+runtime calls, not removable debug assertions. Native compiler
 failures use the `E-R` namespace in the report/CLI but are not program traps.
 
 ### 5.3 Rendering

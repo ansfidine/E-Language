@@ -9,11 +9,13 @@
    arithmetic (+ - * / %), unary + -, function calls, explicit conversions,
    comparisons, logical operators, control flow, fixed-size arrays, nominal
    structures, positional initializer lists, indexing and member access,
-   case-sensitive vocabulary, simplified range iteration (`boucle`/`loop`) and
-   checked step/range lowering.
-   Bitwise operators, constants, read, file writing, null, unions, enums, aliases,
+   case-sensitive vocabulary, simplified range iteration (`boucle`/`loop`),
+   checked step/range lowering and contextual null pointers (`nul`/`null`,
+   DO012).
+   Bitwise operators, constants, read, file writing, unions, enums, aliases,
    pointer arithmetic and aggregate function boundaries are rejected explicitly.
-   Runtime overflow, bounds and step checks and code generation are M05/M07/DO009.
+   Runtime overflow, bounds, step and null checks and code generation are
+   M05/M07/DO009/DO012.
 
    Basic programs require no include and `lib.eh` is optional (ADR-018). The
    ELib Prelude is automatically available. Quoted include paths and module
@@ -218,6 +220,7 @@ primary             = integer_literal
                     | float_literal
                     | string_literal
                     | character_literal
+                    | null_literal
                     | ( "vrai" | "true" | "faux" | "false" )
                     | identifier, [ "(", [ argument_list ], ")" ]
                     | conversion_expression
@@ -261,6 +264,7 @@ integer_literal      = digit, { digit } ;                     (* APPROVED *)
 float_literal        = digit, { digit }, ".", digit, { digit } ;  (* APPROVED *)
 string_literal       = '"', { string_char | escape }, '"' ;
 character_literal    = "'", ( character | escape ), "'" ;
+null_literal         = "nul" | "null" ;                        (* DO012, contextual pointer type *)
 
 escape               = "\", ( "n" | "t" | "r" | "\" | '"' | "'" | "0" ) ;
                                                               (* PROPOSED; ADR-009 *)

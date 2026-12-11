@@ -1,20 +1,21 @@
 # ADR-040: Null pointer semantics
 
-- **Status:** **Proposed** — owner approval required; not implemented
+- **Status:** **Approved and implemented (DO012)** — pointer defaults remain pending
 - **Date:** 2026-12-12
 - **Related:** ADR-005, ADR-024, ADR-039
 
-## Proposed decision
+## Decision
 
 - `nul`/`null` is contextually typed as any pointer type.
 - It is not an integer zero, boolean false, or empty string.
 - Pointer equality with null is allowed (`==`, `!=`); pointer ordering and
   pointer arithmetic remain unsupported.
-- `PointerValue(null)` is rejected at compile time when statically known;
-  non-constant null dereference should abort with a localized runtime
-  diagnostic when checks are enabled.
-- Pointer fields (once approved) default to null; local pointer declarations
-  still require an initializer unless defaults are separately approved.
+- `PointerValue(null)` is rejected at compile time when statically known.
+- Every other dereference carries a mandatory runtime null check in debug and
+  release builds (`E-R0012`), with file/line and localized wording.
+- Null lowers to standard C17 `NULL`.
+- Pointer fields and local implicit defaults remain **pending**; this ADR does
+  not approve silent default initialization.
 - Null may cross function boundaries; callees must check before dereference.
 - No implicit conversion from integers/strings to pointers.
 
@@ -48,17 +49,24 @@ if (ptr == NULL) {
 }
 ```
 
-These examples are proposals, not implemented functionality.
+These examples are implemented. French `nul` and English `null` are the same
+canonical token; `Null`, `NUL` and `Nul` are ordinary identifiers.
+
+## Resolved decisions
+
+- Generated representation: `NULL` (no integer-to-pointer conversion).
+- Equality: `==` and `!=` only, with one typed pointer operand.
+- Runtime checks: mandatory in debug and release; no check elimination in DO012.
+- Static rejections: definite null and null-to-null/ordering comparisons.
 
 ## Open questions
 
-- Null representation in generated C (`NULL` vs typed null constant).
-- Whether pointer equality is allowed beyond null comparisons.
 - Default pointer initialization in locals and pointer fields.
-- Runtime check policy and its overhead.
+- Pointer equality between two non-null pointers.
 - Interaction with FFI nullability.
 
 ## Consequences
 
-Null enables safe allocation failure and optional pointers, but requires
-explicit typing/comparison rules and runtime behavior before implementation.
+Null enables allocation-failure handling and optional pointers. The approved
+typing, comparison and mandatory runtime-check rules are implemented; pointer
+defaults and general pointer equality remain open.

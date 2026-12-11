@@ -25,12 +25,15 @@ concepts to learn.
 > function calls, fixed-size arrays, nominal structures, nested aggregates,
 > checked array bounds, aggregate by-value parameters/returns and copying,
 > named structure initialization, addressable fields/elements, checked
-> simplified range iteration (`boucle`/`loop`) and the integer ELib Prelude.
+> simplified range iteration (`boucle`/`loop`), contextual null pointers
+> (`nul`/`null`) with mandatory dereference checks, and the integer ELib
+> Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, dynamic arrays, unions/enums, pointer fields, dynamic
-> strings, file I/O, include resolution, floating-point ranges and general
-> pointer operations remain future milestones.
+> Switch statements, dynamic allocation/release, dynamic arrays, unions/enums,
+> pointer fields, arrays of pointers, dynamic strings, file I/O, include
+> resolution, floating-point ranges and general pointer operations (arithmetic,
+> ordering, casts) remain future milestones.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -46,6 +49,8 @@ concepts to learn.
   no mandatory garbage collector.
 - C concepts are preserved: pointers remain pointers, memory remains memory.
   Their *syntax* is simplified, never hidden.
+- Null is a normal pointer value. Every dereference is checked in debug and
+  release builds; allocation and release remain explicit future ELib work.
 - Every feature ships with automated tests in both language modes.
 
 ## Bilingual by design
@@ -167,11 +172,12 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [M08 simplified iteration record](docs/development/M08_SIMPLIFIED_LOOPS.md) | `boucle`/`loop` grammar, scope, overflow safety and evidence |
 | [DO010 integration plan](docs/development/INTEGRATION_PLAN_DO010.md) | Correctness recovery, aggregate completion and milestone reconciliation |
 | [Aggregate ABI](docs/development/AGGREGATE_ABI.md) | Native array/struct value representation, by-value ABI and layout checks |
-| [Memory model (proposed)](docs/architecture/MEMORY_MODEL.md) | Storage durations, pointer classes, ownership, null and aliasing design |
-| [Memory safety policy (proposed)](docs/specification/MEMORY_SAFETY.md) | Compile-time/runtime/debug/unsupported boundaries |
-| [Memory library (proposed)](docs/architecture/MEMORY_LIBRARY.md) | Proposed `memoire.eh`/`memory.eh` surface and allocation alternatives |
+| [Memory model](docs/architecture/MEMORY_MODEL.md) | Storage durations, ordinary pointers, null, aliasing and deferred allocation |
+| [Memory safety policy](docs/specification/MEMORY_SAFETY.md) | Implemented null protection and compile-time/runtime boundaries |
+| [Memory library](docs/architecture/MEMORY_LIBRARY.md) | Approved `memoire.eh`/`memory.eh` surface; DO013 implementation plan |
+| [DO012 technical report](docs/development/DO012_TECHNICAL_REPORT.md) | Null semantics, ABI corrections, resource bounds and evidence |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; ADR-039…044 proposed) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -196,8 +202,8 @@ Directories are added progressively — no empty placeholder crates.
 
 `examples/fr/` and `examples/en/` contain executable programs, including Hello
 World, types, functions, arithmetic/Prelude, traditional loops, simplified
-iteration, aggregate by-value examples and bilingual student-management
-programs. `examples/reference/` keeps only future programs that still
+iteration, aggregate by-value examples, null pointers and bilingual
+student-management programs. `examples/reference/` keeps only future programs that still
 require unapproved features or imports.
 
 ## Building and using `ec`
@@ -220,6 +226,7 @@ cargo run -p ec-cli -- run examples/en/arithmetic.e
 cargo run -p ec-cli -- run examples/en/factorial.e
 cargo run -p ec-cli -- run examples/en/fibonacci.e
 cargo run -p ec-cli -- run examples/en/control_flow.e
+cargo run -p ec-cli -- run examples/en/null_pointers.e
 cargo run -p ec-cli -- translate examples/en/hello.e --to c
 ```
 
@@ -246,14 +253,14 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, dynamic
-arrays/VLAs, unions/enums/aliases, pointer fields, dynamic strings, file I/O,
-include/module resolution, pointer arithmetic/casts/null, floating-point
-ranges, aggregate parameters/returns, general pointer-lifetime analysis,
-overloads, generics, debugger and package manager. Dynamic allocation, null
-pointers, pointer fields/arithmetic and dynamic arrays are design proposals
-only; they are not implemented. Direct return of a local address (including
-fields/elements) is rejected; indirect pointer escape is not covered by a
-memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
+allocation/release, dynamic arrays/VLAs, unions/enums/aliases, pointer fields,
+arrays of pointers, dynamic strings, file I/O, include/module resolution,
+pointer arithmetic/ordering/casts, general pointer-to-pointer equality,
+floating-point ranges, general pointer-lifetime analysis, overloads, generics,
+debugger and package manager. Null pointers and mandatory null dereference
+checks **are** implemented. Direct and block-scoped local-address escapes are
+rejected; indirect pointer escape and dangling/freed pointers are not covered
+by a complete memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).
 
 ## Governance

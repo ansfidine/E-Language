@@ -1,9 +1,9 @@
-# E Language Pointers — v0.2 (M07 aggregate integration)
+# E Language Pointers — v0.3 (DO012 null pointers)
 
-**Status:** Approved syntax and intrinsic semantics (ADR-005). Implementation
-is scheduled after the initial compiler milestone; full pointer support may be
-implemented after the first end-to-end compiler milestone per the Master
-Specification §6.
+**Status:** Approved syntax and intrinsic semantics (ADR-005); implemented
+through DO012 for typed pointers, addressability, local-lifetime checks, null
+equality and mandatory null-dereference guards. Pointer arithmetic, ordering,
+casts, pointer fields and dynamic allocation remain pending.
 
 Pointers are a **fundamental feature**. E simplifies pointer *syntax* without
 removing the concept of memory addresses.
@@ -92,10 +92,11 @@ definir entier n = PointeurValeur(ptr);   // read through the pointer
 ```
 
 - **Errors:** applying it to a non-pointer is a type error.
-- **Null pointers:** dereferencing `nul` is undefined behavior; the compiler
-  should emit an educational diagnostic where it can be detected statically
-  (planned).
-- **C lowering:** `*p`.
+- **Null pointers:** a statically definite null dereference is rejected
+  (`E-T0049`); every other dereference emits a mandatory runtime guard
+  (`E-R0012`) in debug and release builds. The check runs before the native
+  load/store and reports the source file/line.
+- **C lowering:** an explicit `ec_null_check` guard followed by `*p`.
 
 ### 3.3 Builtin status
 
@@ -126,25 +127,32 @@ functions:
 - `PointerValue(pointer).field` reads and writes a structure member through a
   pointer and participates in expression/assignment typing.
 - Structures and arrays may be local values; pointer fields, arrays of pointers
-  and array-to-pointer decay are deferred because null-pointer initialization is
-  not defined.
+  and array-to-pointer decay remain deferred because pointer default
+  initialization is not approved. Null pointers themselves are implemented.
 - A pointer to a local structure is still subject to the local-escape rules:
   returning it from the declaring function is rejected.
-- Pointer arithmetic, pointer comparisons, casts and null pointers remain
-  unsupported. Array indexing is checked separately and does not create a
-  pointer.
+- Null equality/inequality (`==`, `!=`) with one typed pointer operand is
+  implemented. Pointer ordering, pointer-to-pointer equality and all pointer
+  arithmetic remain unsupported. Array indexing is checked separately and does
+  not create a pointer.
 - Simplified-loop counters are read-only; taking their address is rejected with
   `E-T0042` so the read-only contract cannot be bypassed (`ADR-035`).
 
 ## 5. Memory management (future)
 
-Manual memory management arrives in Phase 4 (Master Specification §10) with
-proposed intrinsics such as `MemoireAllouer` / `MemoryAllocate`. That vocabulary
-is **proposed**, not approved (`OQ-22`). No garbage collector is planned.
+Dynamic allocation is approved for a later milestone (DO013) with typed
+element-count allocation `MemoireAllouer<T>(count)` / `MemoryAllocate<T>(count)`
+and explicit `MemoireLiberer` / `MemoryFree`. These are ELib API names, not
+language keywords, and are **not implemented in DO012**. No garbage collector,
+reference counting or mandatory ownership type is planned.
 
-Educational diagnostics planned for Phase 4:
+Implemented null protection:
 
-- null dereference (where statically detectable),
+- statically definite null dereference (`E-T0049`);
+- dynamic null dereference (`E-R0012`, debug and release).
+
+Future allocation diagnostics (DO013+):
+
 - uninitialized pointers,
 - double free, use after free,
 - memory leaks (tooling-assisted),
@@ -169,6 +177,7 @@ Educational diagnostics planned for Phase 4:
 | Local-address aliases and nested-pointer aliases | Rejected (`E-T0010`, ADR-024) |
 | Inner-scope address stored in outer-scope pointer | Rejected (`E-T0010`, ADR-024) |
 | Caller-owned/parameter pointer returned | Allowed |
-| Pointer arithmetic, comparisons, casts, null pointers, dynamic allocation | Not approved/implemented |
+| Null declaration/assignment/equality, static rejection, runtime guard | Implemented (DO012) |
+| Pointer arithmetic, ordering, casts, general pointer equality, dynamic allocation | Not implemented |
 | Array element/field address-of, pointer arithmetic over aggregates | Deferred (M07) |
 | Branch-sensitive/arbitrary indirect escape, general lifetime safety | Not proven; no safety claim |

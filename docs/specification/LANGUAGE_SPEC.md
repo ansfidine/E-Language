@@ -1,8 +1,8 @@
-# E Language Specification — v0.5 (draft)
+# E Language Specification — v0.6 (draft)
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.3 — M05 hardening + M06 structured control flow implemented (pre-alpha).
+**Status:** Draft v0.6 — DO012 contextual null pointers and mandatory runtime checks implemented (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -117,14 +117,14 @@ ident_continue = letter | digit | "_" ;
 | String | `"Ansfidine"` | UTF-8; escapes per ADR-009 |
 | Character | `'A'`, `'\n'`, `'😀'` | Exactly one Unicode scalar value (ADR-011/018) |
 | Boolean | `vrai` / `true`, `faux` / `false` | Keyword literals |
-| Null | `nul` / `null` | Null pointer literal; typing PENDING (`OQ-17`) |
+| Null | `nul` / `null` | Contextually typed pointer literal; implemented in DO012 (ADR-040) |
 
 Escapes per ADR-009: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`. An unknown escape
 is an error (`E-L0203`) and the literal is kept best-effort for error recovery.
 
-Strings are immutable UTF-8 with explicit byte length (ADR-012). Dynamic
-allocation/ownership remains PENDING; only literals and literal-initialized
-variables are supported in M04.2.
+Strings are immutable UTF-8 with explicit byte length (ADR-012). Only literals
+and literal-initialized variables are implemented; dynamic string allocation
+remains pending.
 
 ### 4.5 Directives
 
@@ -217,9 +217,10 @@ struct Student { integer id; integer scores[3]; }
 ```
 
 Fields may be primitive types, strings, fixed arrays or previously declared
-structures. Pointer fields are rejected until null-pointer semantics exist
-(`E-T0031`). Structures and fixed arrays are by-value types and may be passed
-and returned by value (ADR-036).
+structures. Pointer fields remain rejected (`E-T0031`) because pointer-field
+default initialization is not approved, even though null pointers themselves
+are implemented. Structures and fixed arrays are by-value types and may be
+passed and returned by value (ADR-036).
 
 The following previously explored forms are **rejected** and MUST NOT be
 implemented:
@@ -312,9 +313,9 @@ rejected. Curly braces are mandatory. `switch`/`case` remain deferred.
 aggregates, positional initializer lists, aggregate default initialization,
 field/index access and checked bounds are parsed, typed and lowered to C17.
 Array assignment/copy, array parameters/returns, structure parameters/returns
-and addressable fields/elements are implemented (DO010). Pointer fields,
-pointer arithmetic/null, dynamic arrays and floating-point ranges remain
-deferred.
+and addressable fields/elements are implemented (DO010). Null pointers are
+implemented (DO012); pointer fields, pointer arithmetic, dynamic arrays,
+pointer comparison beyond null and floating-point ranges remain deferred.
 
 **DO009 simplified iteration:** `boucle`/`loop` is a native range construct,
 not a library function or textual substitution. Endpoints are inclusive; the
@@ -392,11 +393,20 @@ through C17 helpers and terminates with a localized `E-R` diagnostic.
 Integer division truncates toward zero; the remainder sign follows the dividend.
 Floating-point division by zero follows IEEE-754 (ADR-011), not the integer rule.
 
-Bitwise operators, shifts, pointer arithmetic/null, unions, enums and
-assignment expressions are **not implemented**; they are rejected explicitly.
+Bitwise operators, shifts, pointer arithmetic, pointer ordering, unions, enums
+and assignment expressions are **not implemented**; they are rejected
+explicitly. Null pointers and null equality/inequality are implemented.
 `switch`/`case` remain deferred. Chained comparison intent is not supported;
 `a < b < c` is rejected by type checking. Array indexing and structure member
 access are implemented (M07); aggregate function boundaries remain deferred.
+
+**Null pointers (DO012, ADR-040):** `nul`/`null` is one canonical literal, typed
+only by a surrounding pointer context. `Pointer<T> p = null`, pointer
+assignment, `p == null`, `null != p`, null arguments and null returns are
+implemented. Null-to-null comparison, null ordering, null arithmetic, integer
+zero as a pointer and implicit pointer/boolean conversion are rejected. Every
+dereference carries a mandatory runtime check (`E-R0012`) in debug and release;
+statically definite null dereferences are rejected (`E-T0049`).
 
 **Conversion policy (ADR-014):** value-preserving implicit widening only; explicit
 conversion for narrowing, float→integer (truncates toward zero, validates the
@@ -449,9 +459,9 @@ and detailed in `TYPE_SYSTEM.md`:
 M07 implements fixed-size arrays, nominal structures, nested aggregates,
 positional initialization, default aggregate initialization, checked indexing
 and member access. Still pending: dynamic string ownership/allocation, unions,
-enums, aliases, null-pointer semantics, pointer arithmetic, array/aggregate
-function ABI, general conversion matrices for strings/pointers, dynamic arrays
-and pointer fields.
+enums, aliases, pointer arithmetic, general pointer comparisons, dynamic
+arrays, arrays of pointers and pointer fields. Array/structure function
+boundaries and aggregate ABI are implemented.
 
 ## 12. Bilingual semantics
 

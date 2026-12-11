@@ -41,7 +41,7 @@ traditional C-style casts are not an alternative public syntax.
 
 - Any narrowing conversion listed above.
 - Conversions between `booleen`/`boolean` and numeric types.
-- Conversions between pointer types (except the future `nul` rule, `OQ-17`).
+- Conversions between pointer types (null is contextually typed only; there is no general pointer cast).
 
 ## Approved conversion syntax
 

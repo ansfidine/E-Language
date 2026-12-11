@@ -1,6 +1,6 @@
 # ADR-038: Aggregate correctness, layout limits and compiler resource bounds
 
-- **Status:** **Approved and implemented** — Development Order 010 §3, §4
+- **Status:** **Approved and implemented** — DO010; corrected and extended in DO012
 - **Date:** 2026-12-12
 - **Related:** ADR-031, ADR-033, ADR-036, ADR-037
 
@@ -38,14 +38,18 @@ evaluation order.
 
 - `TypeTable` computes native size/alignment with natural alignment and padding,
   checked arithmetic, recursive aggregate support and a structure nesting cap.
-- Generated structures carry `_Static_assert` size/offset verification.
+- Generated structures carry `_Static_assert` size/alignment/offset verification.
+- Generated array wrappers carry size, alignment and data-offset assertions.
+- The authoritative 64-bit native layout is used for pointers, `size_t` and
+  strings; host `usize` is never used to derive language layout.
 - Per-aggregate limit: 64 KiB.
 - Cumulative local/temporary storage per function: 256 KiB (`E-C0009`).
   This counts declared parameters, explicit locals, compiler temporaries and
   aggregate copies emitted in the function. It is **not** a stack-safety
   guarantee: recursion, nested calls, ABI-generated spill slots, native
   compiler stack overhead and OS stack limits can still exhaust the stack.
-- Generated C text per translation unit: 64 MiB (`E-C0010`).
+- Generated C text per translation unit: 64 MiB (`E-C0010`), enforced while
+  writing through a shared bounded writer, not after assembling the output.
 - Source file size: 16 MiB.
 - The CLI still uses an explicit 16 MiB worker stack, but correctness no longer
   depends on it alone.

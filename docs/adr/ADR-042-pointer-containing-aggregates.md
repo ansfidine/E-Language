@@ -1,16 +1,20 @@
 # ADR-042: Pointer-containing structures and recursive types
 
-- **Status:** **Proposed** — owner approval required; not implemented
+- **Status:** **Copy contract approved; implementation deferred** (outside DO012)
 - **Date:** 2026-12-12
 - **Related:** ADR-032, ADR-036, ADR-039, ADR-040
 
-## Proposed decision
+## Approved decision
 
 - Structure fields may be pointers to primitives, structures or the same
   structure for recursive links.
 - Self-reference is allowed only through pointers, never by-value cycles.
-- Pointer fields default to null (subject to ADR-040 approval); explicit
-  initialization remains recommended.
+- Pointer fields are copied shallowly: pointer values are copied, pointed-to
+  objects are not copied, ownership does not transfer and no hidden allocation
+  or release occurs.
+- Pointer-field default initialization, pointer arrays, recursive validation
+  and lifetime analysis across aggregate copies remain **pending**. Pointer
+  fields and arrays of pointers remain rejected by the implemented compiler.
 - Layout uses pointer size/alignment; recursive layout validation stops at a
   pointer boundary.
 - Aggregate assignment is shallow: pointer values are copied; pointed-to
@@ -22,9 +26,9 @@
 
 ## Consequences
 
-Linked lists/trees become possible without changing by-value aggregate
-semantics, but ownership and null rules must be approved first. Pointer fields
-remain rejected until then.
+The approved copy contract preserves ordinary value semantics. Pointer fields
+and pointer arrays remain unimplemented and rejected until a later authorized
+milestone.
 
 ## Non-goals
 

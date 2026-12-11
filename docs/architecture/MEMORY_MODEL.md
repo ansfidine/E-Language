@@ -1,8 +1,8 @@
-# E Language Memory Model — Proposed Architecture (DO011)
+# E Language Memory Model — Approved direction (DO012)
 
-**Status:** Proposed for owner approval. **No dynamic-memory feature described
-here is implemented.** Existing automatic storage, aggregate values, borrowed
-pointers and addressability remain the implemented subset.
+**Status:** Owner-approved direction. Automatic storage, aggregate values,
+ordinary pointers, addressability and null-pointer semantics are implemented.
+Dynamic allocation and release remain **deferred to DO013**.
 
 ## 1. Design principles
 
@@ -21,10 +21,10 @@ pointers and addressability remain the implemented subset.
 | Automatic | Function/block activation | Implemented |
 | Static/immutable string storage | Program lifetime | Implemented for literals |
 | Aggregate value storage | Containing object lifetime | Implemented |
-| Dynamically allocated | Allocation → explicit free (or leak) | **Proposed** |
+| Dynamically allocated | Allocation → explicit free (or leak) | **Deferred (DO013)** |
 | Borrowed pointer target | Target object's lifetime | Partially checked |
-| Owning pointer | Owner-defined | **Proposed** |
-| Null pointer | No object | **Proposed** |
+| Owning pointer | Optional programming responsibility, not a type | **Not mandatory** |
+| Null pointer | No object | **Implemented (DO012)** |
 | Invalid/expired pointer | Not valid | Statically detectable cases rejected; runtime checks proposed |
 
 ### 2.1 Automatic storage
@@ -50,49 +50,54 @@ Dynamic storage requires explicit allocation and deallocation. It never happens
 implicitly: aggregate copies, assignment, parameters and returns copy values;
 they do not allocate.
 
-## 3. Pointer classes
+## 3. Pointer model
 
-| Class | Meaning | Current status |
+`Pointeur<T>`/`Pointer<T>` is a single ordinary pointer type. There are no
+mandatory owning/borrowed pointer types, no mandatory move operation, no borrow
+checker, no automatic reference counting and no hidden release. Ownership is a
+documented responsibility.
+
+| Property | Meaning | Current status |
 |---|---|---|
-| Borrowed pointer | Non-owning reference; target outlives use | Implemented syntax, conservative checks |
-| Owning pointer | Responsible for freeing target | Proposed |
-| Null pointer | Points to no object | Proposed |
-| Invalid/expired | Target lifetime ended or freed | Limited static detection; optional runtime checks proposed |
+| Address + provenance | Where the pointer came from | Conservative static analysis |
+| Nullness | Whether it currently refers to no object | Implemented static refinement + mandatory runtime check |
+| Null pointer | Points to no object | Implemented (`nul`/`null`) |
+| Invalid/expired | Target lifetime ended or freed | Limited static detection; no complete guarantee |
 
-A pointer value carries an address and a provenance class. Provenance is used
-for diagnostics and escape rejection, not as a formal refinement type.
+Provenance and nullness are separate. A non-null pointer may still be invalid,
+dangling or expired.
 
 ## 4. Aliasing
 
 - Multiple borrowed pointers may alias one object.
 - Mutation through one alias is visible through others.
-- Aggregate assignment copies values; pointers inside aggregates (once
-  approved) are copied shallowly.
-- Owning aliases must be unique; creating a second owner requires an explicit
-  move operation.
-- No implicit deep copy and no hidden reference counting.
+- Aggregate assignment copies values; pointer fields, once approved, are copied
+  shallowly. Pointed-to objects are not copied or freed.
+- There is no mandatory unique-owner rule, move operation or hidden reference
+  counting in ordinary pointer semantics.
+- No implicit deep copy and no implicit release.
 
-## 5. Ownership and transfer
+## 5. Ownership and release
 
-Proposed operations:
+Ownership is not encoded in `Pointer<T>`. A future ELib memory API will provide
+explicit allocation and release; the approved names are `MemoryAllocate`,
+`MemoryReallocate`, `MemoryFree`, `MemorySize`, `MemoryCopy`, `MemoryMove` and
+`MemoryFill` (French equivalents in ADR-041). Freeing null is a no-op. Invalid,
+interior, repeated and dangling release behavior remains a DO013 proposal.
+No operation in this section is implemented yet, except that null exists and
+can be assigned or compared.
 
-- `move(pointer)` → transfers ownership, invalidates the source binding;
-- `borrow(pointer)` → creates a non-owning pointer;
-- explicit `free(owner)` → ends the allocation lifetime;
-- copying an owning pointer is rejected unless explicitly moved or cloned.
+## 6. Null pointers (implemented)
 
-No operation is approved or implemented yet. The syntax above is illustrative.
+ADR-040 is implemented for explicit null initialization, assignment, equality
+and inequality, arguments and returns:
 
-## 6. Null pointer proposal
-
-`nul`/`null` is already reserved. Proposed semantics are in ADR-040:
-
-- contextually typed as any pointer type;
-- pointer equality with null only (`==`, `!=`);
-- `PointerValue(null)` is rejected statically when known, otherwise a runtime
-  diagnostic if checks are enabled;
-- pointer fields default to null (subject to approval);
-- null is distinct from an empty string and from zero integers.
+- one canonical `nul`/`null` token, contextually typed as a pointer;
+- `PointerValue(null)` is rejected statically when known (`E-T0049`);
+- every other dereference runs a mandatory `ec_null_check` (`E-R0012`) in debug
+  and release;
+- null is distinct from an empty string and from zero integers;
+- pointer-field and uninitialized-pointer defaults remain **pending**.
 
 ## 7. Failure and diagnostics
 

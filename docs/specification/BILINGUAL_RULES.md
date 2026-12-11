@@ -3,8 +3,8 @@
 **Status:** Approved architecture (ADR-003, Master Specification §5).
 **Implementation status:** lexer token parity, parser/AST parity, M04.1
 symbol-resolution parity, M04.2 type/acceptance parity and DO009 case-sensitive
-registry/iteration parity are implemented and test-enforced for the supported
-subset.
+registry/iteration parity and DO012 null-pointer parity are implemented and
+test-enforced for the supported subset.
 
 ## 1. The parity contract
 
@@ -83,6 +83,7 @@ For every language feature, both modes need:
 | Positive (accepted, expected output/C) | required | required |
 | Negative (rejected, expected diagnostic code) | required | required |
 | Type/acceptance parity | compared against the other mode | compared against the other mode |
+| Null parity | `nul` → one canonical null node | `null` → the same canonical null node; `Null`/`NUL` remain identifiers |
 
 Shared fixtures live in `tests/lexer/fixtures/{fr,en}/` (token parity),
 `tests/parser/fixtures/{fr,en}/` (canonical AST parity) and semantic unit tests

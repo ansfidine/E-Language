@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 012 (null pointers and compiler hardening)
+
+### Added
+
+- Contextual `nul`/`null` pointer literal: declaration, assignment,
+  `==`/`!=` with a typed pointer, typed arguments and pointer returns.
+- Conservative static nullness refinement through branches and short-circuit
+  expressions, with `E-T0047`–`E-T0049` diagnostics.
+- Mandatory `ec_null_check` before every pointer dereference; `E-R0012` with
+  localized file/line diagnostics and non-zero exit in debug and release.
+- Typed null crossing function boundaries; null assignment does not free memory
+  or invalidate aliases.
+- Bilingual null reference programs and pedagogical C17 equivalent.
+- Array-wrapper size, alignment and data-offset assertions for every generated
+  wrapper; structure alignment assertions.
+
+### Fixed
+
+- Authoritative 64-bit native layout for pointers, `size_t` and strings; host
+  `usize` is no longer used for language layout.
+- Shared bounded generated-C writer; overflow aborts with `E-C0010` instead of
+  building/joining large strings before checking.
+- Block-scope lifetime defect: pointer parameters can no longer retain the
+  address of a shorter-lived inner-block local (`E-T0010`).
+- Function storage/index temporaries use authoritative native sizes.
+
+### Verified
+
+- 433 automated tests pass (404 baseline preserved): 79 native, 118 semantic,
+  79 lexer, 46 parser, 36 codegen, 38 CLI integration, 12 diagnostics, 8 types,
+  13 parity/integration tests.
+- fmt, clippy, workspace build and ASan/UBSan pass locally.
+- Tri-platform CI and independent review remain pending. Dynamic allocation is
+  deferred to DO013; no merge, tag or publication.
+
 ## [0.1.0-alpha.1] — 2026-12-11 (prepared, not tagged or published)
 
 ### Added

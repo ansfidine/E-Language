@@ -1,11 +1,11 @@
-# E Language Type System — v0.6 (DO010 aggregate ABI and correctness)
+# E Language Type System — v0.7 (DO012 null pointers and native ABI)
 
 **Status:** Primitive, pointer, fixed-array and nominal-structure types,
 literal typing, checked constant/runtime arithmetic, conversions, calls,
 checked indexing, aggregate initialization and native C17 execution are
 implemented for the supported subset. Dynamic string ownership, dynamic arrays,
-unions/enums, null semantics, pointer arithmetic and aggregate function
-boundaries remain pending. ADR-009…033; see `docs/adr/`.
+unions/enums, pointer arithmetic, general pointer comparisons and pointer
+fields remain pending. ADR-009…044; see `docs/adr/`.
 
 ## 1. Primitive types
 
@@ -75,8 +75,10 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
 - String literals are static; embedded NUL is preserved at the language level.
 - M04.2 supports literals, initialization, assignment compatibility and display
   validation. No concatenation or mutation.
-- Dynamic allocation, ownership, borrowing, function-return ownership and
-  explicit deallocation remain **pending**; no GC is introduced.
+- Dynamic allocation, release, borrowing and function-return ownership remain
+  **pending** (DO013); no GC, reference counting or mandatory ownership type is
+  introduced. Ordinary pointers are borrowed/non-owning by convention, not by a
+  mandatory type-system distinction.
 - Characters are Unicode scalar values; character literals are validated by the
   lexer (`'A'`, `'\n'`, `'😀'`).
 - Character conversions are explicit (`character` ↔ integer family) with scalar
@@ -100,8 +102,8 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
 - Array parameters use explicit dimensions (`T name[N]`); array returns place
   dimensions on the return type (`function T[N] f()`). They are passed/returned
   by value using generated C wrapper structs (ADR-036).
-- Arrays containing pointers are rejected because null-pointer initialization
-  is not defined (`E-T0031`).
+- Arrays containing pointers remain rejected (`E-T0031`) because default
+  pointer-element initialization is not approved. Null itself is implemented.
 
 ## 5.2 Structures (M07, ADR-032)
 
@@ -111,7 +113,8 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
   list. Declarations are processed in source order; a structure must be
   declared before it is used by value.
 - Fields may be primitive types, strings, arrays or previously declared
-  structures. Pointer fields are rejected (`E-T0031`).
+  structures. Pointer fields remain rejected (`E-T0031`) until pointer-field
+  default initialization is approved.
 - Field names are unique (`E-T0029`); unknown fields are `E-T0030`; member
   access on a non-structure is `E-T0034`.
 - Values copy on declaration/assignment. Positional initializer lists must
@@ -141,8 +144,10 @@ boundaries remain pending. ADR-009…033; see `docs/adr/`.
   returned.
 - Branch-sensitive provenance, arbitrary indirect escape and general lifetime
   analysis remain outside the memory-safety claim (ADR-024).
-- Null pointers, pointer arithmetic, comparisons, casts, void pointers and
-  dynamic allocation remain pending.
+- Null pointers and null equality/inequality are implemented (DO012).
+- Pointer arithmetic, ordering, general pointer-to-pointer equality, casts,
+  void pointers and dynamic allocation remain pending.
+- Every pointer dereference is guarded by a runtime null check (`E-R0012`).
 
 ## 6. Function signatures and calls
 
@@ -295,8 +300,8 @@ length/arity/index,
 structures, fields, aggregate layout/use, missing scalar initialization and
 member access. M05 runtime failures use `E-R0001`…`E-R0009`; M07 adds
 `E-R0010` for array-bounds failure and `E-R0011` for an invalid runtime loop
-step. Runtime messages are localized and include
-the original EC file/line and exit status `1`. Native backend rejections use
+step; DO012 adds `E-R0012` for a null pointer dereference. Runtime messages are
+localized and include the original EC file/line and exit status `1`. Native backend rejections use
 `E-C0001`…`E-C0010`. Compile-time and runtime diagnostics are explicitly
 distinguished.
 
@@ -304,10 +309,10 @@ distinguished.
 
 - Dynamic string ownership and allocation/deallocation (ADR-012 details).
 - Dynamic arrays/VLAs and pointer arrays.
-- Pointer fields and null-pointer initialization.
+- Pointer fields and pointer/array default initialization.
 - Unions/enums/aliases (M09).
-- Null pointer semantics (`OQ-17`), pointer fields, pointer arithmetic/casts
-  (`OQ-16`).
+- Pointer arithmetic, ordering and casts (`OQ-16`), beyond null equality.
+- Dynamic allocation/release and the approved ELib memory API (DO013).
 - General function overloading/generics.
 - File I/O, include/module resolution, package format.
 - Complete conversion matrices for pending types.

@@ -53,13 +53,14 @@ adjusted through project governance.
 | M07 | Fixed-size arrays, checked indexing, nominal structures, nested aggregates, positional/default initialization | **Implemented** (Development Order 008) |
 | M08 | Case-sensitive vocabulary registry and native simplified range iteration (`boucle`/`loop`) | **Implemented** (Development Order 009) |
 | DO010 | Correctness recovery, aggregate value semantics/ABI, named initialization, addressable aggregates and resource limits | **Implemented** (Development Order 010) |
-| DO011 | Pointer/addressability/resource/ABI hardening and memory-model design | **Implemented corrections; memory model proposed** (Development Order 011) |
+| DO011 | Pointer/addressability/resource/ABI hardening and memory-model design | **Implemented corrections; approved memory direction recorded** (Development Order 011) |
+| DO012 | Native ABI correction, bounded generation, block-scope lifetime, contextual null pointers and mandatory null checks | **Implemented and locally verified** (Development Order 012); tri-platform CI/review pending |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
-primitive types, functions and pointers execute natively; control flow and
-fixed-size arrays and structures are now implemented; dynamic arrays, unions,
-enums and aliases remain future work. Release `v0.1.0-alpha.1` is prepared, not
+primitive types, functions, pointers and null pointers execute natively;
+control flow, fixed-size arrays and structures are implemented; dynamic
+allocation, dynamic arrays, unions, enums and aliases remain future work. Release `v0.1.0-alpha.1` is prepared, not
 published.
 
 ## Phase 2 — Core programming (M06–M08)
@@ -150,15 +151,13 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Owner/architect review of DO010 correctness recovery and aggregate
-   completion.
-2. Commit/push DO010 and verify tri-platform CI; no merge without explicit
-   authorization.
-3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization, keeping the
-   M06 release baseline separate from unfinished M07/M08 work.
-4. Obtain owner decisions for remaining deferrals: designated initializers,
-   aggregate parameter/return ABI, array assignment/copy, pointer fields/null
-   and dynamic arrays.
-5. Resolve remaining gated items: switch statements, dynamic strings, null
-   semantics, include resolution, file I/O, pointer arithmetic/casts, overloads
-   and package metadata.
+1. Independent review of DO012 null semantics, runtime checks and Phase A
+   corrections.
+2. Push `feature/do012-null-pointers` and verify tri-platform CI on the final
+   commit; no merge without explicit authorization.
+3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
+4. Prepare DO013 typed element-count allocation, release semantics and memory
+   headers; do not combine it with DO012.
+5. Resolve remaining gated items: pointer fields/default pointer initialization,
+   dynamic arrays, switch statements, dynamic strings, include resolution,
+   pointer arithmetic/casts, overloads and package metadata.

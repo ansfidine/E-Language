@@ -1,29 +1,40 @@
 # ADR-041: Dynamic allocation and ownership
 
-- **Status:** **Proposed** — owner approval required; not implemented
+- **Status:** **Architecture approved; implementation deferred to DO013**
 - **Date:** 2026-12-12
 - **Related:** ADR-012, ADR-039, ADR-040, ADR-042
 
-## Proposed decision
+## Approved decision
 
 - Allocation is explicit; no implicit heap allocation for aggregates/strings.
-- Allocators return owning pointers; borrowed pointers are derived explicitly.
-- Allocation failure returns null and is observable.
-- Zero-sized allocation returns null.
+- `MemoireAllouer<T>(count)` / `MemoryAllocate<T>(count)` is the approved future
+  surface; `count` is an element count, not a byte count.
+- Allocation failure returns null (`nul`/`null`) and is observable.
 - Size arithmetic is checked; alignment is at least natural element alignment.
-- Reallocation failure preserves the original allocation.
-- Freeing null is a no-op; double free/use after free are debug-checked when
-  instrumentation is enabled, otherwise unsupported behavior.
-- No GC or automatic scope-based free.
-- Ownership move is explicit; copying an owning pointer is rejected unless
-  cloned/moved.
-- Allocation library names remain proposals, not keywords.
+- Zero-sized allocation policy is still to be finalized in DO013.
+- Freeing null is a no-op. Detailed invalid/repeated/interior release behavior
+  remains a DO013 proposal.
+- No GC, reference counting or automatic scope-based free.
+- Ordinary `Pointer<T>` carries **no mandatory ownership type, move operation
+  or borrow syntax**. Ownership remains a documented programming
+  responsibility.
+- The memory API names are library names, not language keywords:
 
-Illustrative surface (not approved syntax):
+| French | English |
+| --- | --- |
+| `MemoireAllouer` | `MemoryAllocate` |
+| `MemoireReallouer` | `MemoryReallocate` |
+| `MemoireLiberer` | `MemoryFree` |
+| `MemoireTaille` | `MemorySize` |
+| `MemoireCopier` | `MemoryCopy` |
+| `MemoireDeplacer` | `MemoryMove` |
+| `MemoireRemplir` | `MemoryFill` |
 
-```text
-MemoireAllouer(count, size) -> owning pointer / null
-MemoireLiberer(owner)
+Illustrative future syntax (not executable in DO012):
+
+```c
+define Pointer<integer> p = MemoryAllocate<integer>(1);
+if (p != null) { PointerValue(p) = 25; MemoryFree(p); p = null; }
 ```
 
 ## Alternatives
@@ -34,8 +45,10 @@ but requires a type-argument mechanism or contextual intrinsic typing.
 
 ## Consequences
 
-Explicit ownership preserves C17 portability and educational value. Runtime
-memory checking is optional instrumentation, not a safety guarantee.
+Explicit C-style management preserves portability and educational value. DO012
+implements null, making allocation failure representable, but does **not**
+implement allocation or release. Runtime allocation tracking is optional future
+instrumentation, not a safety guarantee.
 
 ## Non-goals
 

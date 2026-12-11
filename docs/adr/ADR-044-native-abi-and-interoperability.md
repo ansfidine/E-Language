@@ -1,6 +1,6 @@
 # ADR-044: Native ABI and C interoperability
 
-- **Status:** **Proposed** — design documentation; current ABI is 64-bit only
+- **Status:** **Approved and implemented** — 64-bit native ABI; corrected in DO012
 - **Date:** 2026-12-12
 - **Related:** ADR-010, ADR-036, ADR-038
 
@@ -9,14 +9,18 @@
 - supported native targets: 64-bit Linux, macOS and Windows;
 - pointers and `size_t`: 8 bytes, 8-byte alignment;
 - fixed primitive widths per ADR-010;
-- `ec_string`: `{const char*, size_t}`, 16 bytes;
+- `ec_string`: `{const char*, size_t}`, 16 bytes, 8-byte alignment;
 - arrays: generated wrapper structs containing a native array;
 - structures: declaration order with natural alignment/padding;
+- semantic layout is derived from one authoritative target definition, never
+  from host `usize`/`align_of::<usize>()`;
 - generated C emits static assertions for pointer/size/primitive alignment,
-  string size, aggregate size and field offsets.
+  boolean size/alignment, string size/alignment, aggregate size/alignment,
+  field offsets, and array-wrapper size/alignment/data offset.
 
-32-bit targets are not supported and generated C rejects them by static
-assertion. Host and target must match; no cross-compilation claim is made.
+32-bit targets are not supported. Building the compiler on a non-64-bit host is
+a compile-time error; generated C also rejects an incompatible target by static
+assertion. Host and target must match; no cross-compilation support is claimed.
 
 ## Proposed future work
 

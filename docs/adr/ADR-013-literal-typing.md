@@ -63,8 +63,8 @@ selection, implicit narrowing) are subtle and surprising for beginners.
 
 - String and character literals are typed by their literal kind (ADR-012 for
   strings; character semantics pending `OQ-18`).
-- Boolean and null literals remain reserved; their typing is not yet approved
-  (`OQ-17`).
+- Boolean literals are implemented. Null literals are contextually typed as
+  pointers and implemented in DO012 (ADR-040).
 
 ## Consequences
 

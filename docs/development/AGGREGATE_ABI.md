@@ -78,8 +78,11 @@ ec_array_12 ec_fn_make_4(void) {
 ## 4. Layout and verification
 
 - Size/alignment use natural C17 layout with checked arithmetic.
-- Structures carry `_Static_assert` size and field-offset checks.
-- Array wrappers contain one native array; their layout equals the array.
+- Structures carry `_Static_assert` size, alignment and field-offset checks.
+- Array wrappers contain one native array; every wrapper carries size,
+  alignment and data-offset assertions.
+- Pointer and string layout use the authoritative 64-bit target constants, not
+  host `usize`.
 - Per-aggregate limit: 64 KiB.
 - Cumulative local/temporary storage: 256 KiB per function (`E-C0009`).
   Excludes recursion frames, nested call stacks, ABI spill slots and native
@@ -100,8 +103,9 @@ ec_array_12 ec_fn_make_4(void) {
 
 ## 6. Not covered
 
-- pointer fields and null-pointer initialization;
-- dynamic arrays/VLAs and allocation;
+- pointer fields, arrays of pointers and pointer default initialization (null
+  itself is implemented);
+- dynamic arrays/VLAs and allocation/release (DO013);
 - pointer arithmetic and array-to-pointer decay;
 - floating-point ranges;
 - ABI stability across compilers beyond the supported C17 targets.
