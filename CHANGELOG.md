@@ -42,8 +42,8 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 - 484 tests pass, including 101 native execution tests; fmt, clippy, workspace
   build and ASan/UBSan pass locally.
-- Tri-platform CI run `48822609713` is green on Ubuntu, macOS and Windows at
-  `d1f6516`.
+- Tri-platform CI runs `48822609713` at `d1f6516` and `48824524957` at `c6795e9`
+  are green on Ubuntu, macOS and Windows.
 - Recursive by-value layouts, forward by-value embedding and pointer arrays are
   rejected with stable localized diagnostics.
 - Linked-list examples execute bilingually with zero unreleased user allocations.

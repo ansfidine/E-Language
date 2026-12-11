@@ -56,7 +56,7 @@ adjusted through project governance.
 | DO011 | Pointer/addressability/resource/ABI hardening and memory-model design | **Implemented corrections; approved memory direction recorded** (Development Order 011) |
 | DO012 | Native ABI correction, bounded generation, block-scope lifetime, contextual null pointers and mandatory null checks | **Implemented and locally verified**; tri-platform CI green; independent review pending (Development Order 012) |
 | DO013 | Nullness hardening, typed `elib.memory` allocation/release/reallocation, live registry and debug leak reporting | **Implemented and locally verified**; tri-platform CI green (`48760684468`); independent review pending (Development Order 013) |
-| DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48822609713`); independent review pending (Development Order 014) |
+| DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48824524957`); independent review pending (Development Order 014) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,

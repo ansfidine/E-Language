@@ -138,7 +138,9 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 48 parser unit,
 - Bilingual linked-list examples plus pedagogical traditional C17; allocation
   failure cleanup verified at the first, second and third allocation.
 - Gates: 484 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
-  run [`48822609713`](https://github.com/ansfidine/E-Language/actions/runs/48822609713) is green on Ubuntu, macOS and Windows at `d1f6516`.
+  runs [`48822609713`](https://github.com/ansfidine/E-Language/actions/runs/48822609713)
+  at `d1f6516` and [`48824524957`](https://github.com/ansfidine/E-Language/actions/runs/48824524957) at `c6795e9` are green on Ubuntu, macOS
+  and Windows.
 
 ## 2. Delivered in this cycle
 

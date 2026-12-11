@@ -597,9 +597,10 @@ created.
 
 ## 53. Exact final branch HEAD
 
-Implementation head: `d1f6516818a1bb5d3f42fdb04a8d7bbcdd5d0f76` (`d1f6516`).
-The final report/evidence commit is documentation-only; its HEAD and run are
-recorded in the project status and final response.
+Final report head: `c6795e9` (DO014 technical report). The preceding
+implementation head is `d1f6516818a1bb5d3f42fdb04a8d7bbcdd5d0f76`
+(`d1f6516`). A documentation-only evidence update follows this report and is
+verified by the latest branch run.
 
 ## 54. GitHub Actions run identifiers
 
@@ -608,10 +609,11 @@ Phase A independent run and final branch runs are recorded here after CI:
 | Run | Commit | Result |
 |---|---|---|
 | Final implementation run | [`48822609713`](https://github.com/ansfidine/E-Language/actions/runs/48822609713) | success on Ubuntu, macOS and Windows at `d1f6516` |
+| Final report run | [`48824524957`](https://github.com/ansfidine/E-Language/actions/runs/48824524957) | success on Ubuntu, macOS and Windows at `c6795e9` |
 
-The run includes all Phase A and Phase B commits. The report/evidence update is
-documentation-only; its final run is confirmed before completion. A previous run
-is never used as evidence for untested compiler changes.
+Both runs include all Phase A and Phase B compiler changes. The report/evidence
+update after this section is documentation-only. A previous run is never used as
+evidence for untested compiler changes.
 
 ## 55. Remaining limitations
 
