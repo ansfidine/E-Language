@@ -114,7 +114,7 @@ Do **not** register library functions in the keyword registry.
 | French | English | Responsibility |
 |---|---|---|
 | `math.eh` | `math.eh` | Advanced mathematics |
-| `memoire.eh` | `memory.eh` | Memory management; allocation, release and typed reallocation implemented in DO013 through the compiler-assisted `elib.memory` runtime |
+| `memoire.eh` | `memory.eh` | Memory management; allocation, release and typed reallocation implemented through the compiler-assisted `elib.memory` runtime. The authoritative contract is `elib/memory/module.toml`, embedded at compiler build time. |
 | `fichier.eh` | `file.eh` | File operations |
 | `texte.eh` | `string.eh` | String manipulation |
 | `temps.eh` | `time.eh` | Date and time |

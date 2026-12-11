@@ -49,6 +49,30 @@ property.
 - Null checks cannot be removed by optimization; there is no null-check
   elimination pass.
 
+## 3.1 Native C17 pointer lifetime classification
+
+E Language uses raw native pointers. Under C17 rules an expired pointer value
+is indeterminate, so the live-allocation registry is **best-effort
+instrumentation**, not a portable temporal-safety guarantee.
+
+| Operation | Required treatment |
+|---|---|
+| Dereference of a valid null pointer | Mandatory `E-R0012` |
+| Release of null | No operation |
+| Release of a live allocation | Supported |
+| Release of live automatic storage | Static rejection when provable, otherwise registry `E-R0013` |
+| Release of an interior pointer | Static rejection when provable, otherwise registry `E-R0013` |
+| Reallocation failure | Original allocation remains valid |
+| Successful reallocation | Returned pointer is the valid handle |
+| Evaluation of an expired pointer | Invalid program operation |
+| Double release through expired pointer | Best-effort detection only |
+| Use after release | Not universally detectable |
+| Stale pointer after address reuse | Not guaranteed detectable |
+| Pointer comparison with expired storage | Invalid program operation |
+
+The mandatory null check and registry validation remain active in debug and
+release. Sanitizer success does not prove complete temporal memory safety.
+
 ## 4. Dynamic allocation guarantees
 
 - Allocation count types are `byte`, `short`, `integer` and `long`.

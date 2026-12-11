@@ -15,9 +15,15 @@ ELib library exports, **not** lexer keywords. French `memoire.eh` and English
 | Shared implementation | compiler-assisted native runtime |
 
 A French program includes `#inclure<memoire.eh>`; an English program includes
-`#include<memory.eh>`. A header from the other language is diagnosed with
-`E-S0009`. Importing the module more than once diagnoses a warning `E-S0008`
-and loads the canonical module only once.
+`#include<memory.eh>`. Standard-library imports are **exact**: `custom/memory.eh`,
+`missing/memory.eh` and `../memory.eh` are unresolved, not aliases of the
+built-in module. A header from the other language is diagnosed with `E-S0009`.
+Importing the module more than once diagnoses a warning `E-S0008` and loads the
+canonical module only once.
+
+`elib/memory/module.toml` is the single authoritative declaration. The compiler
+embeds a generated Rust representation at build time and never reads module
+metadata from the user's working directory.
 
 ## 2. Implemented public surface
 
@@ -80,7 +86,9 @@ the usual C `realloc` responsibility and is documented rather than guessed.
 
 ## 6. Live-allocation registry
 
-The registry is active in **debug and release** builds. It stores:
+The registry is an open-addressing hash table keyed by live base address. It is
+active in **debug and release** builds. Collisions use linear probing, deletion
+uses tombstones, and growth/compaction uses transactional rehashing. It stores:
 
 - base address;
 - requested byte size;
@@ -89,8 +97,19 @@ The registry is active in **debug and release** builds. It stores:
 - a non-cryptographic type tag and the element type name;
 - source file and line.
 
-Registry operations are linear scans in DO013. The registry is raw-address
-bookkeeping, not a complete temporal-safety system.
+Average lookup, insertion and removal are constant time under ordinary
+workloads. Capacity arithmetic is checked and no arbitrary small allocation
+count limit is introduced. The registry is raw-address bookkeeping, not a
+complete temporal-safety system.
+
+Metadata preparation required before reallocation happens before the native
+`realloc`; a successful reallocation therefore updates the table without a new
+fallible metadata allocation after the old allocation has ceased to exist.
+Failed native reallocation leaves the original record untouched.
+
+Test-only generated-C fault injection (`EC_MEMORY_TEST_FAULTS`) deterministically
+exercises registry growth, rehash, user allocation and user reallocation
+failure. It is not a public E API and is absent from ordinary programs.
 
 ## 7. Debug leak reporting
 
@@ -98,7 +117,9 @@ In debug builds (`EC_DEBUG=1`), a process-exit hook reports unreleased
 allocations to **stderr**:
 
 - total allocation count and requested bytes;
-- at most eight records with source location and type;
+- an overflow marker if the byte total is not representable;
+- at most eight records with source location, type, element count and localized
+  byte units;
 - a bounded summary for the remainder.
 
 Leak reporting does not change the process exit status. Release builds keep the

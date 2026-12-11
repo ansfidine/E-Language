@@ -87,10 +87,12 @@ Ownership is not encoded in `Pointer<T>`. The implemented ELib memory API is:
 - `MemoireLiberer(pointer)` / `MemoryFree(pointer)`.
 
 Freeing null is a no-op. Release does not null the caller's variable or
-invalidate other aliases statically. The live-allocation registry detects
-double free, interior release, release of automatic storage passed through a
-function boundary, and reallocation of unrecognized pointers. It is not a
-complete temporal-safety mechanism.
+invalidate other aliases statically. The live-allocation registry uses an
+open-addressing hash table with transactional growth and detects many double
+frees, interior releases, release of automatic storage passed through a
+function boundary, and reallocations of unrecognized pointers. It is not a
+complete temporal-safety mechanism: expired pointer values are indeterminate
+under C17, and address reuse or use after free are not universally detectable.
 
 ## 6. Null pointers
 

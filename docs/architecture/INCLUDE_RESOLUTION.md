@@ -107,7 +107,7 @@ explicit standard library; basic programs and arithmetic do not require it.
 | Header-free basic programs | **Approved/implemented** (ADR-018) |
 | Angle include parsing | Implemented for the lexer/parser subset |
 | Unresolved include handling | **Implemented as warning `E-S0005`**; `ec check` reports partial semantics |
-| Built-in `elib.memory` | **Implemented (DO013)**: `memoire.eh`/`memory.eh` resolve one canonical module with language, duplicate and missing-symbol diagnostics |
+| Built-in `elib.memory` | **Implemented (DO014)**: exact `memoire.eh`/`memory.eh` imports resolve one canonical module; path-prefixed near-misses remain unresolved; language and duplicate diagnostics are implemented |
 | Native build handling for unresolved headers | **Rejected** with `E-C0001`; no header substitution or misleading executable |
 | Quoted include syntax | **Proposed** |
 | Search order | **Proposed** |
