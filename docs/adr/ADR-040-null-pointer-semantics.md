@@ -16,6 +16,9 @@
 - Null lowers to standard C17 `NULL`.
 - Pointer fields and local implicit defaults remain **pending**; this ADR does
   not approve silent default initialization.
+- DO013 allocation returns an uncertain pointer that may be null; callers must
+  check it before dereference, and the mandatory runtime guard remains in
+  generated C.
 - Null may cross function boundaries; callees must check before dereference.
 - No implicit conversion from integers/strings to pointers.
 

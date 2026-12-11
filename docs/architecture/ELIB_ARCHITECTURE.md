@@ -114,7 +114,7 @@ Do **not** register library functions in the keyword registry.
 | French | English | Responsibility |
 |---|---|---|
 | `math.eh` | `math.eh` | Advanced mathematics |
-| `memoire.eh` | `memory.eh` | Memory management; API names approved, implementation deferred to DO013 |
+| `memoire.eh` | `memory.eh` | Memory management; allocation, release and typed reallocation implemented in DO013 through the compiler-assisted `elib.memory` runtime |
 | `fichier.eh` | `file.eh` | File operations |
 | `texte.eh` | `string.eh` | String manipulation |
 | `temps.eh` | `time.eh` | Date and time |

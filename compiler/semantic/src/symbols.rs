@@ -49,6 +49,12 @@ pub enum SymbolKind {
     EntryPoint,
     /// Implicit or explicit read-only simplified-loop counter.
     LoopCounter,
+    /// Imported ELib allocation function.
+    MemoryAllocate,
+    /// Imported ELib release function.
+    MemoryFree,
+    /// Imported ELib reallocation function.
+    MemoryReallocate,
 }
 
 /// A declared symbol with its declaration provenance.

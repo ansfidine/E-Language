@@ -2426,3 +2426,422 @@ function main() {
     );
     assert_stdout(&side_effect, "25\n");
 }
+
+// --- DO013 ELib memory module ----------------------------------------------
+
+#[test]
+fn memory_allocation_reallocation_and_release_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "memory-en",
+        r#"@lang en;
+#include<memory.eh>
+struct Student { string name; integer age; }
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return 1; }
+    PointerValue(value) = 42;
+    define Pointer<integer> resized = MemoryReallocate<integer>(value, 4);
+    if (resized == null) { return 2; }
+    value = resized;
+    display PointerValue(value);
+    MemoryFree(value);
+    value = null;
+
+    define Pointer<Student> student = MemoryAllocate<Student>(1);
+    if (student == null) { return 3; }
+    PointerValue(student).age = 25;
+    display PointerValue(student).age;
+    MemoryFree(student);
+    student = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "42\n25\n");
+    assert!(
+        String::from_utf8_lossy(&english.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&english.stderr)
+    );
+
+    let french = run_source(
+        "memory-fr",
+        r#"@lang fr;
+#inclure<memoire.eh>
+structure Etudiant { texte nom; entier age; }
+fonction principal() {
+    definir Pointeur<entier> valeur = MemoireAllouer<entier>(1);
+    si (valeur == nul) { returner 1; }
+    PointeurValeur(valeur) = 42;
+    definir Pointeur<entier> agrandi = MemoireReallouer<entier>(valeur, 4);
+    si (agrandi == nul) { returner 2; }
+    valeur = agrandi;
+    afficher PointeurValeur(valeur);
+    MemoireLiberer(valeur);
+    valeur = nul;
+
+    definir Pointeur<Etudiant> etudiant = MemoireAllouer<Etudiant>(1);
+    si (etudiant == nul) { returner 3; }
+    PointeurValeur(etudiant).age = 25;
+    afficher PointeurValeur(etudiant).age;
+    MemoireLiberer(etudiant);
+    etudiant = nul;
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "42\n25\n");
+}
+
+#[test]
+fn memory_zero_count_and_free_null_are_noops() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-zero",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(0);
+    if (value == null) { display "no allocation"; }
+    MemoryFree(value);
+    MemoryFree(null);
+    define Pointer<integer> grown = MemoryReallocate<integer>(null, 2);
+    if (grown != null) { display "reallocated from null"; }
+    MemoryFree(grown);
+    define Pointer<integer> released = MemoryReallocate<integer>(null, 1);
+    if (released != null) {
+        define Pointer<integer> empty = MemoryReallocate<integer>(released, 0);
+        if (empty == null) { display "released by reallocation"; }
+    }
+    display "done";
+    return 0;
+}
+"#,
+    );
+    assert_stdout(
+        &output,
+        "no allocation\nreallocated from null\nreleased by reallocation\ndone\n",
+    );
+}
+
+#[test]
+fn memory_leak_report_is_bounded_and_does_not_change_exit_status() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-leak",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    PointerValue(value) = 7;
+    display "ok";
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "ok\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("EC: 1 unreleased allocation(s), 4 requested byte(s)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("program.e:4: integer[1] (4 byte(s))"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn memory_invalid_release_and_double_free_are_runtime_errors() {
+    if !ensure_native() {
+        return;
+    }
+    let double_free = run_source(
+        "memory-double-free",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    MemoryFree(value);
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(double_free.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&double_free.stderr);
+    assert!(stderr.contains("E-R0013"), "{stderr}");
+    assert!(stderr.contains("program.e:6"), "{stderr}");
+
+    let automatic = run_source(
+        "memory-automatic-free",
+        r#"@lang en;
+#include<memory.eh>
+function void release(Pointer<integer> value) { MemoryFree(value); }
+function main() {
+    define integer local = 1;
+    release(PointerAddress(local));
+    return 0;
+}
+"#,
+    );
+    assert_eq!(automatic.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&automatic.stderr).contains("E-R0013"),
+        "{}",
+        String::from_utf8_lossy(&automatic.stderr)
+    );
+
+    let interior = run_source(
+        "memory-interior-free",
+        r#"@lang en;
+#include<memory.eh>
+struct Pair { integer first; integer second; }
+function main() {
+    define Pointer<Pair> value = MemoryAllocate<Pair>(1);
+    define Pointer<integer> interior = PointerAddress(PointerValue(value).second);
+    MemoryFree(interior);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(interior.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&interior.stderr);
+    assert!(stderr.contains("E-R0013"), "{stderr}");
+
+    let release = run_source_with_profile(
+        "memory-double-free-release",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    MemoryFree(value);
+    MemoryFree(value);
+    return 0;
+}
+"#,
+        "--release",
+    );
+    assert_eq!(release.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&release.stderr).contains("E-R0013"),
+        "{}",
+        String::from_utf8_lossy(&release.stderr)
+    );
+}
+
+#[test]
+fn memory_dynamic_invalid_counts_are_diagnosed_before_allocation() {
+    if !ensure_native() {
+        return;
+    }
+    for (label, count) in [
+        ("memory-negative-count", "-1"),
+        ("memory-overflowing-count", "9223372036854775807"),
+    ] {
+        let source = format!(
+            "@lang en;\n#include<memory.eh>\nfunction main() {{\n    define long count = {count};\n    define Pointer<integer> value = MemoryAllocate<integer>(count);\n    return 0;\n}}\n"
+        );
+        let output = run_source(label, &source);
+        assert_eq!(output.status.code(), Some(1), "{label}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("E-R0015"), "{label}: {stderr}");
+        assert!(stderr.contains("program.e:5"), "{label}: {stderr}");
+    }
+
+    let compile_time = run_source(
+        "memory-constant-negative",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(-1);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(compile_time.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&compile_time.stderr).contains("E-T0050"),
+        "{}",
+        String::from_utf8_lossy(&compile_time.stderr)
+    );
+}
+
+#[test]
+fn memory_allocation_count_is_evaluated_exactly_once() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-count-once",
+        r#"@lang en;
+#include<memory.eh>
+function integer counted() {
+    display "count";
+    return 2;
+}
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(counted());
+    if (value == null) { return 1; }
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "count\n");
+}
+
+#[test]
+fn memory_reallocation_of_automatic_storage_is_a_runtime_error() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-realloc-automatic",
+        r#"@lang en;
+#include<memory.eh>
+function Pointer<integer> resize(Pointer<integer> value) {
+    return MemoryReallocate<integer>(value, 2);
+}
+function main() {
+    define integer local = 1;
+    define Pointer<integer> value = resize(PointerAddress(local));
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0014"), "{stderr}");
+    assert!(stderr.contains("program.e:4"), "{stderr}");
+}
+
+#[test]
+fn memory_free_of_automatic_storage_is_rejected_at_compile_time() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-automatic-check",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define integer local = 1;
+    define Pointer<integer> value = PointerAddress(local);
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("E-T0052"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn memory_module_resolves_without_external_include_paths() {
+    if !ensure_native() {
+        return;
+    }
+    let temp = TempDir::new("memory-temp-cwd");
+    let path = temp.path().join("program.e");
+    fs::write(
+        &path,
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    PointerValue(value) = 9;
+    display PointerValue(value);
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    )
+    .expect("write source");
+    let output = ec()
+        .arg("run")
+        .arg(&path)
+        .current_dir(temp.path())
+        .output()
+        .expect("run ec");
+    assert_stdout(&output, "9\n");
+}
+
+#[test]
+fn memory_failed_reallocation_preserves_the_original_allocation() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-realloc-failure",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> original = MemoryAllocate<integer>(1);
+    if (original == null) { return 1; }
+    PointerValue(original) = 7;
+    define long huge = 2305843009213693951;
+    define Pointer<integer> resized = MemoryReallocate<integer>(original, huge);
+    if (resized != null) {
+        display "unexpected reallocation success";
+        MemoryFree(resized);
+        return 2;
+    }
+    display PointerValue(original);
+    MemoryFree(original);
+    original = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "7\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn memory_leak_report_lists_at_most_eight_records_and_summarizes_the_rest() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "memory-leak-bounded",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define integer index = 0;
+    loop (from 0 to 9) {
+        define Pointer<integer> value = MemoryAllocate<integer>(1);
+        PointerValue(value) = index;
+        index = index + 1;
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("EC: 10 unreleased allocation(s), 40 requested byte(s)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("EC: ... and 2 more allocation(s)"),
+        "{stderr}"
+    );
+    assert_eq!(stderr.matches("integer[1]").count(), 8, "{stderr}");
+}

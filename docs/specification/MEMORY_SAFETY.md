@@ -1,9 +1,9 @@
-# Memory Safety Policy — Implemented null protection (DO012)
+# Memory Safety Policy — Dynamic memory implemented (DO013)
 
-**Status:** Approved policy. The implemented subset includes compile-time
-type/lifetime checks, mandatory null-dereference guards, checked arithmetic,
-bounds, loop steps, conversions and publication behavior. Dynamic allocation
-and release are approved for DO013 but are not implemented.
+**Status:** Approved policy and implemented subset. Compile-time type/lifetime
+checks, mandatory null-dereference guards, checked arithmetic, bounds, loop
+steps, conversions, allocation-size checks and the live-allocation registry are
+implemented. Complete native-pointer temporal safety is not claimed.
 
 ## 1. Memory philosophy
 
@@ -18,17 +18,20 @@ property.
 
 1. **Compile-time rejection** — type errors, invalid address targets, local
    address escape, read-only counters, aggregate layout/size errors, definite
-   null dereferences and invalid null contexts/operations.
+   null dereferences, invalid null contexts/operations, unsupported allocation
+   element types, invalid constant counts and release of statically known
+   automatic/interior storage.
 2. **Mandatory runtime diagnostics** — checked arithmetic, array bounds, loop
-   steps, conversions and null dereference (`E-R0012`). Null checks are emitted
-   in debug and release builds and are not an optional instrumentation mode.
-3. **Optional future instrumentation** — allocation registry, double-free and
-   use-after-free detection for DO013+; not implemented and not a production
-   guarantee.
+   steps, conversions, null dereferences (`E-R0012`), invalid release
+   (`E-R0013`), invalid reallocation (`E-R0014`), invalid allocation size
+   (`E-R0015`) and registry failure (`E-R0016`). These checks are emitted in
+   debug and release builds.
+3. **Registry instrumentation** — live base-allocation bookkeeping in debug and
+   release; bounded debug leak reporting on stderr without changing exit status.
 4. **Undefined/unsupported behavior** — operations outside the approved subset
    are rejected or documented; they are never silently compiled.
 
-## 3. Null pointers (implemented)
+## 3. Null pointers
 
 - `nul`/`null` is contextually typed by a pointer declaration, assignment,
   comparison, argument or return. It is not an integer, float, boolean, string,
@@ -43,10 +46,23 @@ property.
   the EC file/line and exits non-zero.
 - Assigning null does not free memory, modify the former target or invalidate
   other aliases.
-- Null checks cannot be removed by optimization in DO012; there is no
-  null-check elimination pass.
+- Null checks cannot be removed by optimization; there is no null-check
+  elimination pass.
 
-## 4. Guarantees and non-guarantees
+## 4. Dynamic allocation guarantees
+
+- Allocation count types are `byte`, `short`, `integer` and `long`.
+- A zero count returns null without allocation.
+- Negative dynamic counts and `count * element_size` overflow are runtime
+  errors, never wrapped into a smaller allocation.
+- Allocation failure returns null; storage is uninitialized.
+- `MemoryFree(null)` is a no-op.
+- Double free, interior release and release of automatic storage are rejected
+  by the registry or at compile time.
+- Reallocation failure preserves the original allocation in the registry.
+- The registry is active in debug and release.
+
+## 5. Guarantees and non-guarantees
 
 Guaranteed for the implemented subset:
 
@@ -54,28 +70,33 @@ Guaranteed for the implemented subset:
 - checked fixed-array indexing and simplified-loop advancement;
 - rejection of direct and block-scoped local-address escapes;
 - mandatory null-dereference protection in debug and release;
-- deterministic evaluation order in the supported subset, including checks
-  before RHS side effects for assignment targets.
+- checked allocation size arithmetic;
+- base-allocation registry validation for release and reallocation;
+- deterministic evaluation order, including allocation-count evaluation once
+  and reallocation pointer-before-count evaluation.
 
 Not guaranteed:
 
 - complete detection of invalid native pointer access (dangling, interior,
   freed or out-of-bounds pointers beyond fixed arrays);
-- freedom from stack overflow under recursion/deep calls;
+- detection of use after free after address reuse;
 - thread safety, data-race freedom or concurrency semantics;
-- use-after-free/double-free detection without future instrumentation;
-- automatic ownership correctness or lifetime extension.
+- automatic ownership correctness or lifetime extension;
+- survival of a failed reallocation if the only handle is overwritten with the
+  null result;
+- freedom from stack overflow under recursion/deep calls.
 
-## 5. Deterministic behavior
+## 6. Deterministic behavior
 
 - No silent narrowing or unchecked allocation-size arithmetic.
-- Allocation failure and release effects will be explicit when DO013 is
-  implemented; allocation returns null.
+- Allocation failure is observable as null; invalid sizes are explicit runtime
+  errors.
 - Diagnostics include the original EC source location.
 - Runtime checks do not reorder observable source operations.
 
-## 6. Low-level boundary
+## 7. Low-level boundary
 
 Any future C interop must mark ownership transfer and validity requirements.
 The compiler must not infer ownership from C signatures or silently insert
-frees. FFI is outside DO012.
+frees. FFI remains outside DO013; pointers escaping to native C code may bypass
+the registry's visibility.

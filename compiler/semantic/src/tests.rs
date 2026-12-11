@@ -2352,3 +2352,185 @@ function integer show(Pointer<integer> ptr) {
     );
     assert_clean(&early_return);
 }
+
+// --- DO013 ELib memory module and typed calls ------------------------------
+
+#[test]
+fn memory_module_resolves_bilingually_and_requires_import() {
+    let french = analyze_source(
+        "@lang fr;\n#inclure<memoire.eh>\nfonction principal() { definir Pointeur<entier> p = MemoireAllouer<entier>(1); MemoireLiberer(p); returner 0; }\n",
+    );
+    assert_clean(&french);
+    let english = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }\n",
+    );
+    assert_clean(&english);
+
+    let missing = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); return 0; }\n",
+    );
+    assert_has_code(&missing, "E-S0002");
+
+    let wrong_language = analyze_source(
+        "@lang fr;\n#inclure<memoire.eh>\nfonction principal() { definir Pointeur<entier> p = MemoryAllocate<entier>(1); returner 0; }\n",
+    );
+    assert_has_code(&wrong_language, "E-S0002");
+
+    let duplicate = analyze_source(
+        "@lang en;\n#include<memory.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }\n",
+    );
+    assert_clean(&duplicate);
+    assert_has_code(&duplicate, "E-S0008");
+    assert_eq!(
+        duplicate
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "E-S0008")
+            .count(),
+        1
+    );
+
+    let wrong_header = analyze_source(
+        "@lang fr;\n#inclure<memory.eh>\nfonction principal() { definir Pointeur<entier> p = MemoireAllouer<entier>(1); MemoireLiberer(p); returner 0; }\n",
+    );
+    assert_has_code(&wrong_header, "E-S0009");
+
+    let both_headers = analyze_source(
+        "@lang en;\n#include<memory.eh>\n#include<../memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(p); return 0; }\n",
+    );
+    assert_clean(&both_headers);
+    assert_has_code(&both_headers, "E-S0008");
+}
+
+#[test]
+fn typed_memory_calls_validate_types_counts_and_arity() {
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Student { string name; integer age; }
+function main() {
+    define Pointer<byte> a = MemoryAllocate<byte>(1);
+    define Pointer<short> b = MemoryAllocate<short>(1);
+    define Pointer<integer> c = MemoryAllocate<integer>(1);
+    define Pointer<long> d = MemoryAllocate<long>(1);
+    define Pointer<decimal> e = MemoryAllocate<decimal>(1);
+    define Pointer<double> f = MemoryAllocate<double>(1);
+    define Pointer<boolean> g = MemoryAllocate<boolean>(1);
+    define Pointer<character> h = MemoryAllocate<character>(1);
+    define Pointer<string> i = MemoryAllocate<string>(1);
+    define Pointer<Student> j = MemoryAllocate<Student>(1);
+    MemoryFree(a); MemoryFree(b); MemoryFree(c); MemoryFree(d);
+    MemoryFree(e); MemoryFree(f); MemoryFree(g); MemoryFree(h);
+    MemoryFree(i); MemoryFree(j);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&valid);
+
+    let cases = [
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { MemoryAllocate<void>(1); return 0; }\n",
+            "E-T0051",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<Pointer<integer>> p = MemoryAllocate<Pointer<integer>>(1); return 0; }\n",
+            "E-T0051",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(true); return 0; }\n",
+            "E-T0050",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1.5); return 0; }\n",
+            "E-T0050",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(-1); return 0; }\n",
+            "E-T0050",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction integer helper() { return 1; }\nfunction main() { display helper<integer>(); return 0; }\n",
+            "E-T0055",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer, integer>(1); return 0; }\n",
+            "E-T0054",
+        ),
+        (
+            "@lang en;\n#include<memory.eh>\nfunction integer helper() { return 1; }\nfunction main() { helper(); return 0; }\n",
+            "E-T0053",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn memory_release_and_reallocation_type_check() {
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> p = MemoryAllocate<integer>(1);
+    define Pointer<integer> q = MemoryReallocate<integer>(p, 4);
+    MemoryFree(q);
+    MemoryFree(null);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&valid);
+
+    let automatic = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define integer x = 1; define Pointer<integer> p = PointerAddress(x); MemoryFree(p); return 0; }\n",
+    );
+    assert_has_code(&automatic, "E-T0052");
+
+    let mismatch = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); define Pointer<long> q = MemoryReallocate<long>(p, 2); return 0; }\n",
+    );
+    assert_has_code(&mismatch, "E-T0002");
+
+    let bad_count = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); define Pointer<integer> q = MemoryReallocate<integer>(p, -1); return 0; }\n",
+    );
+    assert_has_code(&bad_count, "E-T0050");
+}
+
+#[test]
+fn allocation_result_nullness_is_uncertain() {
+    let output = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); display PointerValue(p); MemoryFree(p); return 0; }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn memory_allocation_accepts_every_integer_count_type() {
+    let output = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define byte a = 1;
+    define short b = 1;
+    define integer c = 1;
+    define long d = 1;
+    define Pointer<integer> pa = MemoryAllocate<integer>(a);
+    define Pointer<integer> pb = MemoryAllocate<integer>(b);
+    define Pointer<integer> pc = MemoryAllocate<integer>(c);
+    define Pointer<integer> pd = MemoryAllocate<integer>(d);
+    MemoryFree(pa); MemoryFree(pb); MemoryFree(pc); MemoryFree(pd);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+
+    let negative_long = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define long count = -1; define Pointer<integer> value = MemoryReallocate<integer>(null, count); return 0; }\n",
+    );
+    assert_clean(&negative_long);
+}

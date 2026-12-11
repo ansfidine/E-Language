@@ -9,6 +9,7 @@
 mod analyzer;
 mod flow;
 mod hir;
+mod memory;
 mod messages;
 mod prelude;
 mod symbols;
@@ -26,7 +27,15 @@ pub use flow::{
 pub use hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
-    HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
+    HirInitializer, HirModule, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt,
+    HirWhile,
+};
+pub use memory::{
+    expected_header as memory_expected_header, exports as memory_exports,
+    header_name as memory_header_name, is_header as is_memory_header, MemoryExport,
+    MEMORY_ALLOCATE_ENGLISH, MEMORY_ALLOCATE_FRENCH, MEMORY_FREE_ENGLISH, MEMORY_FREE_FRENCH,
+    MEMORY_HEADER_ENGLISH, MEMORY_HEADER_FRENCH, MEMORY_MODULE_CANONICAL,
+    MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
 };
 pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
 pub use symbols::{Scope, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, SymbolTable};

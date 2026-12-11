@@ -24,7 +24,15 @@ use crate::symbols::{ScopeId, SymbolId};
 pub struct HirProgram {
     pub language: LanguageMode,
     pub includes: Vec<HirInclude>,
+    pub modules: Vec<HirModule>,
     pub functions: Vec<HirFunction>,
+}
+
+/// A resolved built-in ELib module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HirModule {
+    pub canonical: String,
+    pub source_paths: Vec<String>,
 }
 
 /// An include directive retained for future module resolution.
@@ -82,6 +90,8 @@ pub enum HirStmt {
     SimplifiedLoop(HirSimplifiedLoop),
     Break(HirBreak),
     Continue(HirContinue),
+    /// A void expression statement (currently restricted to void calls).
+    Expression(HirExpr),
 }
 
 /// Typed conditional statement.
@@ -306,6 +316,21 @@ pub enum HirExprKind {
     NamedInitializer {
         struct_id: ec_types::StructId,
         fields: Vec<(usize, HirInitializer)>,
+    },
+    /// Typed ELib allocation: `MemoryAllocate<T>(count)`.
+    MemoryAllocate {
+        element_ty: TypeId,
+        count: Box<HirExpr>,
+    },
+    /// Typed ELib reallocation: `MemoryReallocate<T>(pointer, count)`.
+    MemoryReallocate {
+        element_ty: TypeId,
+        pointer: Box<HirExpr>,
+        count: Box<HirExpr>,
+    },
+    /// ELib release: `MemoryFree(pointer)`.
+    MemoryFree {
+        pointer: Box<HirExpr>,
     },
     Parenthesized {
         inner: Box<HirExpr>,

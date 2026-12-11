@@ -105,7 +105,9 @@ pub fn statement_flow(statement: &HirStmt) -> Flow {
         ),
         HirStmt::DoWhile(statement) => do_while_flow(statement),
         HirStmt::SimplifiedLoop(statement) => simplified_loop_flow(statement),
-        HirStmt::Define(_) | HirStmt::Assign(_) | HirStmt::Display(_) => Flow::normal(),
+        HirStmt::Define(_) | HirStmt::Assign(_) | HirStmt::Display(_) | HirStmt::Expression(_) => {
+            Flow::normal()
+        }
     }
 }
 

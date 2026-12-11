@@ -153,6 +153,8 @@ pub enum Stmt {
     SimplifiedLoop(Box<SimplifiedLoopStmt>),
     Break(BreakStmt),
     Continue(ContinueStmt),
+    /// Expression statement, currently restricted to void calls.
+    Expression(Expr),
 }
 
 /// `si (condition) { ... } sinon { ... }` / `if (...) { ... } else { ... }`.
@@ -364,6 +366,7 @@ pub enum Expr {
     Call {
         callee: String,
         callee_span: Span,
+        type_arguments: Vec<TypeRef>,
         args: Vec<Expr>,
         span: Span,
     },

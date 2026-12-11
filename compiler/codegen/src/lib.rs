@@ -27,7 +27,7 @@ use ec_semantic::{
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
-use runtime::runtime_preamble;
+use runtime::{memory_runtime, runtime_preamble};
 
 /// Conservative cumulative local/temporary storage per generated function.
 /// Windows' default 1 MiB stack remains the tightest supported target.
@@ -284,6 +284,7 @@ struct Generator<'a> {
     prelude_functions: HashMap<SymbolId, String>,
     prelude_exports: HashMap<String, String>,
     dependencies: BTreeSet<&'static str>,
+    uses_memory: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -301,6 +302,11 @@ impl<'a> Generator<'a> {
         ] {
             dependencies.insert(dependency);
         }
+        let uses_memory = input
+            .program
+            .modules
+            .iter()
+            .any(|module| module.canonical == ec_semantic::MEMORY_MODULE_CANONICAL);
         Self {
             input,
             limits,
@@ -308,6 +314,7 @@ impl<'a> Generator<'a> {
             prelude_functions: HashMap::new(),
             prelude_exports: HashMap::new(),
             dependencies,
+            uses_memory,
         }
     }
 
@@ -380,6 +387,9 @@ impl<'a> Generator<'a> {
         }
         out.push_str("\n")?;
         out.push_str(&runtime_preamble(self.input.program.language))?;
+        if self.uses_memory {
+            out.push_str(&memory_runtime(self.input.program.language))?;
+        }
         out.push_str("\n")?;
         self.render_structures(&mut out)?;
 
@@ -904,6 +914,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirStmt::SimplifiedLoop(statement) => statement.span,
             HirStmt::Break(statement) => statement.span,
             HirStmt::Continue(statement) => statement.span,
+            HirStmt::Expression(expression) => expression.span,
         };
         self.push_fmt_line(format_args!(
             "#line {} \"{}\"",
@@ -923,6 +934,17 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirStmt::SimplifiedLoop(statement) => self.lower_simplified_loop(statement),
             HirStmt::Break(_) => {
                 self.push_line("break;");
+                Ok(())
+            }
+            HirStmt::Expression(expression) => {
+                let value = self.lower_expr(expression)?;
+                if !self.types.is_void(expression.ty) {
+                    return Err(BackendError::new(
+                        "E-C0005",
+                        "non-void expression statement reached code generation",
+                    ));
+                }
+                self.push_line(format!("(void)({value});"));
                 Ok(())
             }
             HirStmt::Continue(_) => {
@@ -1407,7 +1429,19 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 "false".to_string()
             }),
             HirExprKind::CharacterLiteral { value } => Ok(format!("((uint32_t){})", *value as u32)),
-            HirExprKind::StringLiteral { value } => Ok(c_string_literal(value)),
+            HirExprKind::StringLiteral { value } => {
+                if value
+                    .len()
+                    .checked_mul(4)
+                    .map_or(true, |escaped| escaped > MAX_GENERATED_C_BYTES)
+                {
+                    return Err(BackendError::new(
+                        "E-C0010",
+                        "string literal expansion exceeds the generated-C limit",
+                    ));
+                }
+                Ok(c_string_literal(value))
+            }
             HirExprKind::Null => Ok("NULL".to_string()),
             HirExprKind::Identifier { symbol, .. } => symbol
                 .map(|symbol| self.variable(symbol))
@@ -1514,6 +1548,54 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 self.lower_pointer_deref(operand, expression.span)
             }
             HirExprKind::Index { .. } | HirExprKind::Member { .. } => self.lower_lvalue(expression),
+            HirExprKind::MemoryAllocate { element_ty, count } => {
+                let count_value = self.lower_expr(count)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let type_name = self.allocation_type_name(*element_ty);
+                let c_type = self.generator.c_type(self.types, *element_ty)?;
+                Ok(format!(
+                    "(({c_type}*)ec_memory_allocate((int64_t)({count_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {}))",
+                    c_source_literal(&type_name),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::MemoryReallocate {
+                element_ty,
+                pointer,
+                count,
+            } => {
+                let pointer_value = self.lower_expr(pointer)?;
+                let pointer_value = self.spill(pointer_value, pointer.ty)?;
+                let count_value = self.lower_expr(count)?;
+                let count_value = self.spill(count_value, count.ty)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let type_name = self.allocation_type_name(*element_ty);
+                let c_type = self.generator.c_type(self.types, *element_ty)?;
+                Ok(format!(
+                    "(({c_type}*)ec_memory_reallocate((void*)({pointer_value}), (int64_t)({count_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {}))",
+                    c_source_literal(&type_name),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::MemoryFree { pointer } => {
+                let (pointer_value, tag) = if matches!(pointer.kind, HirExprKind::Null) {
+                    ("NULL".to_string(), 0u64)
+                } else {
+                    let target = self.types.pointer_target(pointer.ty).ok_or_else(|| {
+                        BackendError::new("E-C0005", "MemoryFree argument is not a pointer")
+                    })?;
+                    (self.lower_expr(pointer)?, self.type_tag(target))
+                };
+                Ok(format!(
+                    "ec_memory_free((void*)({pointer_value}), UINT64_C({tag}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
             HirExprKind::InitializerList { .. } => Err(BackendError::new(
                 "E-C0005",
                 "initializer lists are only lowered in declarations",
@@ -1544,6 +1626,82 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             self.source.line_col(span.start).0
         ));
         Ok(format!("(*{pointer})"))
+    }
+
+    fn allocation_layout(&self, ty: TypeId) -> Result<(usize, usize), BackendError> {
+        let layout = self.types.native_layout(ty).ok_or_else(|| {
+            BackendError::new("E-C0005", "allocation element type has no native layout")
+        })?;
+        if layout.size == 0 || layout.alignment == 0 {
+            return Err(BackendError::new(
+                "E-C0005",
+                "allocation element type has an empty native layout",
+            ));
+        }
+        Ok((layout.size, layout.alignment))
+    }
+
+    fn type_signature(&self, ty: TypeId) -> String {
+        match self.types.kind(ty) {
+            Some(TypeKind::Byte) => "byte".to_string(),
+            Some(TypeKind::Short) => "short".to_string(),
+            Some(TypeKind::Integer) => "integer".to_string(),
+            Some(TypeKind::Long) => "long".to_string(),
+            Some(TypeKind::Decimal) => "decimal".to_string(),
+            Some(TypeKind::Double) => "double".to_string(),
+            Some(TypeKind::Boolean) => "boolean".to_string(),
+            Some(TypeKind::Character) => "character".to_string(),
+            Some(TypeKind::String) => "string".to_string(),
+            Some(TypeKind::Void) => "void".to_string(),
+            Some(TypeKind::Pointer(target)) => {
+                format!("pointer<{}>", self.type_signature(target))
+            }
+            Some(TypeKind::Array(element, length)) => {
+                format!("array<{};{}>", self.type_signature(element), length)
+            }
+            Some(TypeKind::Struct(id)) => {
+                let structure = self
+                    .types
+                    .structure_info(id)
+                    .map(|structure| {
+                        let fields = structure
+                            .fields
+                            .iter()
+                            .map(|field| {
+                                format!("{}:{}", field.name, self.type_signature(field.ty))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        format!("struct {} {{{fields}}}", structure.name)
+                    })
+                    .unwrap_or_else(|| "struct ?".to_string());
+                structure
+            }
+            Some(TypeKind::Error) | None => "error".to_string(),
+        }
+    }
+
+    fn type_tag(&self, ty: TypeId) -> u64 {
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in self.type_signature(ty).bytes() {
+            hash ^= byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash
+    }
+
+    fn allocation_type_name(&self, ty: TypeId) -> String {
+        match self.types.kind(ty) {
+            Some(TypeKind::Struct(id)) => self
+                .types
+                .structure_info(id)
+                .map(|structure| structure.name.clone())
+                .unwrap_or_else(|| "struct".to_string()),
+            Some(TypeKind::Array(element, length)) => {
+                format!("{}[{}]", self.allocation_type_name(element), length)
+            }
+            _ => self.type_signature(ty),
+        }
     }
 
     /// Resolve a writable/readable storage location. Index expressions are

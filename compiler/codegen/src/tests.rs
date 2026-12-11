@@ -588,3 +588,64 @@ function main() { PointerValue(getNull()) = sideEffect(); return 0; }
     let side = main.find("ec_fn_sideEffect_").expect("side effect call");
     assert!(check < side, "null check must precede RHS:\n{main}");
 }
+
+#[test]
+fn memory_module_runtime_is_emitted_once_and_only_when_imported() {
+    let plain = generated("@lang en;\nfunction main() { display 1; return 0; }\n");
+    assert!(!plain.c_source.contains("ec_memory_allocate"));
+    assert!(!plain.c_source.contains("elib.memory"));
+
+    let memory = generated(
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    value = MemoryReallocate<integer>(value, 2);
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(memory.c_source.matches("ec_memory_allocate(").count(), 3);
+    assert!(memory
+        .c_source
+        .contains("EC memory module runtime (elib.memory)"));
+    assert!(memory.c_source.contains("ec_memory_record"));
+    assert!(memory.c_source.contains("ec_memory_reallocate("));
+    assert!(memory.c_source.contains("ec_memory_free("));
+    assert!(memory.c_source.contains("EC_R_INVALID_MEMORY_RELEASE"));
+    assert!(memory.c_source.contains("\"integer\""));
+    assert!(memory.c_source.contains("UINT64_C("));
+
+    let french = generated(
+        "@lang fr;\n#inclure<memoire.eh>\nfonction principal() { definir Pointeur<entier> valeur = MemoireAllouer<entier>(1); MemoireLiberer(valeur); returner 0; }\n",
+    );
+    assert!(french
+        .c_source
+        .contains("EC memory module runtime (elib.memory)"));
+    assert_eq!(french.c_source.matches("ec_memory_allocate(").count(), 3);
+}
+
+#[test]
+fn memory_reallocation_lowers_pointer_and_count_once_in_order() {
+    let output = generated(
+        r#"@lang en;
+#include<memory.eh>
+function integer counted() { return 2; }
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    value = MemoryReallocate<integer>(value, counted());
+    MemoryFree(value);
+    return 0;
+}
+"#,
+    );
+    let reallocation = output
+        .c_source
+        .lines()
+        .find(|line| line.contains("ec_memory_reallocate(") && line.contains("((int32_t*)"))
+        .expect("reallocation call");
+    assert!(reallocation.contains("(int64_t)("), "{reallocation}");
+    assert!(reallocation.contains("ec_t_"), "{reallocation}");
+    assert!(output.c_source.matches("ec_t_").count() >= 3);
+}

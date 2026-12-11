@@ -34,3 +34,12 @@ assertion. Host and target must match; no cross-compilation support is claimed.
 
 Assuming host `usize` equals every target pointer width, silently compiling for
 unsupported ABIs, or inferring ownership from C signatures.
+
+## DO013 memory runtime boundary
+
+The `elib.memory` implementation is a compiler-assisted runtime emitted only
+when the module is imported. It uses native `void *` bases, `size_t` sizes,
+`int64_t` element counts and a static registry record per live allocation. This
+is an internal compiler/runtime ABI, not a public stable C ABI. Generated C
+still relies on the authoritative 64-bit target layout; no language pointer
+representation, size or alignment changed in DO013.

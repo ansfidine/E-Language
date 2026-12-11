@@ -140,6 +140,11 @@ fn write_stmt(out: &mut String, statement: &Stmt) {
         }
         Stmt::Break(_) => out.push_str("(break)"),
         Stmt::Continue(_) => out.push_str("(continue)"),
+        Stmt::Expression(expression) => {
+            out.push_str("(expr ");
+            write_expr(out, expression);
+            out.push(')');
+        }
     }
 }
 
@@ -301,8 +306,18 @@ fn write_expr(out: &mut String, expression: &Expr) {
             write_expr(out, operand);
             out.push(')');
         }
-        Expr::Call { callee, args, .. } => {
+        Expr::Call {
+            callee,
+            type_arguments,
+            args,
+            ..
+        } => {
             out.push_str(&format!("(call {callee}"));
+            for ty in type_arguments {
+                out.push_str(" (type ");
+                out.push_str(&type_ref(ty));
+                out.push(')');
+            }
             for argument in args {
                 out.push(' ');
                 write_expr(out, argument);

@@ -27,6 +27,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INDEX_OUT_OF_BOUNDS: return "indice de tableau hors bornes";
         case EC_R_INVALID_LOOP_STEP: return "pas de boucle invalide (doit être strictement positif)";
         case EC_R_NULL_DEREFERENCE: return "déréférencement d'un pointeur nul";
+        case EC_R_INVALID_MEMORY_RELEASE: return "libération mémoire invalide";
+        case EC_R_INVALID_REALLOCATION: return "réallocation mémoire invalide";
+        case EC_R_INVALID_ALLOCATION: return "taille d'allocation invalide";
+        case EC_R_MEMORY_REGISTRY_FAILURE: return "échec interne du registre mémoire";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -43,6 +47,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INDEX_OUT_OF_BOUNDS: return "array index out of bounds";
         case EC_R_INVALID_LOOP_STEP: return "invalid loop step (must be strictly positive)";
         case EC_R_NULL_DEREFERENCE: return "null pointer dereference";
+        case EC_R_INVALID_MEMORY_RELEASE: return "invalid memory release";
+        case EC_R_INVALID_REALLOCATION: return "invalid memory reallocation";
+        case EC_R_INVALID_ALLOCATION: return "invalid allocation size";
+        case EC_R_MEMORY_REGISTRY_FAILURE: return "internal memory registry failure";
         default: return "unknown runtime error";
 "#
         }
@@ -147,7 +155,11 @@ enum {
     EC_R_INVALID_CONVERSION,
     EC_R_INDEX_OUT_OF_BOUNDS,
     EC_R_INVALID_LOOP_STEP,
-    EC_R_NULL_DEREFERENCE
+    EC_R_NULL_DEREFERENCE,
+    EC_R_INVALID_MEMORY_RELEASE,
+    EC_R_INVALID_REALLOCATION,
+    EC_R_INVALID_ALLOCATION,
+    EC_R_MEMORY_REGISTRY_FAILURE
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -164,6 +176,10 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_INDEX_OUT_OF_BOUNDS: return "E-R0010";
         case EC_R_INVALID_LOOP_STEP: return "E-R0011";
         case EC_R_NULL_DEREFERENCE: return "E-R0012";
+        case EC_R_INVALID_MEMORY_RELEASE: return "E-R0013";
+        case EC_R_INVALID_REALLOCATION: return "E-R0014";
+        case EC_R_INVALID_ALLOCATION: return "E-R0015";
+        case EC_R_MEMORY_REGISTRY_FAILURE: return "E-R0016";
         default: return "E-R9999";
     }
 }
@@ -514,4 +530,171 @@ fn escape_non_ascii(text: &str) -> String {
         }
     }
     out
+}
+
+/// Generated ELib memory runtime. Emitted only when `elib.memory` is imported.
+pub(crate) fn memory_runtime(language: LanguageMode) -> String {
+    let leak_header = match language {
+        LanguageMode::French => {
+            "EC: %zu allocation(s) mémoire non libérée(s), %zu octet(s) demandé(s)"
+        }
+        LanguageMode::English => "EC: %zu unreleased allocation(s), %zu requested byte(s)",
+    };
+    let leak_more = match language {
+        LanguageMode::French => "EC: ... et %zu allocation(s) supplémentaire(s)",
+        LanguageMode::English => "EC: ... and %zu more allocation(s)",
+    };
+    format!(
+        r#"
+/* --- EC memory module runtime (elib.memory) --- */
+typedef struct {{
+    void *base;
+    size_t size;
+    size_t count;
+    size_t element_size;
+    size_t alignment;
+    uint64_t type_tag;
+    const char *type_name;
+    const char *file;
+    int line;
+}} ec_memory_record;
+
+static ec_memory_record *ec_memory_records = NULL;
+static size_t ec_memory_length = 0;
+static size_t ec_memory_capacity = 0;
+#if defined(EC_DEBUG) && EC_DEBUG
+static int ec_memory_atexit_registered = 0;
+#endif
+
+EC_RUNTIME_FN int ec_memory_reserve(size_t extra) {{
+    if (extra > SIZE_MAX - ec_memory_length) return 0;
+    size_t needed = ec_memory_length + extra;
+    if (needed <= ec_memory_capacity) return 1;
+    size_t capacity = ec_memory_capacity == 0 ? 8 : ec_memory_capacity;
+    while (capacity < needed) {{
+        if (capacity > SIZE_MAX / 2) {{ capacity = needed; break; }}
+        capacity *= 2;
+    }}
+    if (capacity > SIZE_MAX / sizeof(ec_memory_record)) return 0;
+    ec_memory_record *records = (ec_memory_record *)realloc(
+        ec_memory_records, capacity * sizeof(ec_memory_record));
+    if (records == NULL) return 0;
+    ec_memory_records = records;
+    ec_memory_capacity = capacity;
+    return 1;
+}}
+
+EC_RUNTIME_FN size_t ec_memory_find(void *base) {{
+    for (size_t index = 0; index < ec_memory_length; index++) {{
+        if (ec_memory_records[index].base == base) return index;
+    }}
+    return SIZE_MAX;
+}}
+
+#if defined(EC_DEBUG) && EC_DEBUG
+EC_RUNTIME_FN void ec_memory_report_leaks(void) {{
+    if (ec_memory_length == 0) return;
+    size_t total = 0;
+    for (size_t index = 0; index < ec_memory_length; index++) {{
+        total += ec_memory_records[index].size;
+    }}
+    fprintf(stderr, "{leak_header}\n", ec_memory_length, total);
+    size_t shown = ec_memory_length < 8 ? ec_memory_length : 8;
+    for (size_t index = 0; index < shown; index++) {{
+        const ec_memory_record *record = &ec_memory_records[index];
+        fprintf(stderr, "EC: %s:%d: %s[%zu] (%zu byte(s))\n",
+                record->file, record->line, record->type_name,
+                record->count, record->size);
+    }}
+    if (ec_memory_length > shown) {{
+        fprintf(stderr, "{leak_more}\n", ec_memory_length - shown);
+    }}
+}}
+#endif
+
+EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
+                                       size_t alignment, uint64_t type_tag,
+                                       const char *type_name,
+                                       const char *file, int line) {{
+    if (count < 0 || element_size == 0 || alignment > 8) {{
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }}
+    if (count == 0) return NULL;
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {{
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }}
+    size_t size = (size_t)unsigned_count * element_size;
+    if (!ec_memory_reserve(1)) {{
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }}
+    void *base = malloc(size);
+    if (base == NULL) return NULL;
+#if defined(EC_DEBUG) && EC_DEBUG
+    if (!ec_memory_atexit_registered) {{
+        if (atexit(ec_memory_report_leaks) == 0) ec_memory_atexit_registered = 1;
+    }}
+#endif
+    ec_memory_records[ec_memory_length].base = base;
+    ec_memory_records[ec_memory_length].size = size;
+    ec_memory_records[ec_memory_length].count = (size_t)unsigned_count;
+    ec_memory_records[ec_memory_length].element_size = element_size;
+    ec_memory_records[ec_memory_length].alignment = alignment;
+    ec_memory_records[ec_memory_length].type_tag = type_tag;
+    ec_memory_records[ec_memory_length].type_name = type_name;
+    ec_memory_records[ec_memory_length].file = file;
+    ec_memory_records[ec_memory_length].line = line;
+    ec_memory_length++;
+    return base;
+}}
+
+EC_RUNTIME_FN void ec_memory_free(void *base, uint64_t type_tag,
+                                  const char *file, int line) {{
+    if (base == NULL) return;
+    size_t index = ec_memory_find(base);
+    if (index == SIZE_MAX || ec_memory_records[index].type_tag != type_tag) {{
+        ec_runtime_fail(EC_R_INVALID_MEMORY_RELEASE, file, line);
+    }}
+    void *owned = ec_memory_records[index].base;
+    ec_memory_length--;
+    if (index != ec_memory_length) {{
+        ec_memory_records[index] = ec_memory_records[ec_memory_length];
+    }}
+    free(owned);
+}}
+
+EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
+                                         size_t element_size,
+                                         size_t alignment, uint64_t type_tag,
+                                         const char *type_name,
+                                         const char *file, int line) {{
+    if (base == NULL) {{
+        return ec_memory_allocate(count, element_size, alignment, type_tag,
+                                  type_name, file, line);
+    }}
+    if (count < 0 || element_size == 0 || alignment > 8) {{
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }}
+    size_t index = ec_memory_find(base);
+    if (index == SIZE_MAX || ec_memory_records[index].type_tag != type_tag) {{
+        ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
+    }}
+    if (count == 0) {{
+        ec_memory_free(base, type_tag, file, line);
+        return NULL;
+    }}
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {{
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }}
+    size_t size = (size_t)unsigned_count * element_size;
+    void *resized = realloc(base, size);
+    if (resized == NULL) return NULL;
+    ec_memory_records[index].base = resized;
+    ec_memory_records[index].size = size;
+    ec_memory_records[index].count = (size_t)unsigned_count;
+    return resized;
+}}
+"#
+    )
 }

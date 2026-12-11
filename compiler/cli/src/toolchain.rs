@@ -235,7 +235,7 @@ pub fn compile(
                 .arg("-pedantic")
                 .arg("-ffp-contract=off");
             if debug {
-                command.arg("-O0").arg("-g");
+                command.arg("-O0").arg("-g").arg("-DEC_DEBUG=1");
             } else {
                 command.arg("-O2");
             }
@@ -258,6 +258,7 @@ pub fn compile(
                     .arg("/Od")
                     .arg("/Zi")
                     .arg("/FS")
+                    .arg("/DEC_DEBUG=1")
                     .arg(format!("/Fd:{}", pdb.display()));
             } else {
                 command.arg("/O2");

@@ -596,9 +596,16 @@ impl<'s> Parser<'s> {
                 .map(|statement| Stmt::SimplifiedLoop(Box::new(statement))),
             TokenKind::Break => self.parse_break().map(Stmt::Break),
             TokenKind::Continue => self.parse_continue().map(Stmt::Continue),
-            TokenKind::Identifier | TokenKind::PointerValue => {
-                self.parse_assignment().map(Stmt::Assign)
+            TokenKind::Identifier => {
+                if self.call_statement_ahead() {
+                    let expression = self.parse_expr()?;
+                    self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+                    Some(Stmt::Expression(expression))
+                } else {
+                    self.parse_assignment().map(Stmt::Assign)
+                }
             }
+            TokenKind::PointerValue => self.parse_assignment().map(Stmt::Assign),
             TokenKind::Write => {
                 let keyword = self.keyword_spelling();
                 let span = self.peek_span();
@@ -716,6 +723,132 @@ impl<'s> Parser<'s> {
             value,
             span: Span::new(start.start, semicolon.span.end),
         })
+    }
+
+    fn call_statement_ahead(&self) -> bool {
+        if !matches!(
+            self.peek_kind_at(1),
+            Some(TokenKind::OpenParen | TokenKind::Less)
+        ) {
+            return false;
+        }
+        // A call is an expression statement only when the whole call is
+        // terminated by `;`. `example() = 2;` must stay an assignment target
+        // error, and `(a + b) = 2;` must not be mistaken for a call.
+        let mut depth = 0usize;
+        for offset in 1..=256 {
+            match self.peek_kind_at(offset) {
+                Some(TokenKind::OpenParen) => depth += 1,
+                Some(TokenKind::CloseParen) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return matches!(self.peek_kind_at(offset + 1), Some(TokenKind::Semicolon));
+                    }
+                }
+                Some(
+                    TokenKind::Semicolon
+                    | TokenKind::OpenBrace
+                    | TokenKind::CloseBrace
+                    | TokenKind::Assign,
+                ) if depth == 0 => return false,
+                None => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn looks_like_typed_call(&self) -> bool {
+        self.looks_like_typed_call_from(0)
+    }
+
+    fn looks_like_typed_call_from(&self, less_offset: usize) -> bool {
+        let mut depth = 1usize;
+        for offset in (less_offset + 1)..=(less_offset + 256) {
+            let Some(kind) = self.peek_kind_at(offset) else {
+                return false;
+            };
+            match kind {
+                TokenKind::Less => depth += 1,
+                TokenKind::Greater => {
+                    if depth == 1 {
+                        return matches!(self.peek_kind_at(offset + 1), Some(TokenKind::OpenParen));
+                    }
+                    depth -= 1;
+                }
+                TokenKind::ShiftRight => {
+                    if depth <= 2 {
+                        return matches!(self.peek_kind_at(offset + 1), Some(TokenKind::OpenParen));
+                    }
+                    depth -= 2;
+                }
+                TokenKind::Semicolon
+                | TokenKind::OpenBrace
+                | TokenKind::CloseBrace
+                | TokenKind::Assign => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn parse_call_after_callee(
+        &mut self,
+        name: String,
+        callee_span: Span,
+        type_arguments: Vec<TypeRef>,
+    ) -> Option<Expr> {
+        self.expect(TokenKind::OpenParen, ExpectedWhat::OpenParen)?;
+        let mut args = Vec::new();
+        if !self.check(&TokenKind::CloseParen) {
+            loop {
+                args.push(self.parse_expr()?);
+                if self.check(&TokenKind::Comma) {
+                    self.bump();
+                    continue;
+                }
+                break;
+            }
+        }
+        let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
+        Some(Expr::Call {
+            callee: name,
+            callee_span,
+            type_arguments,
+            args,
+            span: Span::new(callee_span.start, close.span.end),
+        })
+    }
+
+    fn try_parse_typed_call(&mut self, name: &str, callee_span: Span) -> Option<Option<Expr>> {
+        if !self.looks_like_typed_call() {
+            return None;
+        }
+        let saved_index = self.index;
+        let saved_diagnostics = self.diagnostics.len();
+        self.bump();
+        let mut type_arguments = Vec::new();
+        let parsed = loop {
+            let Some(ty) = self.parse_type() else {
+                break false;
+            };
+            type_arguments.push(ty);
+            if self.check(&TokenKind::Comma) {
+                self.bump();
+                continue;
+            }
+            break self.expect_type_close().is_some();
+        };
+        if parsed && self.check(&TokenKind::OpenParen) {
+            return Some(self.parse_call_after_callee(
+                name.to_string(),
+                callee_span,
+                type_arguments,
+            ));
+        }
+        self.index = saved_index;
+        self.diagnostics.truncate(saved_diagnostics);
+        None
     }
 
     fn parse_assignment(&mut self) -> Option<AssignStmt> {
@@ -1344,26 +1477,10 @@ impl<'s> Parser<'s> {
             TokenKind::Identifier => {
                 let name = self.text(token.span).to_string();
                 self.bump();
-                if self.check(&TokenKind::OpenParen) {
-                    self.bump();
-                    let mut args = Vec::new();
-                    if !self.check(&TokenKind::CloseParen) {
-                        loop {
-                            args.push(self.parse_expr()?);
-                            if self.check(&TokenKind::Comma) {
-                                self.bump();
-                                continue;
-                            }
-                            break;
-                        }
-                    }
-                    let close = self.expect(TokenKind::CloseParen, ExpectedWhat::CloseParen)?;
-                    Some(Expr::Call {
-                        callee: name,
-                        callee_span: token.span,
-                        args,
-                        span: Span::new(token.span.start, close.span.end),
-                    })
+                if let Some(call) = self.try_parse_typed_call(&name, token.span) {
+                    call
+                } else if self.check(&TokenKind::OpenParen) {
+                    self.parse_call_after_callee(name, token.span, Vec::new())
                 } else if self.check(&TokenKind::OpenBrace) {
                     self.parse_named_initializer(name, token.span)
                 } else {
@@ -2200,6 +2317,31 @@ mod robustness_tests {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code == "E-P0113"));
+    }
+
+    #[test]
+    fn typed_memory_calls_and_comparisons_parse_without_ambiguity() {
+        let typed = parse_lenient(
+            "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); MemoryFree(null); return 0; }\n",
+        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+        assert!(typed.program.canonical().contains("(type integer)"));
+        assert!(typed.program.canonical().contains("(expr (call MemoryFree"));
+
+        let comparison = parse_lenient(
+            "@lang en;\nfunction main() { define integer a = 1; define integer b = 2; display a < b; return 0; }\n",
+        );
+        assert!(
+            comparison.diagnostics.is_empty(),
+            "{:?}",
+            comparison.diagnostics
+        );
+        assert!(comparison.program.canonical().contains("(lt "));
+
+        let malformed = parse_lenient(
+            "@lang en;\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer(1); return 0; }\n",
+        );
+        assert!(!malformed.diagnostics.is_empty());
     }
 
     #[test]

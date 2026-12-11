@@ -25,6 +25,10 @@ use crate::hir::{
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
     HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
 };
+use crate::memory::{
+    self, MEMORY_ALLOCATE_ENGLISH, MEMORY_ALLOCATE_FRENCH, MEMORY_FREE_ENGLISH, MEMORY_FREE_FRENCH,
+    MEMORY_MODULE_CANONICAL, MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
+};
 use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
@@ -100,6 +104,8 @@ enum PointerOrigin {
     Unknown,
     /// At least one control-flow path may contain a local address.
     MayLocal,
+    /// Pointer returned by the ELib memory module.
+    Heap,
 }
 
 /// Conservative abstract nullness state. Only `Null` enables a
@@ -135,6 +141,8 @@ struct Analyzer {
     structures: HashMap<String, TypeId>,
     expr_depth: usize,
     suppress_nullness: usize,
+    modules: Vec<crate::hir::HirModule>,
+    memory_module: bool,
 }
 
 impl Analyzer {
@@ -163,6 +171,8 @@ impl Analyzer {
             structures: HashMap::new(),
             expr_depth: 0,
             suppress_nullness: 0,
+            modules: Vec::new(),
+            memory_module: false,
         }
     }
 
@@ -215,16 +225,78 @@ impl Analyzer {
     fn run(mut self, program: &ast::Program) -> SemanticOutput {
         for item in &program.items {
             if let ast::Item::Include(include) = item {
-                self.includes.push(HirInclude {
-                    path: include.path.clone(),
-                    span: include.span,
-                });
-                self.report(
-                    SemanticMessage::UnresolvedInclude {
+                if memory::is_header(&include.path) {
+                    let expected_header = memory::expected_header(self.language());
+                    if memory::header_name(&include.path) != Some(expected_header) {
+                        self.report(
+                            SemanticMessage::MemoryHeaderLanguageMismatch {
+                                path: include.path.clone(),
+                                expected: expected_header.to_string(),
+                            },
+                            include.span,
+                        );
+                    }
+                    if self.memory_module {
+                        self.report(
+                            SemanticMessage::DuplicateMemoryImport {
+                                path: include.path.clone(),
+                            },
+                            include.span,
+                        );
+                    } else {
+                        self.memory_module = true;
+                        let (allocate, free, reallocate) = match self.language() {
+                            LanguageMode::French => (
+                                MEMORY_ALLOCATE_FRENCH,
+                                MEMORY_FREE_FRENCH,
+                                MEMORY_REALLOCATE_FRENCH,
+                            ),
+                            LanguageMode::English => (
+                                MEMORY_ALLOCATE_ENGLISH,
+                                MEMORY_FREE_ENGLISH,
+                                MEMORY_REALLOCATE_ENGLISH,
+                            ),
+                        };
+                        for (name, kind) in [
+                            (allocate, SymbolKind::MemoryAllocate),
+                            (free, SymbolKind::MemoryFree),
+                            (reallocate, SymbolKind::MemoryReallocate),
+                        ] {
+                            let _ = self.symbols.declare(
+                                self.program_scope,
+                                name,
+                                kind,
+                                include.span,
+                                None,
+                            );
+                        }
+                    }
+                    if let Some(module) = self
+                        .modules
+                        .iter_mut()
+                        .find(|module| module.canonical == MEMORY_MODULE_CANONICAL)
+                    {
+                        if !module.source_paths.iter().any(|path| path == &include.path) {
+                            module.source_paths.push(include.path.clone());
+                        }
+                    } else {
+                        self.modules.push(crate::hir::HirModule {
+                            canonical: MEMORY_MODULE_CANONICAL.to_string(),
+                            source_paths: vec![include.path.clone()],
+                        });
+                    }
+                } else {
+                    self.includes.push(HirInclude {
                         path: include.path.clone(),
-                    },
-                    include.span,
-                );
+                        span: include.span,
+                    });
+                    self.report(
+                        SemanticMessage::UnresolvedInclude {
+                            path: include.path.clone(),
+                        },
+                        include.span,
+                    );
+                }
             }
         }
 
@@ -249,6 +321,7 @@ impl Analyzer {
             program: HirProgram {
                 language: program.language,
                 includes: self.includes,
+                modules: self.modules,
                 functions: self.functions,
             },
             symbols: self.symbols,
@@ -671,6 +744,13 @@ impl Analyzer {
                 HirStmt::Continue(HirContinue {
                     span: statement.span,
                 })
+            }
+            ast::Stmt::Expression(expression) => {
+                let expression = self.check_expr(expression, scope, None);
+                if !self.types.is_error(expression.ty) && !self.types.is_void(expression.ty) {
+                    self.report(SemanticMessage::InvalidExpressionStatement, expression.span);
+                }
+                HirStmt::Expression(expression)
             }
             ast::Stmt::Display(display) => {
                 let value = self.check_expr(&display.value, scope, None);
@@ -1512,9 +1592,10 @@ impl Analyzer {
             ast::Expr::Call {
                 callee,
                 callee_span,
+                type_arguments,
                 args,
                 span,
-            } => self.check_call(callee, *callee_span, args, *span, scope),
+            } => self.check_call(callee, *callee_span, type_arguments, args, *span, scope),
             ast::Expr::Convert { ty, value, span } => {
                 self.check_conversion(ty, value, *span, scope)
             }
@@ -2272,6 +2353,7 @@ impl Analyzer {
         &mut self,
         callee: &str,
         callee_span: Span,
+        type_arguments: &[ast::TypeRef],
         args: &[ast::Expr],
         span: Span,
         scope: ScopeId,
@@ -2283,10 +2365,37 @@ impl Analyzer {
             return self.error_expr(span);
         };
         let kind = self.symbols.symbol(symbol).map(|symbol| symbol.kind);
+        if matches!(
+            kind,
+            Some(
+                SymbolKind::MemoryAllocate | SymbolKind::MemoryFree | SymbolKind::MemoryReallocate
+            )
+        ) {
+            return self.check_memory_call(
+                kind.expect("memory kind"),
+                callee,
+                type_arguments,
+                args,
+                span,
+                scope,
+            );
+        }
         if !matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
             self.report(
                 SemanticMessage::NotCallable {
                     name: callee.to_string(),
+                },
+                callee_span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if !type_arguments.is_empty() {
+            self.report(
+                SemanticMessage::UnsupportedTypedCall {
+                    function: callee.to_string(),
                 },
                 callee_span,
             );
@@ -2338,6 +2447,200 @@ impl Analyzer {
             ty: signature.return_type,
             span,
         }
+    }
+
+    fn check_memory_call(
+        &mut self,
+        kind: SymbolKind,
+        callee: &str,
+        type_arguments: &[ast::TypeRef],
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let expected_type_arguments = match kind {
+            SymbolKind::MemoryAllocate | SymbolKind::MemoryReallocate => 1,
+            SymbolKind::MemoryFree => 0,
+            _ => 0,
+        };
+        if type_arguments.len() != expected_type_arguments {
+            self.report(
+                SemanticMessage::TypedCallArity {
+                    function: callee.to_string(),
+                    expected: expected_type_arguments,
+                    found: type_arguments.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let expected_arguments = match kind {
+            SymbolKind::MemoryAllocate => 1,
+            SymbolKind::MemoryReallocate => 2,
+            SymbolKind::MemoryFree => 1,
+            _ => 0,
+        };
+        if args.len() != expected_arguments {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected: expected_arguments,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+
+        if matches!(kind, SymbolKind::MemoryFree) {
+            let pointer = self.check_release_pointer(&args[0], None, scope);
+            self.weaken_all_pointer_nullness();
+            return HirExpr {
+                kind: HirExprKind::MemoryFree {
+                    pointer: Box::new(pointer),
+                },
+                ty: self.types.primitive(Primitive::Void),
+                span,
+            };
+        }
+
+        let Some(element_ty) = self.check_allocation_type(&type_arguments[0]) else {
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        };
+        let pointer_ty = self.types.pointer(element_ty);
+        if matches!(kind, SymbolKind::MemoryAllocate) {
+            let count = self.check_allocation_count(&args[0], scope);
+            self.weaken_all_pointer_nullness();
+            return HirExpr {
+                kind: HirExprKind::MemoryAllocate {
+                    element_ty,
+                    count: Box::new(count),
+                },
+                ty: pointer_ty,
+                span,
+            };
+        }
+
+        let pointer = self.check_release_pointer(&args[0], Some(pointer_ty), scope);
+        let count = self.check_allocation_count(&args[1], scope);
+        self.weaken_all_pointer_nullness();
+        HirExpr {
+            kind: HirExprKind::MemoryReallocate {
+                element_ty,
+                pointer: Box::new(pointer),
+                count: Box::new(count),
+            },
+            ty: pointer_ty,
+            span,
+        }
+    }
+
+    fn check_allocation_type(&mut self, ty: &ast::TypeRef) -> Option<TypeId> {
+        let lowered = self.lower_type(ty);
+        if self.types.is_error(lowered) {
+            return None;
+        }
+        if self.types.is_void(lowered)
+            || self.types.is_pointer(lowered)
+            || self.types.is_array(lowered)
+        {
+            self.report(
+                SemanticMessage::UnsupportedAllocationType {
+                    found: self.type_name(lowered),
+                },
+                ty.span,
+            );
+            return None;
+        }
+        let supported = self
+            .types
+            .native_layout(lowered)
+            .map(|layout| layout.size > 0)
+            .unwrap_or(false);
+        if !supported {
+            self.report(
+                SemanticMessage::UnsupportedAllocationType {
+                    found: self.type_name(lowered),
+                },
+                ty.span,
+            );
+            return None;
+        }
+        Some(lowered)
+    }
+
+    fn check_allocation_count(&mut self, argument: &ast::Expr, scope: ScopeId) -> HirExpr {
+        let count = self.check_expr(argument, scope, None);
+        if !self.types.is_error(count.ty) && !self.types.is_integer(count.ty) {
+            self.report(
+                SemanticMessage::InvalidAllocationCount {
+                    found: self.type_name(count.ty),
+                },
+                count.span,
+            );
+            return self.error_expr(count.span);
+        }
+        if let Some(ConstValue::Int(value)) = self.const_value(&count) {
+            if value < 0 {
+                self.report(
+                    SemanticMessage::InvalidAllocationCount {
+                        found: value.to_string(),
+                    },
+                    count.span,
+                );
+                return self.error_expr(count.span);
+            }
+        }
+        count
+    }
+
+    fn check_release_pointer(
+        &mut self,
+        argument: &ast::Expr,
+        expected: Option<TypeId>,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if matches!(argument, ast::Expr::NullLiteral { .. }) {
+            let ty = expected.unwrap_or_else(|| {
+                let byte = self.types.primitive(Primitive::Byte);
+                self.types.pointer(byte)
+            });
+            return HirExpr {
+                kind: HirExprKind::Null,
+                ty,
+                span: argument.span(),
+            };
+        }
+        let pointer = self.check_expr(argument, scope, expected);
+        let pointer = if let Some(expected) = expected {
+            self.coerce(pointer, expected, TypeContext::Argument, argument.span())
+        } else {
+            pointer
+        };
+        if self.types.is_error(pointer.ty) {
+            return self.error_expr(pointer.span);
+        }
+        if !self.types.is_pointer(pointer.ty) {
+            self.report(SemanticMessage::InvalidMemoryRelease, pointer.span);
+            return self.error_expr(pointer.span);
+        }
+        if matches!(
+            self.pointer_origin_of(&pointer),
+            PointerOrigin::Local(_) | PointerOrigin::MayLocal
+        ) {
+            self.report(SemanticMessage::InvalidMemoryRelease, pointer.span);
+            return self.error_expr(pointer.span);
+        }
+        pointer
     }
 
     fn check_conversion(
@@ -2759,6 +3062,9 @@ impl Analyzer {
                 .pointer_pointee_symbol(operand)
                 .and_then(|symbol| self.pointer_origins.get(&symbol).copied())
                 .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::MemoryAllocate { .. } | HirExprKind::MemoryReallocate { .. } => {
+                PointerOrigin::Heap
+            }
             HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
                 self.pointer_origin_of(value)
             }
@@ -2803,6 +3109,9 @@ impl Analyzer {
                 .pointer_pointee_in(operand, state)
                 .and_then(|symbol| state.get(&symbol).copied())
                 .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::MemoryAllocate { .. } | HirExprKind::MemoryReallocate { .. } => {
+                PointerOrigin::Heap
+            }
             HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
                 self.pointer_origin_in(value, state)
             }
@@ -2954,8 +3263,11 @@ impl Analyzer {
                     *state = exit;
                 }
             }
-            HirStmt::Return(_) | HirStmt::Break(_) | HirStmt::Continue(_) | HirStmt::Display(_) => {
-            }
+            HirStmt::Return(_)
+            | HirStmt::Break(_)
+            | HirStmt::Continue(_)
+            | HirStmt::Display(_)
+            | HirStmt::Expression(_) => {}
         }
     }
 
@@ -3182,7 +3494,10 @@ impl Analyzer {
                 normal: self.pointer_loop_exit(&statement.body, None, state, true),
                 ..PointerOutcomes::default()
             },
-            HirStmt::Define(_) | HirStmt::Assign(_) | HirStmt::Display(_) => {
+            HirStmt::Define(_)
+            | HirStmt::Assign(_)
+            | HirStmt::Display(_)
+            | HirStmt::Expression(_) => {
                 let mut updated = state.clone();
                 self.apply_pointer_statement(statement, &mut updated, 0, false);
                 PointerOutcomes {
@@ -3833,6 +4148,9 @@ fn merge_pointer_origin(left: PointerOrigin, right: PointerOrigin) -> PointerOri
     if matches!(left, PointerOrigin::Local(_)) || matches!(right, PointerOrigin::Local(_)) {
         return PointerOrigin::MayLocal;
     }
+    if matches!(left, PointerOrigin::Heap) || matches!(right, PointerOrigin::Heap) {
+        return PointerOrigin::Unknown;
+    }
     PointerOrigin::Unknown
 }
 
@@ -3954,6 +4272,11 @@ fn expression_contains_call(expression: &HirExpr) -> bool {
         HirExprKind::NamedInitializer { fields, .. } => fields
             .iter()
             .any(|(_, initializer)| initializer_contains_call(initializer)),
+        HirExprKind::MemoryAllocate { count, .. } => expression_contains_call(count),
+        HirExprKind::MemoryReallocate { pointer, count, .. } => {
+            expression_contains_call(pointer) || expression_contains_call(count)
+        }
+        HirExprKind::MemoryFree { pointer } => expression_contains_call(pointer),
         HirExprKind::Parenthesized { inner } => expression_contains_call(inner),
         _ => false,
     }
@@ -3981,6 +4304,7 @@ fn ast_statement_span(statement: &ast::Stmt) -> Span {
         ast::Stmt::SimplifiedLoop(statement) => statement.span,
         ast::Stmt::Break(statement) => statement.span,
         ast::Stmt::Continue(statement) => statement.span,
+        ast::Stmt::Expression(expression) => expression.span(),
     }
 }
 

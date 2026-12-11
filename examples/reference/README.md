@@ -25,3 +25,14 @@ implemented reference programs. These are documentation, not compiler output.
 Current executable examples live in `examples/fr/` and `examples/en/`. Hello
 World and arithmetic require **no include**; the Prelude is automatic, and the
 DO012 null-pointer reference programs live in both language directories.
+
+DO013 adds the bilingual dynamic-memory examples:
+
+- `examples/en/dynamic_memory.e`
+- `examples/fr/dynamic_memory.e`
+- `examples/reference/c17/dynamic_memory.c` (pedagogical traditional C17,
+  hand-written documentation, **not** compiler output)
+
+The traditional C17 file uses untyped `malloc`/`realloc`/`free`; the E examples
+use the canonical `elib.memory` module (`memory.eh` / `memoire.eh`). Generated
+C17 is a separate artifact produced by `ec translate --to c`.

@@ -1,0 +1,26 @@
+[module]
+canonical = "elib.memory"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "memoire.eh"
+english = "memory.eh"
+
+[exports.french]
+allocate = "MemoireAllouer"
+free = "MemoireLiberer"
+reallocate = "MemoireReallouer"
+
+[exports.english]
+allocate = "MemoryAllocate"
+free = "MemoryFree"
+reallocate = "MemoryReallocate"
+
+[deferred]
+size = "MemoireTaille/MemorySize"
+copy = "MemoireCopier/MemoryCopy"
+move = "MemoireDeplacer/MemoryMove"
+fill = "MemoireRemplir/MemoryFill"

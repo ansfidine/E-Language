@@ -26,14 +26,16 @@ concepts to learn.
 > checked array bounds, aggregate by-value parameters/returns and copying,
 > named structure initialization, addressable fields/elements, checked
 > simplified range iteration (`boucle`/`loop`), contextual null pointers
-> (`nul`/`null`) with mandatory dereference checks, and the integer ELib
-> Prelude.
+> (`nul`/`null`) with mandatory dereference checks, explicit dynamic memory
+> (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate), and the
+> integer ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, dynamic allocation/release, dynamic arrays, unions/enums,
-> pointer fields, arrays of pointers, dynamic strings, file I/O, include
-> resolution, floating-point ranges and general pointer operations (arithmetic,
-> ordering, casts) remain future milestones.
+> Switch statements, dynamic arrays, unions/enums, pointer fields, arrays of
+> pointers, dynamic strings, file I/O, general include/module resolution,
+> floating-point ranges and general pointer operations (arithmetic, indexing,
+> ordering, casts) remain future milestones. The built-in `elib.memory` module
+> and its two headers are implemented.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -50,7 +52,7 @@ concepts to learn.
 - C concepts are preserved: pointers remain pointers, memory remains memory.
   Their *syntax* is simplified, never hidden.
 - Null is a normal pointer value. Every dereference is checked in debug and
-  release builds; allocation and release remain explicit future ELib work.
+  release builds; allocation and release are explicit `elib.memory` calls.
 - Every feature ships with automated tests in both language modes.
 
 ## Bilingual by design
@@ -172,11 +174,12 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [M08 simplified iteration record](docs/development/M08_SIMPLIFIED_LOOPS.md) | `boucle`/`loop` grammar, scope, overflow safety and evidence |
 | [DO010 integration plan](docs/development/INTEGRATION_PLAN_DO010.md) | Correctness recovery, aggregate completion and milestone reconciliation |
 | [Aggregate ABI](docs/development/AGGREGATE_ABI.md) | Native array/struct value representation, by-value ABI and layout checks |
-| [Memory model](docs/architecture/MEMORY_MODEL.md) | Storage durations, ordinary pointers, null, aliasing and deferred allocation |
-| [Memory safety policy](docs/specification/MEMORY_SAFETY.md) | Implemented null protection and compile-time/runtime boundaries |
-| [Memory library](docs/architecture/MEMORY_LIBRARY.md) | Approved `memoire.eh`/`memory.eh` surface; DO013 implementation plan |
+| [Memory model](docs/architecture/MEMORY_MODEL.md) | Storage durations, ordinary pointers, null, aliasing, allocation and release |
+| [Memory safety policy](docs/specification/MEMORY_SAFETY.md) | Implemented compile-time, runtime and registry boundaries |
+| [Memory library](docs/architecture/MEMORY_LIBRARY.md) | Implemented `memoire.eh`/`memory.eh` allocation, release and reallocation |
 | [DO012 technical report](docs/development/DO012_TECHNICAL_REPORT.md) | Null semantics, ABI corrections, resource bounds and evidence |
-| [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Typed element-count allocation, release, headers and owner gates (not implemented) |
+| [DO013 technical report](docs/development/DO013_TECHNICAL_REPORT.md) | Dynamic memory, nullness hardening, registry, evidence and limitations |
+| [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Original typed allocation, release and owner-gate proposal (historical) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
 | [ADRs](docs/adr/) | Architecture decision records (ADR-001…044; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
@@ -254,12 +257,13 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, dynamic
-allocation/release, dynamic arrays/VLAs, unions/enums/aliases, pointer fields,
-arrays of pointers, dynamic strings, file I/O, include/module resolution,
-pointer arithmetic/ordering/casts, general pointer-to-pointer equality,
-floating-point ranges, general pointer-lifetime analysis, overloads, generics,
-debugger and package manager. Null pointers and mandatory null dereference
-checks **are** implemented. Direct and block-scoped local-address escapes are
+arrays/VLAs, unions/enums/aliases, pointer fields, arrays of pointers, dynamic
+strings, file I/O, general include/module resolution and packages, pointer
+arithmetic/indexing/ordering/casts, general pointer-to-pointer equality,
+floating-point ranges, general pointer-lifetime analysis, overloads, general
+generics, debugger and package manager. Null pointers, mandatory null
+dereference checks, `elib.memory` allocation/release and typed reallocation
+**are** implemented. Direct and block-scoped local-address escapes are
 rejected; indirect pointer escape and dangling/freed pointers are not covered
 by a complete memory-safety claim. See the [project status](docs/development/PROJECT_STATUS.md) and the
 [release notes](docs/releases/v0.1.0-alpha.1.md).

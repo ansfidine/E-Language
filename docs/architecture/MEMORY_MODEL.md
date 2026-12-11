@@ -1,8 +1,9 @@
-# E Language Memory Model — Approved direction (DO012)
+# E Language Memory Model — Implemented through DO013
 
 **Status:** Owner-approved direction. Automatic storage, aggregate values,
-ordinary pointers, addressability and null-pointer semantics are implemented.
-Dynamic allocation and release remain **deferred to DO013**.
+ordinary pointers, null-pointer semantics, explicit dynamic allocation,
+release, typed reallocation and a live-allocation registry are implemented for
+the documented subset.
 
 ## 1. Design principles
 
@@ -21,11 +22,11 @@ Dynamic allocation and release remain **deferred to DO013**.
 | Automatic | Function/block activation | Implemented |
 | Static/immutable string storage | Program lifetime | Implemented for literals |
 | Aggregate value storage | Containing object lifetime | Implemented |
-| Dynamically allocated | Allocation → explicit free (or leak) | **Deferred (DO013)** |
+| Dynamically allocated | Allocation → explicit free (or leak) | **Implemented (DO013)** |
 | Borrowed pointer target | Target object's lifetime | Partially checked |
-| Owning pointer | Optional programming responsibility, not a type | **Not mandatory** |
-| Null pointer | No object | **Implemented (DO012)** |
-| Invalid/expired pointer | Not valid | Statically detectable cases rejected; runtime checks proposed |
+| Owning pointer | Optional programming responsibility, not a type | Not mandatory |
+| Null pointer | No object | Implemented (DO012) |
+| Invalid/expired pointer | Not valid | Statically detectable cases rejected; registry checks implemented |
 
 ### 2.1 Automatic storage
 
@@ -44,7 +45,7 @@ immutable. No mutable global variables are implemented.
 Fixed arrays and structures are values. Copies are independent. Addresses of
 fields/elements are borrowed from the containing object.
 
-### 2.4 Dynamic storage (proposed)
+### 2.4 Dynamic storage
 
 Dynamic storage requires explicit allocation and deallocation. It never happens
 implicitly: aggregate copies, assignment, parameters and returns copy values;
@@ -60,9 +61,9 @@ documented responsibility.
 | Property | Meaning | Current status |
 |---|---|---|
 | Address + provenance | Where the pointer came from | Conservative static analysis |
-| Nullness | Whether it currently refers to no object | Implemented static refinement + mandatory runtime check |
+| Nullness | Whether it currently refers to no object | Static refinement + mandatory runtime check |
 | Null pointer | Points to no object | Implemented (`nul`/`null`) |
-| Invalid/expired | Target lifetime ended or freed | Limited static detection; no complete guarantee |
+| Invalid/expired | Target lifetime ended or freed | Limited static detection; registry checks implemented |
 
 Provenance and nullness are separate. A non-null pointer may still be invalid,
 dangling or expired.
@@ -79,15 +80,19 @@ dangling or expired.
 
 ## 5. Ownership and release
 
-Ownership is not encoded in `Pointer<T>`. A future ELib memory API will provide
-explicit allocation and release; the approved names are `MemoryAllocate`,
-`MemoryReallocate`, `MemoryFree`, `MemorySize`, `MemoryCopy`, `MemoryMove` and
-`MemoryFill` (French equivalents in ADR-041). Freeing null is a no-op. Invalid,
-interior, repeated and dangling release behavior remains a DO013 proposal.
-No operation in this section is implemented yet, except that null exists and
-can be assigned or compared.
+Ownership is not encoded in `Pointer<T>`. The implemented ELib memory API is:
 
-## 6. Null pointers (implemented)
+- `MemoireAllouer<T>(count)` / `MemoryAllocate<T>(count)`;
+- `MemoireReallouer<T>(pointer, count)` / `MemoryReallocate<T>(pointer, count)`;
+- `MemoireLiberer(pointer)` / `MemoryFree(pointer)`.
+
+Freeing null is a no-op. Release does not null the caller's variable or
+invalidate other aliases statically. The live-allocation registry detects
+double free, interior release, release of automatic storage passed through a
+function boundary, and reallocation of unrecognized pointers. It is not a
+complete temporal-safety mechanism.
+
+## 6. Null pointers
 
 ADR-040 is implemented for explicit null initialization, assignment, equality
 and inequality, arguments and returns:
@@ -105,26 +110,32 @@ and inequality, arguments and returns:
 |---|---|
 | Compile-time | Type/lifetime/ownership rejection with stable `E-` codes |
 | Runtime | Localized diagnostics with source file/line, deterministic exit |
-| Optional debug | Allocation registry, double-free/use-after-free checks |
+| Registry | Debug and release base-allocation validation |
+| Debug leak report | Bounded stderr report, exit status unchanged |
 | Undefined/unsupported | Explicitly documented; never silently accepted |
-| Low-level interop | Explicit, marked unsafe API |
+| Low-level interop | Explicit, marked unsafe API (future) |
 
 ## 8. Determinism
 
 - Evaluation order remains left-to-right and is unaffected by allocation.
-- Allocation failure must be observable and deterministic (null return or
-  documented abort).
+- Allocation count is evaluated exactly once; reallocation evaluates pointer
+  before count.
+- Allocation failure is observable as null; invalid sizes are explicit runtime
+  errors.
 - No background collector or finalizer runs between user operations.
 
 ## 9. Boundary with C17
 
 Native pointers/interoperability require an explicit boundary. E pointers can
 be passed to C APIs only through approved FFI declarations (future). C cannot
-see E ownership metadata. Optional runtime checks are compiler/runtime
-instrumentation, not a C language guarantee.
+see E ownership metadata. The registry is compiler/runtime instrumentation,
+not a C language guarantee; pointers escaping to C may bypass its visibility.
 
 ## 10. Non-goals
 
 No tracing GC, no automatic heap allocation, no implicit deep copy, no
 unchecked allocation arithmetic, no silent ownership transfer, and no promise
-of complete invalid-access detection with ordinary native pointers.
+of complete invalid-access detection with ordinary native pointers. Pointer
+fields, pointer arrays, pointer arithmetic/indexing, dynamic arrays, array
+decay, generics, ownership/borrowing types, `MemorySize/Copy/Move/Fill`, FFI,
+packages, file I/O, OOP and E Studio remain deferred.

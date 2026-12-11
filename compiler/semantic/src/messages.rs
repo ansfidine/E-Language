@@ -56,6 +56,13 @@ pub(crate) enum SemanticMessage {
     UnresolvedInclude {
         path: String,
     },
+    DuplicateMemoryImport {
+        path: String,
+    },
+    MemoryHeaderLanguageMismatch {
+        path: String,
+        expected: String,
+    },
     ShadowedDeclaration {
         name: String,
     },
@@ -200,6 +207,22 @@ pub(crate) enum SemanticMessage {
         field: String,
         structure: String,
     },
+    InvalidAllocationCount {
+        found: String,
+    },
+    UnsupportedAllocationType {
+        found: String,
+    },
+    InvalidMemoryRelease,
+    InvalidExpressionStatement,
+    TypedCallArity {
+        function: String,
+        expected: usize,
+        found: usize,
+    },
+    UnsupportedTypedCall {
+        function: String,
+    },
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -216,6 +239,8 @@ impl SemanticMessage {
             Self::EntryPointParameterCount { .. } => "E-S0003",
             Self::EntryPointFirstParameterType | Self::EntryPointSecondParameterType => "E-S0004",
             Self::UnresolvedInclude { .. } => "E-S0005",
+            Self::DuplicateMemoryImport { .. } => "E-S0008",
+            Self::MemoryHeaderLanguageMismatch { .. } => "E-S0009",
             Self::ShadowedDeclaration { .. } => "E-S0006",
             Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
@@ -263,6 +288,12 @@ impl SemanticMessage {
             Self::InitializerTooLarge { .. } => "E-T0044",
             Self::DuplicateInitializerField { .. } => "E-T0045",
             Self::MissingInitializerField { .. } => "E-T0046",
+            Self::InvalidAllocationCount { .. } => "E-T0050",
+            Self::UnsupportedAllocationType { .. } => "E-T0051",
+            Self::InvalidMemoryRelease => "E-T0052",
+            Self::InvalidExpressionStatement => "E-T0053",
+            Self::TypedCallArity { .. } => "E-T0054",
+            Self::UnsupportedTypedCall { .. } => "E-T0055",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -273,6 +304,7 @@ impl SemanticMessage {
     pub(crate) fn severity(&self) -> Severity {
         match self {
             Self::UnresolvedInclude { .. }
+            | Self::DuplicateMemoryImport { .. }
             | Self::ShadowedDeclaration { .. }
             | Self::UnreachableCode => Severity::Warning,
             _ => Severity::Error,
@@ -323,6 +355,12 @@ impl SemanticMessage {
             }
             Self::UnresolvedInclude { path } => format!(
                 "include `{path}` is not resolved yet; imported declarations are not validated"
+            ),
+            Self::DuplicateMemoryImport { path } => format!(
+                "memory module header `{path}` is already imported; the canonical module is loaded once"
+            ),
+            Self::MemoryHeaderLanguageMismatch { path, expected } => format!(
+                "memory module header `{path}` does not match the program language; use `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
@@ -480,6 +518,24 @@ impl SemanticMessage {
             Self::MissingInitializerField { field, structure } => format!(
                 "named initializer for `{structure}` is missing field `{field}`"
             ),
+            Self::InvalidAllocationCount { found } => format!(
+                "memory allocation count must be a non-negative integer, found `{found}`"
+            ),
+            Self::UnsupportedAllocationType { found } => {
+                format!("type `{found}` cannot be allocated by the memory module")
+            }
+            Self::InvalidMemoryRelease => {
+                "MemoryFree cannot release automatic or interior storage".to_string()
+            }
+            Self::InvalidExpressionStatement => {
+                "expression statements are restricted to calls returning void".to_string()
+            }
+            Self::TypedCallArity { function, expected, found } => format!(
+                "`{function}` expects {expected} type argument(s), found {found}"
+            ),
+            Self::UnsupportedTypedCall { function } => format!(
+                "`{function}` does not accept typed library-call type arguments"
+            ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -518,6 +574,12 @@ impl SemanticMessage {
             }
             Self::UnresolvedInclude { path } => format!(
                 "l'inclusion `{path}` n'est pas encore résolue ; les déclarations importées ne sont pas validées"
+            ),
+            Self::DuplicateMemoryImport { path } => format!(
+                "l'en-tête du module mémoire `{path}` est déjà importé ; le module canonique n'est chargé qu'une fois"
+            ),
+            Self::MemoryHeaderLanguageMismatch { path, expected } => format!(
+                "l'en-tête `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"
@@ -679,6 +741,24 @@ impl SemanticMessage {
             Self::MissingInitializerField { field, structure } => format!(
                 "l'initialisation nommée de `{structure}` omet le champ `{field}`"
             ),
+            Self::InvalidAllocationCount { found } => format!(
+                "le nombre d'éléments à allouer doit être un entier non négatif, trouvé `{found}`"
+            ),
+            Self::UnsupportedAllocationType { found } => format!(
+                "le type `{found}` ne peut pas être alloué par le module mémoire"
+            ),
+            Self::InvalidMemoryRelease => {
+                "MemoryFree ne peut pas libérer un stockage automatique ou intérieur".to_string()
+            }
+            Self::InvalidExpressionStatement => {
+                "une instruction-expression est limitée aux appels retournant vide".to_string()
+            }
+            Self::TypedCallArity { function, expected, found } => format!(
+                "`{function}` attend {expected} argument(s) de type, {found} trouvé(s)"
+            ),
+            Self::UnsupportedTypedCall { function } => format!(
+                "`{function}` n'accepte pas d'arguments de type pour un appel de bibliothèque typé"
+            ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`nul` nécessite un contexte de type pointeur, mais `{found}` était attendu ici"
@@ -702,6 +782,9 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::Function => "function",
         SymbolKind::EntryPoint => "entry point",
         SymbolKind::LoopCounter => "loop counter",
+        SymbolKind::MemoryAllocate => "memory allocation function",
+        SymbolKind::MemoryFree => "memory release function",
+        SymbolKind::MemoryReallocate => "memory reallocation function",
     }
 }
 
@@ -712,6 +795,9 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::Function => "fonction",
         SymbolKind::EntryPoint => "point d'entrée",
         SymbolKind::LoopCounter => "compteur de boucle",
+        SymbolKind::MemoryAllocate => "fonction d'allocation mémoire",
+        SymbolKind::MemoryFree => "fonction de libération mémoire",
+        SymbolKind::MemoryReallocate => "fonction de réallocation mémoire",
     }
 }
 

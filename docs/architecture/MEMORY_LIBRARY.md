@@ -1,136 +1,156 @@
-# ELib Memory Library — Approved API, implementation deferred to DO013
+# ELib Memory Library — `elib.memory` (DO013)
 
-**Status:** Public API names approved by the owner. Not implemented in DO012.
-These are ELib library names, **not language keywords**, and must not be added
-to the lexer as reserved tokens. DO013 must finalize header registration and
-module resolution.
+**Status:** Implemented in DO013 for the approved subset. The public names are
+ELib library exports, **not** lexer keywords. French `memoire.eh` and English
+`memory.eh` resolve to one canonical module and one shared native runtime.
 
-## 1. Headers
+## 1. Canonical module and headers
 
-Proposed bilingual headers:
+| Item | Value |
+|---|---|
+| Canonical module | `elib.memory` |
+| French header | `memoire.eh` |
+| English header | `memory.eh` |
+| Module metadata | `elib/memory/module.toml` |
+| Shared implementation | compiler-assisted native runtime |
 
-- French: `memoire.eh`
-- English: `memory.eh`
+A French program includes `#inclure<memoire.eh>`; an English program includes
+`#include<memory.eh>`. A header from the other language is diagnosed with
+`E-S0009`. Importing the module more than once diagnoses a warning `E-S0008`
+and loads the canonical module only once.
 
-They are ordinary ELib modules, not compiler keywords. The compiler must not
-hardcode the whole library.
+## 2. Implemented public surface
 
-## 2. Candidate public surface
+| French | English | Signature |
+|---|---|---|
+| `MemoireAllouer<T>` | `MemoryAllocate<T>` | `(count) -> Pointer<T>` |
+| `MemoireLiberer` | `MemoryFree` | `(pointer) -> void` |
+| `MemoireReallouer<T>` | `MemoryReallocate<T>` | `(pointer, count) -> Pointer<T>` |
 
-| French | English | Kind | Requires native support |
-|---|---|---|---|
-| `MemoireAllouer` | `MemoryAllocate` | allocation | yes (allocator entry point) |
-| `MemoireReallouer` | `MemoryReallocate` | reallocation | yes |
-| `MemoireLiberer` | `MemoryFree` | deallocation | yes |
-| `MemoireTaille` | `MemorySize` | size query | maybe (allocator metadata) |
-| `MemoireCopier` | `MemoryCopy` | byte copy | no; can wrap C `memcpy` or loops |
-| `MemoireDeplacer` | `MemoryMove` | overlapping move | maybe C `memmove` |
-| `MemoireRemplir` | `MemoryFill` | byte fill | no; loop or C `memset` |
+The type argument is a restricted typed ELib call, not a general generics
+system. It is accepted only for the memory-module exports above.
 
-These names are approved ELib APIs but must not become globally reserved
-keywords.
+## 3. Allocation
 
-## 3. Allocation alternatives
+- `count` is an element count, not a byte count.
+- Accepted count types: `byte`, `short`, `integer`, `long`.
+- A zero count returns null without calling the allocator.
+- Allocated storage is native uninitialized storage (`malloc` semantics).
+- Allocation failure returns null; callers must check.
+- Signed count values are checked at runtime; a negative count is `E-R0015`.
+- `count * sizeof(T)` is checked against `SIZE_MAX`; overflow is `E-R0015`.
+- There is no arbitrary small heap limit. The only limits are the native
+  allocator, the checked size arithmetic and generated-code resource limits.
+- The element type must have a non-empty native layout. `void`, pointers,
+  arrays and types without a native layout are rejected with `E-T0051`.
 
-### A. Typed allocation (approved)
+## 4. Release
 
-```c
-MemoryAllocate<Point>(count) -> Pointer<Point>
-MemoireAllouer<Point>(count) -> Pointeur<Point>
-```
+- `MemoryFree(pointer)` releases a live base allocation.
+- `MemoryFree(null)` / `MemoireLiberer(nul)` is a no-op.
+- Releasing a pointer that is not a live base allocation is `E-R0013`.
+- Double free, interior release, a pointer from another allocation and a
+  pointer to automatic storage are rejected by the runtime registry.
+- A statically known pointer to automatic or interior storage is rejected at
+  compile time with `E-T0052`.
+- Release does not null the variable and does not invalidate other aliases
+  statically. Using a freed pointer remains the programmer's responsibility;
+  the registry can only detect what it can recognize by base address.
 
-- `count` is the number of elements, not bytes;
-- overflow check `count * sizeof(Point)`;
-- allocation failure returns null;
-- requires a narrowly scoped typed library-call mechanism, not a general
-  generics system;
-- approved for DO013 and not executable in DO012.
+## 5. Reallocation
 
-### B. Byte-count allocation (not approved)
+`MemoryReallocate<T>(pointer, count)` follows the approved policy:
 
-```text
-MemoryAllocate(byte_count) -> Pointer<byte> or Pointer<void>
-```
+| Input | Behavior |
+|---|---|
+| `pointer == null` | Behaves like allocation |
+| `count == 0` | Releases the allocation and returns null |
+| Same size | Normal native reallocation; pointer may be unchanged |
+| Different size | Normal native reallocation; first elements are preserved |
+| Incompatible `T` | Controlled error `E-T0002` at compile time when statically known |
+| Unrecognized pointer | Runtime error `E-R0014` |
+| Allocation failure | Returns null and **preserves the original allocation** |
+| Size overflow | Runtime error `E-R0015`; original allocation remains live |
+| Metadata/registry failure | Runtime error `E-R0016` |
 
-- simple runtime ABI;
-- no element type safety;
-- `void*` pointers are not currently supported;
-- requires explicit conversion/borrowing to typed storage.
+The registry is updated only after a successful native reallocation. On
+failure, the original record is unchanged. Assigning the null result back to
+the only pointer variable loses the handle to the preserved allocation; this is
+the usual C `realloc` responsibility and is documented rather than guessed.
 
-### C. Element-count allocation (not approved)
+## 6. Live-allocation registry
 
-```text
-MemoryAllocate(count, element_size) -> Pointer<byte>
-```
+The registry is active in **debug and release** builds. It stores:
 
-- no generics required;
-- multiplication overflow is explicit;
-- caller must cast/convert, which weakens type safety.
+- base address;
+- requested byte size;
+- element count and element size;
+- natural alignment;
+- a non-cryptographic type tag and the element type name;
+- source file and line.
 
-### D. Compiler-managed allocation expression (not approved)
+Registry operations are linear scans in DO013. The registry is raw-address
+bookkeeping, not a complete temporal-safety system.
 
-A future expression form could combine type, count and alignment, but no syntax
-is approved. Do not introduce implicit allocation to avoid the decision.
+## 7. Debug leak reporting
 
-## 4. Failure, zero size and overflow
+In debug builds (`EC_DEBUG=1`), a process-exit hook reports unreleased
+allocations to **stderr**:
 
-Proposed defaults for owner decision:
+- total allocation count and requested bytes;
+- at most eight records with source location and type;
+- a bounded summary for the remainder.
 
-- allocation failure returns `null` (null is implemented);
-- zero-sized allocation policy must be finalized in DO013;
-- multiplication/addition overflow is a runtime error, not wraparound;
-- alignment is at least the natural alignment of the element type and never
-  below `max_align_t`;
-- reallocation failure preserves the original allocation and returns `null`;
-- deallocation of null is a no-op.
+Leak reporting does not change the process exit status. Release builds keep the
+registry checks but do not install the leak-report hook.
 
-## 5. Ownership and deallocation
+## 8. Diagnostics
 
-- ordinary pointers carry no mandatory owner type;
-- allocation/release are explicit; `MemoryFree` does not automatically null the
-  variable and does not invalidate other aliases;
-- freeing null is a no-op;
-- double free/use after free/interior free behavior remains a DO013 proposal;
-- no automatic free at scope exit, no GC, no reference counting.
+| Code | Meaning |
+|---|---|
+| `E-S0008` | Duplicate memory-module import (warning) |
+| `E-S0009` | Header language mismatch |
+| `E-T0050` | Allocation count is not a non-negative integer |
+| `E-T0051` | Element type cannot be allocated |
+| `E-T0052` | Release of automatic/interior storage (static) |
+| `E-T0053` | Non-void expression statement |
+| `E-T0054` | Wrong number of type arguments |
+| `E-T0055` | Typed call on a non-memory export |
+| `E-R0013` | Invalid memory release |
+| `E-R0014` | Invalid reallocation |
+| `E-R0015` | Invalid allocation size |
+| `E-R0016` | Internal registry failure |
 
-## 6. Optional runtime checks
+## 9. Evaluation order
 
-A debug allocation registry can detect:
+- The allocation count is evaluated exactly once.
+- Reallocation evaluates the pointer exactly once, then the count exactly
+  once, before entering the runtime.
+- Release evaluates its pointer argument exactly once.
+- No hidden allocation, copy, release or ownership transfer is inserted.
 
-- double free;
-- free of a non-base pointer;
-- some use-after-free accesses;
-- leaks at process exit.
+## 10. Explicit non-guarantees
 
-Costs: extra metadata, locking/thread-safety decisions, ABI changes, slower
-paths and false negatives for pointers escaping to C. It cannot guarantee
-complete invalid-access detection with ordinary native pointers.
+The registry does **not** guarantee complete detection of:
 
-## 7. Null pointers
+- use after free;
+- address reuse by a later allocation;
+- interior pointers that happen to equal a live base address;
+- dangling pointers stored in aggregates;
+- pointers that escape to native C code;
+- data races or thread safety;
+- ownership correctness.
 
-See ADR-040. Null is implemented, distinct from zero integers and empty
-strings, and only null equality is allowed. Definite null dereferences are
-compile-time errors; all other dereferences use a mandatory runtime check in
-debug and release.
+Pointer fields, pointer arrays, pointer arithmetic/indexing, dynamic arrays,
+array decay, implicit pointer initialization, general pointer equality,
+generics, ownership/borrowing types, GC, `MemorySize/Copy/Move/Fill`, FFI,
+packages, file I/O, OOP and E Studio remain deferred.
 
-## 8. FFI boundary
+## 11. Examples
 
-C functions cannot express E ownership. Future FFI declarations must state:
+- `examples/en/dynamic_memory.e`
+- `examples/fr/dynamic_memory.e`
+- `examples/reference/c17/dynamic_memory.c` (pedagogical traditional C17,
+  hand-written documentation, not generated C17)
 
-- whether a pointer is borrowed, owned or transferred;
-- required alignment and lifetime;
-- whether null is accepted;
-- whether the callee may retain the pointer.
-
-No ownership is inferred from C signatures.
-
-## 9. DO013 implementation gates
-
-1. finalize typed element-count allocation and the narrow type-argument
-   mechanism;
-2. finalize zero-size, alignment, overflow and allocation-limit behavior;
-3. finalize invalid/repeated/interior release behavior;
-4. finalize header registration/module resolution for `memoire.eh`/`memory.eh`;
-5. keep pointer fields, pointer arrays, recursive structures, pointer
-   arithmetic, dynamic arrays and general generics out of DO013;
-6. obtain independent review and owner authorization before implementation.
+Generated C17 is obtained with `ec translate --to c` and is a separate artifact.

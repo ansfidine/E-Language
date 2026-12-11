@@ -1,8 +1,8 @@
 # Include and Module Resolution — Proposal
 
-**Status:** Proposed for architectural review. Nothing in this document is
-implemented beyond lexing/parsing include directives. No textual preprocessor is
-planned.
+**Status:** Partially implemented. Angle-include parsing and the built-in
+`elib.memory` module are implemented; general quoted includes, filesystem module
+roots, packages and cycles remain proposed. No textual preprocessor is planned.
 
 ## 1. Syntax under consideration
 
@@ -107,7 +107,8 @@ explicit standard library; basic programs and arithmetic do not require it.
 | Header-free basic programs | **Approved/implemented** (ADR-018) |
 | Angle include parsing | Implemented for the lexer/parser subset |
 | Unresolved include handling | **Implemented as warning `E-S0005`**; `ec check` reports partial semantics |
-| Native build handling | **Rejected** with `E-C0001`; no header substitution or misleading executable |
+| Built-in `elib.memory` | **Implemented (DO013)**: `memoire.eh`/`memory.eh` resolve one canonical module with language, duplicate and missing-symbol diagnostics |
+| Native build handling for unresolved headers | **Rejected** with `E-C0001`; no header substitution or misleading executable |
 | Quoted include syntax | **Proposed** |
 | Search order | **Proposed** |
 | Module metadata/export validation | **Proposed** |
