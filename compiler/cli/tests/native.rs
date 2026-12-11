@@ -2305,3 +2305,80 @@ fn null_pointer_reference_programs_execute_bilingually() {
         );
     }
 }
+
+#[test]
+fn null_checks_inside_traditional_and_simplified_loops_are_safe() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-loop-safe",
+        r#"@lang en;
+function main() {
+    define integer age = 25;
+    define Pointer<integer> value = PointerAddress(age);
+    while (value != null) {
+        display PointerValue(value);
+        value = null;
+    }
+    for (define integer i = 0; i < 2; i = i + 1) {
+        display i;
+    }
+    loop (from 0 to 1) {
+        display counter;
+    }
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "25\n0\n1\n0\n1\n");
+}
+
+#[test]
+fn nullable_pointer_after_a_loop_retains_the_runtime_guard() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-loop-runtime",
+        r#"@lang en;
+function Pointer<integer> getNull() { return null; }
+function main() {
+    define integer age = 25;
+    define Pointer<integer> value = PointerAddress(age);
+    define integer i = 0;
+    while (i < 3) {
+        i = i + 1;
+        if (i == 2) { value = getNull(); }
+    }
+    display PointerValue(value);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(stderr.contains("program.e:11"), "{stderr}");
+}
+
+#[test]
+fn nested_dynamic_null_dereference_is_checked_before_the_inner_access() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "null-nested-runtime",
+        r#"@lang en;
+function Pointer<Pointer<integer>> getNull() { return null; }
+function main() {
+    display PointerValue(PointerValue(getNull()));
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E-R0012"), "{stderr}");
+    assert!(stderr.contains("program.e:4"), "{stderr}");
+}

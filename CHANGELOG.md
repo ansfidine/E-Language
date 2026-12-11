@@ -34,7 +34,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Verified
 
-- 433 automated tests pass (404 baseline preserved): 79 native, 118 semantic,
+- 436 automated tests pass (404 baseline preserved): 82 native, 118 semantic,
   79 lexer, 46 parser, 36 codegen, 38 CLI integration, 12 diagnostics, 8 types,
   13 parity/integration tests.
 - fmt, clippy, workspace build and ASan/UBSan pass locally.

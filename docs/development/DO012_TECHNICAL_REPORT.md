@@ -14,7 +14,7 @@ pointer context. Static definite-null dereferences are rejected; every remaining
 dereference executes a real runtime guard in debug and release builds. Dynamic
 allocation remains unimplemented and is deferred to DO013.
 
-Local results: 433 automated tests pass (404 baseline preserved), including 79
+Local results: 436 automated tests pass (404 baseline preserved), including 82
 native execution tests; formatting, clippy, workspace build and ASan/UBSan pass.
 The three-platform CI run passed on `8286907` (Ubuntu, macOS, Windows).
 Independent review and owner authorization remain pending.
@@ -317,13 +317,13 @@ approval.
 
 ## 31. Actual automated test counts
 
-**433 passed, 0 failed.** Baseline 404 preserved; 29 tests added.
+**436 passed, 0 failed.** Baseline 404 preserved; 32 tests added.
 
 | Target | Passed |
 |---|---:|
 | CLI unit | 3 |
 | CLI integration | 38 |
-| Native execution | 79 |
+| Native execution | 82 |
 | Codegen unit | 36 |
 | Diagnostics unit | 12 |
 | Lexer unit | 79 |
@@ -335,7 +335,7 @@ approval.
 
 ## 32. Actual native execution test counts
 
-79 native tests (68 baseline + 11 new). New coverage includes array-wrapper ABI
+82 native tests (68 baseline + 14 new). New coverage includes array-wrapper ABI
 for every primitive/aggregate category, bilingual null declaration/comparison/
 reassignment, aliasing, function boundaries, short-circuiting, dynamic read/
 write/member failures, RHS ordering, debug/release equivalence, and the bilingual

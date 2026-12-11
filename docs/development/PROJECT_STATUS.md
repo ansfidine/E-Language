@@ -32,11 +32,11 @@ contextual null pointers, mandatory runtime null checks).
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 79 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 79 native tests |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 82 native tests |
 | Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012) | **Implemented** | `ec-ast` + `ec-parser`; 46 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal |
 | Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012) | **Implemented (supported subset)** | `ec-types` (8 tests) + `ec-semantic` (118 tests): types, constants, calls, arrays/structures, simplified loops, named initialization, aggregate ABI/addressability, contextual nullness |
 | C17 backend (M05/M06/M07/DO009/DO010/DO012) | **Implemented (supported subset)** | `ec-codegen` (36 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, location temporaries, layout asserts, bounded writer, null guards, source mapping |
-| Native execution | **Implemented and tested locally** | 79 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, runtime traps |
+| Native execution | **Implemented and tested locally** | 82 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplified iteration, named initialization, aggregate ABI/addressability, null safety, runtime traps |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
@@ -53,11 +53,11 @@ Quality gates — all passing locally at the M07 head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  433 tests PASS
+cargo test --workspace                                  436 tests PASS
 cargo build --workspace                                 PASS
 ```
 
-Test detail: 38 CLI integration, 3 CLI unit, 79 native execution, 36 codegen
+Test detail: 38 CLI integration, 3 CLI unit, 82 native execution, 36 codegen
 unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
 9 parser bilingual parity, 118 semantic unit, 8 type-table unit.
 
@@ -76,7 +76,7 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
   (`E-R0012`), including writes/member/index/nested access with checks before
   RHS side effects.
 - Bilingual null reference programs and ASan/UBSan cases.
-- Gates: 433 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
+- Gates: 436 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
   green on `8286907`. Independent review and owner merge authorization remain
   pending.
 
