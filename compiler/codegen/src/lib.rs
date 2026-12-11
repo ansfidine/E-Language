@@ -595,6 +595,18 @@ impl<'a> Generator<'a> {
     }
 
     fn render_structures(&self, out: &mut BoundedText) -> Result<(), BackendError> {
+        // Forward typedefs make self-references and mutually recursive pointer
+        // fields visible before complete definitions are emitted.
+        for structure in self.input.types.structures() {
+            let name = format!(
+                "ec_struct_{}_{}",
+                structure.id.index(),
+                sanitize_identifier(&structure.name)
+            );
+            out.push_fmt(format_args!("typedef struct {name} {name};\n"))?;
+        }
+        out.push_str("\n")?;
+
         let mut emitted = HashSet::new();
         let mut visiting = HashSet::new();
         for structure in self.input.types.structures() {
@@ -683,7 +695,7 @@ impl<'a> Generator<'a> {
                     structure.id.index(),
                     sanitize_identifier(&structure.name)
                 );
-                out.push_fmt(format_args!("typedef struct {c_name} {{\n"))?;
+                out.push_fmt(format_args!("struct {c_name} {{\n"))?;
                 for (index, field) in structure.fields.iter().enumerate() {
                     out.push_str("    ")?;
                     out.push_str(&self.declarator(
@@ -693,7 +705,7 @@ impl<'a> Generator<'a> {
                     )?)?;
                     out.push_str(";\n")?;
                 }
-                out.push_fmt(format_args!("}} {c_name};\n"))?;
+                out.push_str("};\n")?;
                 let layout = self
                     .input
                     .types

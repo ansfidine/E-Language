@@ -847,9 +847,17 @@ EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
     size_t size = (size_t)unsigned_count * element_size;
 
     /* Perform any registry metadata preparation before the native realloc.
-       The old record and the original allocation remain unchanged on failure. */
+       The old record and the original allocation remain unchanged on failure.
+       Compacting before the key moves guarantees insertion after a successful
+       realloc needs no fallible metadata allocation. */
     if (!ec_memory_ensure_capacity(0)) {{
         ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }}
+    if (ec_memory_tombstones > 0 &&
+        ec_memory_tombstones + 1 > ec_memory_capacity / 4) {{
+        if (!ec_memory_rehash(ec_memory_capacity)) {{
+            ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+        }}
     }}
     void *resized = NULL;
     if (!ec_memory_test_should_fail(EC_MEMORY_FAULT_USER_REALLOC)) {{

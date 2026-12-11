@@ -2933,3 +2933,186 @@ fn memory_import_paths_are_exact_in_both_languages() {
         assert!(stderr.contains("E-S0005"), "{path}: {stderr}");
     }
 }
+
+#[test]
+fn linked_list_reference_programs_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    for (language, relative) in [
+        ("en", "examples/en/linked_list.e"),
+        ("fr", "examples/fr/linked_list.e"),
+    ] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run linked list");
+        assert_stdout(&output, "10\n20\n30\n");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{language}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn pointer_containing_structures_copy_shallowly_and_reallocate() {
+    if !ensure_native() {
+        return;
+    }
+    let shallow = run_source(
+        "do014-shallow-copy",
+        r#"@lang en;
+#include<memory.eh>
+struct Reference { Pointer<integer> ptr; }
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return 1; }
+    PointerValue(value) = 10;
+    define Reference first = Reference { ptr: value };
+    define Reference second = first;
+    PointerValue(second.ptr) = 50;
+    display PointerValue(first.ptr);
+    MemoryFree(value);
+    value = null;
+    first.ptr = null;
+    second.ptr = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&shallow, "50\n");
+
+    let reallocation = run_source(
+        "do014-realloc-struct-pointer",
+        r#"@lang en;
+#include<memory.eh>
+struct Node { integer value; Pointer<Node> next; }
+function main() {
+    define Pointer<Node> first = MemoryAllocate<Node>(1);
+    if (first == null) { return 1; }
+    define Pointer<Node> second = MemoryAllocate<Node>(1);
+    if (second == null) { MemoryFree(first); return 1; }
+    PointerValue(first).value = 7;
+    PointerValue(first).next = second;
+    PointerValue(second).value = 9;
+    PointerValue(second).next = null;
+
+    define Pointer<Node> resized = MemoryReallocate<Node>(first, 2);
+    if (resized == null) {
+        MemoryFree(first);
+        MemoryFree(second);
+        return 1;
+    }
+    display PointerValue(resized).value;
+    display PointerValue(PointerValue(resized).next).value;
+    MemoryFree(resized);
+    MemoryFree(second);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&reallocation, "7\n9\n");
+    assert!(
+        String::from_utf8_lossy(&reallocation.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&reallocation.stderr)
+    );
+}
+
+#[test]
+fn recursive_tree_and_mutual_pointer_fields_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "do014-tree-en",
+        r#"@lang en;
+#include<memory.eh>
+struct Tree { integer value; Pointer<Tree> left; Pointer<Tree> right; }
+function main() {
+    define Pointer<Tree> root = MemoryAllocate<Tree>(1);
+    if (root == null) { return 1; }
+    define Pointer<Tree> left = MemoryAllocate<Tree>(1);
+    if (left == null) { MemoryFree(root); return 1; }
+    PointerValue(root).value = 2;
+    PointerValue(root).left = left;
+    PointerValue(root).right = null;
+    PointerValue(left).value = 1;
+    PointerValue(left).left = null;
+    PointerValue(left).right = null;
+    display PointerValue(root).value;
+    display PointerValue(PointerValue(root).left).value;
+    MemoryFree(left);
+    MemoryFree(root);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "2\n1\n");
+
+    let french = run_source(
+        "do014-mutual-fr",
+        r#"@lang fr;
+#inclure<memoire.eh>
+structure Parent { entier valeur; Pointeur<Enfant> enfant; }
+structure Enfant { entier valeur; Pointeur<Parent> parent; }
+fonction principal() {
+    definir Parent parent = Parent { valeur: 5, enfant: nul };
+    definir Enfant enfant = Enfant { valeur: 6, parent: PointeurAdresse(parent) };
+    parent.enfant = PointeurAdresse(enfant);
+    afficher parent.valeur;
+    afficher PointeurValeur(parent.enfant).valeur;
+    afficher PointeurValeur(PointeurValeur(parent.enfant).parent).valeur;
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "5\n6\n5\n");
+}
+
+#[test]
+fn linked_list_empty_and_single_node_cleanup_are_safe() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do014-list-empty-single",
+        r#"@lang en;
+#include<memory.eh>
+struct Node { integer value; Pointer<Node> next; }
+function Pointer<Node> createNode(integer value) {
+    define Pointer<Node> ptr = MemoryAllocate<Node>(1);
+    if (ptr != null) {
+        PointerValue(ptr).value = value;
+        PointerValue(ptr).next = null;
+    }
+    return ptr;
+}
+function void freeList(Pointer<Node> head) {
+    define Pointer<Node> current = head;
+    while (current != null) {
+        define Pointer<Node> next = PointerValue(current).next;
+        MemoryFree(current);
+        current = next;
+    }
+}
+function main() {
+    freeList(null);
+    define Pointer<Node> single = createNode(42);
+    if (single == null) { return 1; }
+    display PointerValue(single).value;
+    freeList(single);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "42\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

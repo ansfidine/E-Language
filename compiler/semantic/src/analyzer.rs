@@ -10,7 +10,7 @@
 //! general pointer equality, general include/module resolution, dynamic arrays,
 //! dynamic strings, general generics, ownership/borrowing types and file I/O.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ec_ast as ast;
 use ec_diagnostics::{Diagnostics, Locale, Span};
@@ -112,6 +112,17 @@ enum PointerOrigin {
     Heap,
 }
 
+/// Conservative summary of pointers embedded in one aggregate value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AggregateOrigin {
+    /// No pointer to automatic storage is known to be embedded.
+    Clean,
+    /// Pointer content is caller-provided or otherwise non-local.
+    Caller,
+    /// A pointer to automatic storage may be embedded.
+    MayLocal,
+}
+
 /// Conservative abstract nullness state. Only `Null` enables a
 /// compile-time rejection; every other state still receives a runtime check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,8 +152,11 @@ struct Analyzer {
     program_scope: ScopeId,
     pointer_origins: HashMap<SymbolId, PointerOrigin>,
     pointer_nullness: HashMap<SymbolId, Nullness>,
+    aggregate_origins: HashMap<SymbolId, AggregateOrigin>,
     loop_depth: usize,
     structures: HashMap<String, TypeId>,
+    structure_spans: HashMap<ec_types::StructId, Span>,
+    structure_field_spans: HashMap<ec_types::StructId, Vec<Span>>,
     expr_depth: usize,
     suppress_nullness: usize,
     modules: Vec<crate::hir::HirModule>,
@@ -171,8 +185,11 @@ impl Analyzer {
             program_scope,
             pointer_origins: HashMap::new(),
             pointer_nullness: HashMap::new(),
+            aggregate_origins: HashMap::new(),
             loop_depth: 0,
             structures: HashMap::new(),
+            structure_spans: HashMap::new(),
+            structure_field_spans: HashMap::new(),
             expr_depth: 0,
             suppress_nullness: 0,
             modules: Vec::new(),
@@ -304,11 +321,7 @@ impl Analyzer {
             }
         }
 
-        for item in &program.items {
-            if let ast::Item::Struct(declaration) = item {
-                self.declare_structure(declaration);
-            }
-        }
+        self.declare_structures(program);
 
         let mut headers = Vec::new();
         for item in &program.items {
@@ -337,18 +350,53 @@ impl Analyzer {
 
     // --- Structures --------------------------------------------------------
 
-    fn declare_structure(&mut self, declaration: &ast::StructDecl) {
-        if self.structures.contains_key(&declaration.name) {
-            self.report(
-                SemanticMessage::DuplicateStructure {
-                    name: declaration.name.clone(),
-                },
-                declaration.name_span,
-            );
-            return;
+    /// Multi-stage structure resolution:
+    /// 1. discover every nominal name and predeclare its type identity;
+    /// 2. resolve all fields with all pointer targets visible;
+    /// 3. reject forward by-value dependencies and recursive value layouts;
+    /// 4. compute native layouts for the acyclic by-value graph.
+    fn declare_structures(&mut self, program: &ast::Program) {
+        let mut seen = HashSet::new();
+        let mut declarations = Vec::new();
+        for item in &program.items {
+            let ast::Item::Struct(declaration) = item else {
+                continue;
+            };
+            if !seen.insert(declaration.name.clone()) {
+                self.report(
+                    SemanticMessage::DuplicateStructure {
+                        name: declaration.name.clone(),
+                    },
+                    declaration.name_span,
+                );
+                continue;
+            }
+            let id = self.types.add_structure_shell(declaration.name.clone());
+            let ty = self.types.structure(id);
+            self.structures.insert(declaration.name.clone(), ty);
+            self.structure_spans.insert(id, declaration.name_span);
+            declarations.push((declaration, id));
         }
+
+        let mut valid = HashSet::new();
+        for (declaration, id) in &declarations {
+            if let Some((fields, spans)) = self.resolve_structure_fields(declaration) {
+                if self.types.set_structure_fields(*id, fields) {
+                    self.structure_field_spans.insert(*id, spans);
+                    valid.insert(*id);
+                }
+            }
+        }
+        self.validate_structure_layouts(&valid);
+    }
+
+    fn resolve_structure_fields(
+        &mut self,
+        declaration: &ast::StructDecl,
+    ) -> Option<(Vec<StructField>, Vec<Span>)> {
         let mut fields = Vec::with_capacity(declaration.fields.len());
-        let mut names = std::collections::HashSet::new();
+        let mut spans = Vec::with_capacity(declaration.fields.len());
+        let mut names = HashSet::new();
         let mut invalid = false;
         for field in &declaration.fields {
             if !names.insert(field.name.clone()) {
@@ -377,11 +425,25 @@ impl Analyzer {
                 invalid = true;
                 continue;
             }
-            if self.types.contains_pointer(ty) {
+            if self
+                .types
+                .pointer_target(ty)
+                .map(|target| self.types.is_void(target))
+                .unwrap_or(false)
+            {
                 self.report(
-                    SemanticMessage::InvalidAggregateLayout {
-                        reason: "pointer fields are deferred because null-pointer initialization is not defined"
-                            .to_string(),
+                    SemanticMessage::InvalidPointerOperation {
+                        problem: PointerProblem::PointerToVoid,
+                    },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
+            if self.is_pointer_array(ty) {
+                self.report(
+                    SemanticMessage::PointerArrayDeferred {
+                        type_name: self.type_name(ty),
                     },
                     field.ty.span,
                 );
@@ -392,6 +454,7 @@ impl Analyzer {
                 name: field.name.clone(),
                 ty,
             });
+            spans.push(field.span);
         }
         if invalid || fields.is_empty() {
             if fields.is_empty() && !invalid {
@@ -402,28 +465,145 @@ impl Analyzer {
                     declaration.name_span,
                 );
             }
-            return;
+            return None;
         }
-        let id = self.types.add_structure(declaration.name.clone(), fields);
-        let ty = self.types.structure(id);
-        if self
+        Some((fields, spans))
+    }
+
+    fn is_pointer_array(&self, ty: TypeId) -> bool {
+        match self.types.kind(ty) {
+            Some(TypeKind::Array(element, _)) => {
+                self.types.is_pointer(element) || self.is_pointer_array(element)
+            }
+            _ => false,
+        }
+    }
+
+    fn by_value_dependencies(&self, ty: TypeId, out: &mut Vec<ec_types::StructId>) {
+        match self.types.kind(ty) {
+            Some(TypeKind::Struct(id)) => out.push(id),
+            Some(TypeKind::Array(element, _)) => {
+                self.by_value_dependencies(element, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn validate_structure_layouts(&mut self, valid: &HashSet<ec_types::StructId>) {
+        let infos: Vec<(ec_types::StructId, String, Vec<StructField>)> = self
             .types
-            .aggregate_size(ty)
-            .map(|size| size > MAX_AGGREGATE_BYTES)
-            .unwrap_or(true)
-        {
-            self.report(
-                SemanticMessage::InvalidAggregateLayout {
-                    reason: format!(
-                        "structure `{}` exceeds the {} byte aggregate limit",
-                        declaration.name, MAX_AGGREGATE_BYTES
-                    ),
-                },
-                declaration.name_span,
-            );
-            return;
+            .structures()
+            .iter()
+            .map(|structure| {
+                (
+                    structure.id,
+                    structure.name.clone(),
+                    structure.fields.clone(),
+                )
+            })
+            .collect();
+        let mut dependencies: Vec<Vec<ec_types::StructId>> = vec![Vec::new(); infos.len()];
+        for (id, _, fields) in &infos {
+            let mut deps = Vec::new();
+            for field in fields {
+                self.by_value_dependencies(field.ty, &mut deps);
+            }
+            deps.sort_unstable();
+            deps.dedup();
+            dependencies[id.index()] = deps;
         }
-        self.structures.insert(declaration.name.clone(), ty);
+
+        let mut color = vec![0u8; infos.len()];
+        let mut recursive = HashSet::new();
+        for start in 0..infos.len() {
+            if color[start] != 0 {
+                continue;
+            }
+            let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+            color[start] = 1;
+            while let Some((node, next)) = stack.last_mut() {
+                if *next < dependencies[*node].len() {
+                    let dependency = dependencies[*node][*next].index();
+                    *next += 1;
+                    if dependency >= infos.len() {
+                        continue;
+                    }
+                    match color[dependency] {
+                        0 => {
+                            color[dependency] = 1;
+                            stack.push((dependency, 0));
+                        }
+                        1 => {
+                            if let Some(position) =
+                                stack.iter().position(|(value, _)| *value == dependency)
+                            {
+                                for (value, _) in &stack[position..] {
+                                    recursive.insert(infos[*value].0);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } else {
+                    color[*node] = 2;
+                    stack.pop();
+                }
+            }
+        }
+
+        for (id, name, fields) in &infos {
+            if recursive.contains(id) {
+                self.report(
+                    SemanticMessage::RecursiveValueLayout {
+                        structure: name.clone(),
+                    },
+                    self.structure_spans.get(id).copied(),
+                );
+                continue;
+            }
+            if !valid.contains(id) {
+                continue;
+            }
+            for (field_index, field) in fields.iter().enumerate() {
+                let mut deps = Vec::new();
+                self.by_value_dependencies(field.ty, &mut deps);
+                for dependency in deps {
+                    if dependency.index() > id.index() {
+                        let dependency_name = self
+                            .types
+                            .structure_info(dependency)
+                            .map(|structure| structure.name.clone())
+                            .unwrap_or_else(|| "unknown".to_string());
+                        let span = self
+                            .structure_field_spans
+                            .get(id)
+                            .and_then(|spans| spans.get(field_index))
+                            .copied();
+                        self.report(
+                            SemanticMessage::ForwardByValueStructure {
+                                structure: name.clone(),
+                                dependency: dependency_name,
+                            },
+                            span,
+                        );
+                    }
+                }
+            }
+            let ty = self.types.structure(*id);
+            match self.types.aggregate_size(ty) {
+                Some(size) if size <= MAX_AGGREGATE_BYTES => {}
+                _ => {
+                    self.report(
+                        SemanticMessage::InvalidAggregateLayout {
+                            reason: format!(
+                                "structure `{name}` exceeds the {MAX_AGGREGATE_BYTES} byte aggregate limit or has no valid layout"
+                            ),
+                        },
+                        self.structure_spans.get(id).copied(),
+                    );
+                }
+            }
+        }
     }
 
     fn apply_array_dimensions(
@@ -592,6 +772,10 @@ impl Analyzer {
                 self.pointer_origins.insert(symbol, PointerOrigin::Caller);
                 self.pointer_nullness.insert(symbol, Nullness::Uncertain);
             }
+            if self.type_may_contain_pointer_aggregate(ty, 0) {
+                self.aggregate_origins
+                    .insert(symbol, AggregateOrigin::Caller);
+            }
             params.push(HirParam {
                 symbol,
                 name: param.name.clone(),
@@ -676,11 +860,13 @@ impl Analyzer {
                 );
                 let origins = self.pointer_origins.clone();
                 let nullness = self.pointer_nullness.clone();
+                let aggregates = self.aggregate_origins.clone();
                 self.suppress_nullness += 1;
                 let hir = self.analyze_statement(statement, scope, return_type);
                 self.suppress_nullness -= 1;
                 self.pointer_origins = origins;
                 self.pointer_nullness = nullness;
+                self.aggregate_origins = aggregates;
                 statements.push(hir);
                 continue;
             }
@@ -787,23 +973,23 @@ impl Analyzer {
                         None
                     }
                 };
-                if self.types.is_pointer(return_type) {
-                    if let Some(expression) = &value {
-                        let provenance = self.pointer_origin_of(expression);
-                        let escapes = matches!(
-                            provenance,
+                if let Some(expression) = &value {
+                    let pointer_escape = self.types.is_pointer(return_type)
+                        && (matches!(
+                            self.pointer_origin_of(expression),
                             PointerOrigin::Local(_)
                                 | PointerOrigin::MayLocal
                                 | PointerOrigin::CallMayLocal
-                        ) || self.escapes_local_address(expression);
-                        if escapes {
-                            self.report(
-                                SemanticMessage::InvalidPointerOperation {
-                                    problem: PointerProblem::AddressOfLocalEscapes,
-                                },
-                                expression.span,
-                            );
-                        }
+                        ) || self.escapes_local_address(expression));
+                    let aggregate_escape = self.type_may_contain_pointer_aggregate(return_type, 0)
+                        && self.aggregate_origin_of(expression) == AggregateOrigin::MayLocal;
+                    if pointer_escape || aggregate_escape {
+                        self.report(
+                            SemanticMessage::InvalidPointerOperation {
+                                problem: PointerProblem::AddressOfLocalEscapes,
+                            },
+                            expression.span,
+                        );
                     }
                 }
                 HirStmt::Return(HirReturn {
@@ -818,13 +1004,24 @@ impl Analyzer {
         let declared = self.lower_type(&define.ty);
         let declared = self.apply_array_dimensions(declared, &define.array_dimensions);
         let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
-        if self.types.contains_pointer(ty) && self.types.is_aggregate(ty) {
+        if self.is_pointer_array(ty) {
             self.report(
-                SemanticMessage::InvalidAggregateLayout {
-                    reason: "arrays containing pointer elements are deferred because null-pointer initialization is not defined"
-                        .to_string(),
+                SemanticMessage::PointerArrayDeferred {
+                    type_name: self.type_name(ty),
                 },
                 define.ty.span,
+            );
+        }
+        if define.value.is_none()
+            && self.types.is_aggregate(ty)
+            && self.types.contains_pointer(ty)
+            && !self.is_pointer_array(ty)
+        {
+            self.report(
+                SemanticMessage::ImplicitPointerInitialization {
+                    type_name: self.type_name(ty),
+                },
+                define.name_span,
             );
         }
         // The initializer is checked before the new name is declared, so
@@ -851,6 +1048,10 @@ impl Analyzer {
                 _ => Nullness::Uncertain,
             };
             self.pointer_nullness.insert(symbol, nullness);
+        }
+        if self.type_may_contain_pointer_aggregate(ty, 0) {
+            let origin = self.aggregate_origin_of_initializer(&initializer);
+            self.aggregate_origins.insert(symbol, origin);
         }
         HirDefine {
             symbol,
@@ -1001,6 +1202,28 @@ impl Analyzer {
             TypeContext::Assignment,
             assign.value.span(),
         );
+        if self.types.is_pointer(target_ty)
+            && matches!(self.pointer_origin_of(&value), PointerOrigin::Local(_))
+            && !self.assignment_target_is_local(&target)
+        {
+            self.report(
+                SemanticMessage::InvalidPointerOperation {
+                    problem: PointerProblem::AddressOfLocalEscapes,
+                },
+                value.span,
+            );
+        }
+        if self.type_may_contain_pointer_aggregate(target_ty, 0)
+            && self.aggregate_origin_of(&value) == AggregateOrigin::MayLocal
+            && !self.assignment_target_is_local(&target)
+        {
+            self.report(
+                SemanticMessage::InvalidPointerOperation {
+                    problem: PointerProblem::AddressOfLocalEscapes,
+                },
+                value.span,
+            );
+        }
         if self.types.is_pointer(target_ty) {
             let origin = self.pointer_origin_of(&value);
             let nullness = self.nullness_of_hir(&value);
@@ -1036,6 +1259,24 @@ impl Analyzer {
                 _ => {}
             }
         }
+        match &target {
+            HirAssignTarget::Variable {
+                symbol: Some(symbol),
+                ty,
+                ..
+            } => self.update_aggregate_origin(*symbol, *ty, &value, true),
+            HirAssignTarget::Variable { symbol: None, .. } => {}
+            HirAssignTarget::PointerValue { operand, ty, .. } => {
+                if let Some(symbol) = self.pointer_symbol_of(operand) {
+                    self.update_aggregate_origin(symbol, *ty, &value, true);
+                }
+            }
+            HirAssignTarget::Expression { expression, ty, .. } => {
+                if let Some(symbol) = self.pointer_root_symbol(expression) {
+                    self.update_aggregate_origin(symbol, *ty, &value, false);
+                }
+            }
+        }
         HirAssign {
             target,
             value,
@@ -1065,101 +1306,139 @@ impl Analyzer {
         let pure = !expression_contains_call(&condition);
         let incoming = self.pointer_origins.clone();
         let incoming_nullness = self.pointer_nullness.clone();
+        let incoming_aggregates = self.aggregate_origins.clone();
         let then_unreachable =
             constant == Some(false) || (pure && self.condition_contradicts(&condition, true));
         let else_unreachable =
             constant == Some(true) || (pure && self.condition_contradicts(&condition, false));
 
-        let (then_block, then_completes, then_nullness, then_state) = if then_unreachable {
-            let saved_origins = self.pointer_origins.clone();
-            let saved_nullness = self.pointer_nullness.clone();
-            self.suppress_nullness += 1;
-            let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-            let block = self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
-            self.suppress_nullness -= 1;
-            self.pointer_origins = saved_origins;
-            self.pointer_nullness = saved_nullness;
-            (block, false, incoming_nullness.clone(), incoming.clone())
-        } else {
-            if pure {
-                self.apply_condition_refinements(&condition, true);
-            }
-            let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-            let block = self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
-            let completes = block_can_complete(&block);
-            let nullness = self.pointer_nullness.clone();
-            let mut state = incoming.clone();
-            self.apply_pointer_block(&block, &mut state, false);
-            (block, completes, nullness, state)
-        };
+        let (then_block, then_completes, then_nullness, then_state, then_aggregates) =
+            if then_unreachable {
+                let saved_origins = self.pointer_origins.clone();
+                let saved_nullness = self.pointer_nullness.clone();
+                let saved_aggregates = self.aggregate_origins.clone();
+                self.suppress_nullness += 1;
+                let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                let block =
+                    self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
+                self.suppress_nullness -= 1;
+                self.pointer_origins = saved_origins;
+                self.pointer_nullness = saved_nullness;
+                self.aggregate_origins = saved_aggregates;
+                (
+                    block,
+                    false,
+                    incoming_nullness.clone(),
+                    incoming.clone(),
+                    incoming_aggregates.clone(),
+                )
+            } else {
+                if pure {
+                    self.apply_condition_refinements(&condition, true);
+                }
+                let then_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                let block =
+                    self.analyze_block_in_scope(&statement.then_block, then_scope, return_type);
+                let completes = block_can_complete(&block);
+                let nullness = self.pointer_nullness.clone();
+                let aggregates = self.aggregate_origins.clone();
+                let mut state = incoming.clone();
+                self.apply_pointer_block(&block, &mut state, false);
+                (block, completes, nullness, state, aggregates)
+            };
 
         self.pointer_origins = incoming.clone();
         self.pointer_nullness = incoming_nullness.clone();
-        let (else_branch, else_completes, else_nullness, else_state) = if else_unreachable {
-            let saved_origins = self.pointer_origins.clone();
-            let saved_nullness = self.pointer_nullness.clone();
-            self.suppress_nullness += 1;
-            let branch = match &statement.else_branch {
-                None => None,
-                Some(ast::ElseBranch::Block(block)) => {
-                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                    Some(HirElseBranch::Block(self.analyze_block_in_scope(
-                        block,
-                        else_scope,
-                        return_type,
-                    )))
+        self.aggregate_origins = incoming_aggregates.clone();
+        let (else_branch, else_completes, else_nullness, else_state, else_aggregates) =
+            if else_unreachable {
+                let saved_origins = self.pointer_origins.clone();
+                let saved_nullness = self.pointer_nullness.clone();
+                let saved_aggregates = self.aggregate_origins.clone();
+                self.suppress_nullness += 1;
+                let branch = match &statement.else_branch {
+                    None => None,
+                    Some(ast::ElseBranch::Block(block)) => {
+                        let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                        Some(HirElseBranch::Block(self.analyze_block_in_scope(
+                            block,
+                            else_scope,
+                            return_type,
+                        )))
+                    }
+                    Some(ast::ElseBranch::If(nested)) => {
+                        let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                        Some(HirElseBranch::If(Box::new(self.analyze_if(
+                            nested,
+                            else_scope,
+                            return_type,
+                        ))))
+                    }
+                };
+                self.suppress_nullness -= 1;
+                self.pointer_origins = saved_origins;
+                self.pointer_nullness = saved_nullness;
+                self.aggregate_origins = saved_aggregates;
+                (
+                    branch,
+                    false,
+                    incoming_nullness.clone(),
+                    incoming.clone(),
+                    incoming_aggregates.clone(),
+                )
+            } else {
+                if pure {
+                    self.apply_condition_refinements(&condition, false);
                 }
-                Some(ast::ElseBranch::If(nested)) => {
-                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                    Some(HirElseBranch::If(Box::new(self.analyze_if(
-                        nested,
-                        else_scope,
-                        return_type,
-                    ))))
+                match &statement.else_branch {
+                    None => (
+                        None,
+                        true,
+                        incoming_nullness.clone(),
+                        incoming.clone(),
+                        incoming_aggregates.clone(),
+                    ),
+                    Some(ast::ElseBranch::Block(block)) => {
+                        let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                        let hir = self.analyze_block_in_scope(block, else_scope, return_type);
+                        let completes = block_can_complete(&hir);
+                        let aggregates = self.aggregate_origins.clone();
+                        let mut state = incoming.clone();
+                        self.apply_pointer_block(&hir, &mut state, false);
+                        (
+                            Some(HirElseBranch::Block(hir)),
+                            completes,
+                            self.pointer_nullness.clone(),
+                            state,
+                            aggregates,
+                        )
+                    }
+                    Some(ast::ElseBranch::If(nested)) => {
+                        let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
+                        let hir = self.analyze_if(nested, else_scope, return_type);
+                        let completes = block_can_complete(&HirBlock {
+                            scope: else_scope,
+                            statements: vec![HirStmt::If(hir.clone())],
+                            span: hir.span,
+                        });
+                        let aggregates = self.aggregate_origins.clone();
+                        let mut state = incoming.clone();
+                        self.apply_pointer_statement(
+                            &HirStmt::If(hir.clone()),
+                            &mut state,
+                            0,
+                            false,
+                        );
+                        (
+                            Some(HirElseBranch::If(Box::new(hir))),
+                            completes,
+                            self.pointer_nullness.clone(),
+                            state,
+                            aggregates,
+                        )
+                    }
                 }
             };
-            self.suppress_nullness -= 1;
-            self.pointer_origins = saved_origins;
-            self.pointer_nullness = saved_nullness;
-            (branch, false, incoming_nullness.clone(), incoming.clone())
-        } else {
-            if pure {
-                self.apply_condition_refinements(&condition, false);
-            }
-            match &statement.else_branch {
-                None => (None, true, incoming_nullness.clone(), incoming.clone()),
-                Some(ast::ElseBranch::Block(block)) => {
-                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                    let hir = self.analyze_block_in_scope(block, else_scope, return_type);
-                    let completes = block_can_complete(&hir);
-                    let mut state = incoming.clone();
-                    self.apply_pointer_block(&hir, &mut state, false);
-                    (
-                        Some(HirElseBranch::Block(hir)),
-                        completes,
-                        self.pointer_nullness.clone(),
-                        state,
-                    )
-                }
-                Some(ast::ElseBranch::If(nested)) => {
-                    let else_scope = self.symbols.new_scope(scope, ScopeKind::Block);
-                    let hir = self.analyze_if(nested, else_scope, return_type);
-                    let completes = block_can_complete(&HirBlock {
-                        scope: else_scope,
-                        statements: vec![HirStmt::If(hir.clone())],
-                        span: hir.span,
-                    });
-                    let mut state = incoming.clone();
-                    self.apply_pointer_statement(&HirStmt::If(hir.clone()), &mut state, 0, false);
-                    (
-                        Some(HirElseBranch::If(Box::new(hir))),
-                        completes,
-                        self.pointer_nullness.clone(),
-                        state,
-                    )
-                }
-            }
-        };
         self.pointer_origins = merge_reachable_states(
             &incoming,
             then_completes,
@@ -1172,6 +1451,12 @@ impl Analyzer {
             (true, false) => then_nullness,
             (false, true) => else_nullness,
             (false, false) => incoming_nullness,
+        };
+        self.aggregate_origins = match (then_completes, else_completes) {
+            (true, true) => merge_aggregate_origins(&then_aggregates, &else_aggregates),
+            (true, false) => then_aggregates,
+            (false, true) => else_aggregates,
+            (false, false) => incoming_aggregates,
         };
         HirIf {
             condition,
@@ -1195,11 +1480,14 @@ impl Analyzer {
         // Repeated execution may carry pointer values from later iterations.
         self.weaken_all_pointer_nullness();
         let before = self.pointer_origins.clone();
+        let before_aggregates = self.aggregate_origins.clone();
         let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         self.loop_depth += 1;
         let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
         self.loop_depth -= 1;
         self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        self.aggregate_origins =
+            merge_aggregate_origins(&before_aggregates, &self.aggregate_origins);
         self.weaken_all_pointer_nullness();
         HirWhile {
             condition,
@@ -1215,6 +1503,7 @@ impl Analyzer {
         return_type: TypeId,
     ) -> HirDoWhile {
         let before = self.pointer_origins.clone();
+        let before_aggregates = self.aggregate_origins.clone();
         self.weaken_all_pointer_nullness();
         let body_scope = self.symbols.new_scope(scope, ScopeKind::Block);
         self.loop_depth += 1;
@@ -1223,6 +1512,8 @@ impl Analyzer {
         let condition =
             self.check_condition(&statement.condition, scope, statement.condition.span());
         self.pointer_origins = self.loop_pointer_exit(&body, None, &before);
+        self.aggregate_origins =
+            merge_aggregate_origins(&before_aggregates, &self.aggregate_origins);
         self.weaken_all_pointer_nullness();
         HirDoWhile {
             body,
@@ -1317,6 +1608,7 @@ impl Analyzer {
             Some(counter_ty),
         );
         let before = self.pointer_origins.clone();
+        let before_aggregates = self.aggregate_origins.clone();
         self.weaken_all_pointer_nullness();
         self.loop_depth += 1;
         let body = self.analyze_block_in_scope(&statement.body, body_scope, return_type);
@@ -1324,6 +1616,8 @@ impl Analyzer {
         if let Some(exit) = self.pointer_loop_exit(&body, None, &before, true) {
             self.pointer_origins = exit;
         }
+        self.aggregate_origins =
+            merge_aggregate_origins(&before_aggregates, &self.aggregate_origins);
         self.weaken_all_pointer_nullness();
 
         HirSimplifiedLoop {
@@ -1361,6 +1655,7 @@ impl Analyzer {
             .as_ref()
             .map(|condition| self.check_condition(condition, loop_scope, condition.span()));
         let loop_entry = self.pointer_origins.clone();
+        let loop_entry_aggregates = self.aggregate_origins.clone();
         if let Some(condition) = &condition {
             if !expression_contains_call(condition) {
                 self.apply_condition_refinements(condition, true);
@@ -1379,6 +1674,8 @@ impl Analyzer {
             .as_ref()
             .map(|update| self.analyze_assign(update, loop_scope));
         self.pointer_origins = self.loop_pointer_exit(&body, update.as_ref(), &loop_entry);
+        self.aggregate_origins =
+            merge_aggregate_origins(&loop_entry_aggregates, &self.aggregate_origins);
         self.weaken_all_pointer_nullness();
         HirFor {
             scope: loop_scope,
@@ -2070,12 +2367,15 @@ impl Analyzer {
         let boolean = self.types.primitive(Primitive::Boolean);
         let left = self.check_expr(left_ast, scope, Some(boolean));
         let before_right = self.pointer_nullness.clone();
+        let before_right_aggregates = self.aggregate_origins.clone();
         if !expression_contains_call(&left) && !ast_expression_contains_call(right_ast) {
             self.apply_condition_refinements(&left, matches!(op, ast::BinaryOp::LogicalAnd));
         }
         let right = self.check_expr(right_ast, scope, Some(boolean));
         let after_right = self.pointer_nullness.clone();
         self.pointer_nullness = Self::merge_nullness(&before_right, &after_right);
+        self.aggregate_origins =
+            merge_aggregate_origins(&before_right_aggregates, &self.aggregate_origins);
         let mut invalid = false;
         for operand in [&left, &right] {
             if !self.types.is_error(operand.ty)
@@ -2456,6 +2756,51 @@ impl Analyzer {
         }
     }
 
+    fn aggregate_mutation_target(
+        &self,
+        argument: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> Option<SymbolId> {
+        match &argument.kind {
+            HirExprKind::PointerAddress { operand } => self.lvalue_root_symbol_in(operand, state),
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self
+                .symbols
+                .symbol(*symbol)
+                .and_then(|symbol| symbol.type_id)
+                .map(|ty| self.types.is_pointer(ty))
+                .unwrap_or(false) =>
+            {
+                Some(*symbol)
+            }
+            HirExprKind::PointerValue { operand } => self
+                .pointer_symbol_of(operand)
+                .or_else(|| self.lvalue_root_symbol(operand)),
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.aggregate_mutation_target(value, state)
+            }
+            _ => None,
+        }
+    }
+
+    fn argument_may_carry_local_pointer(&self, argument: &HirExpr) -> bool {
+        if matches!(
+            self.aggregate_origin_of(argument),
+            AggregateOrigin::MayLocal | AggregateOrigin::Caller
+        ) {
+            return true;
+        }
+        matches!(
+            self.pointer_origin_of(argument),
+            PointerOrigin::Local(_)
+                | PointerOrigin::MayLocal
+                | PointerOrigin::CallMayLocal
+                | PointerOrigin::Caller
+        )
+    }
+
     /// Conservatively mark pointer variables whose address or alias may be
     /// written through a call. The callee may store any pointer, including the
     /// address of its own automatic storage, through that slot.
@@ -2479,6 +2824,26 @@ impl Analyzer {
                         *origin = PointerOrigin::CallMayLocal;
                     }
                 }
+            }
+        }
+        for (index, (argument, expected)) in args.iter().zip(params.iter().copied()).enumerate() {
+            let Some(pointee) = self.types.pointer_target(expected) else {
+                continue;
+            };
+            if !self.types.is_aggregate(pointee) || !self.types.contains_pointer(pointee) {
+                continue;
+            }
+            let Some(target_symbol) =
+                self.aggregate_mutation_target(argument, &self.pointer_origins)
+            else {
+                continue;
+            };
+            let may_store_local = args.iter().enumerate().any(|(other_index, other)| {
+                other_index != index && self.argument_may_carry_local_pointer(other)
+            });
+            if may_store_local {
+                self.aggregate_origins
+                    .insert(target_symbol, AggregateOrigin::MayLocal);
             }
         }
     }
@@ -2964,6 +3329,126 @@ impl Analyzer {
         }
     }
 
+    /// Whether an assignment target is automatic storage in the current
+    /// function. Storing a local address into automatic local storage is safe
+    /// until the aggregate is returned; caller/heap storage may outlive it.
+    fn assignment_target_is_local(&self, target: &HirAssignTarget) -> bool {
+        match target {
+            HirAssignTarget::Variable { .. } => true,
+            HirAssignTarget::PointerValue { operand, .. } => {
+                match self.pointer_origin_of(operand) {
+                    PointerOrigin::Local(symbol) => self
+                        .symbols
+                        .symbol(symbol)
+                        .map(|symbol| {
+                            matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
+                        })
+                        .unwrap_or(false),
+                    _ => false,
+                }
+            }
+            HirAssignTarget::Expression { expression, .. } => self.lvalue_is_automatic(expression),
+        }
+    }
+
+    fn lvalue_is_automatic(&self, expression: &HirExpr) -> bool {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => self
+                .symbols
+                .symbol(*symbol)
+                .map(|symbol| {
+                    matches!(
+                        symbol.kind,
+                        SymbolKind::Variable | SymbolKind::Parameter | SymbolKind::LoopCounter
+                    )
+                })
+                .unwrap_or(false),
+            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
+                self.lvalue_is_automatic(base)
+            }
+            HirExprKind::PointerValue { operand } => match self.pointer_origin_of(operand) {
+                PointerOrigin::Local(symbol) => self
+                    .symbols
+                    .symbol(symbol)
+                    .map(|symbol| {
+                        matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
+                    })
+                    .unwrap_or(false),
+                _ => false,
+            },
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.lvalue_is_automatic(value)
+            }
+            _ => false,
+        }
+    }
+
+    fn lvalue_is_automatic_in(
+        &self,
+        expression: &HirExpr,
+        state: &HashMap<SymbolId, PointerOrigin>,
+    ) -> bool {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => self
+                .symbols
+                .symbol(*symbol)
+                .map(|symbol| {
+                    matches!(
+                        symbol.kind,
+                        SymbolKind::Variable | SymbolKind::Parameter | SymbolKind::LoopCounter
+                    )
+                })
+                .unwrap_or(false),
+            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
+                self.lvalue_is_automatic_in(base, state)
+            }
+            HirExprKind::PointerValue { operand } => match self.pointer_origin_in(operand, state) {
+                PointerOrigin::Local(symbol) => self
+                    .symbols
+                    .symbol(symbol)
+                    .map(|symbol| {
+                        matches!(symbol.kind, SymbolKind::Variable | SymbolKind::Parameter)
+                    })
+                    .unwrap_or(false),
+                _ => false,
+            },
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.lvalue_is_automatic_in(value, state)
+            }
+            _ => false,
+        }
+    }
+
+    /// Root variable/pointer symbol for an lvalue path, including heap-backed
+    /// aggregates reached through `PointerValue`.
+    fn pointer_root_symbol(&self, expression: &HirExpr) -> Option<SymbolId> {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => Some(*symbol),
+            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
+                self.pointer_root_symbol(base)
+            }
+            HirExprKind::PointerValue { operand } => match self.pointer_origin_of(operand) {
+                PointerOrigin::Local(symbol) => Some(symbol),
+                _ => self
+                    .pointer_symbol_of(operand)
+                    .or_else(|| self.lvalue_root_symbol(operand)),
+            },
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.pointer_root_symbol(value)
+            }
+            _ => None,
+        }
+    }
+
     fn pointer_symbol_of(&self, expression: &HirExpr) -> Option<SymbolId> {
         match &expression.kind {
             HirExprKind::Identifier {
@@ -3116,10 +3601,15 @@ impl Analyzer {
 
     fn pointer_origin_of(&self, expression: &HirExpr) -> PointerOrigin {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => self
-                .lvalue_root_symbol(operand)
-                .map(PointerOrigin::Local)
-                .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::PointerAddress { operand } => {
+                if self.lvalue_is_automatic(operand) {
+                    self.lvalue_root_symbol(operand)
+                        .map(PointerOrigin::Local)
+                        .unwrap_or(PointerOrigin::Unknown)
+                } else {
+                    PointerOrigin::Unknown
+                }
+            }
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -3139,6 +3629,191 @@ impl Analyzer {
                 self.pointer_origin_of(value)
             }
             _ => PointerOrigin::Unknown,
+        }
+    }
+
+    fn merge_aggregate_origin(left: AggregateOrigin, right: AggregateOrigin) -> AggregateOrigin {
+        if left == right {
+            return left;
+        }
+        if matches!(left, AggregateOrigin::MayLocal) || matches!(right, AggregateOrigin::MayLocal) {
+            return AggregateOrigin::MayLocal;
+        }
+        AggregateOrigin::Caller
+    }
+
+    fn default_aggregate_origin(&self, symbol: SymbolId, ty: TypeId) -> AggregateOrigin {
+        if self.types.is_pointer(ty) {
+            return match self.pointer_origins.get(&symbol) {
+                Some(PointerOrigin::Local(_))
+                | Some(PointerOrigin::MayLocal)
+                | Some(PointerOrigin::CallMayLocal) => AggregateOrigin::MayLocal,
+                Some(PointerOrigin::Heap) => AggregateOrigin::Clean,
+                _ => AggregateOrigin::Caller,
+            };
+        }
+        if self.types.is_aggregate(ty) && self.types.contains_pointer(ty) {
+            return AggregateOrigin::Caller;
+        }
+        AggregateOrigin::Clean
+    }
+
+    fn aggregate_origin_of(&self, expression: &HirExpr) -> AggregateOrigin {
+        match &expression.kind {
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => self
+                .aggregate_origins
+                .get(symbol)
+                .copied()
+                .unwrap_or_else(|| self.default_aggregate_origin(*symbol, expression.ty)),
+            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
+                self.aggregate_origin_of(base)
+            }
+            HirExprKind::PointerValue { operand } => {
+                if let Some(symbol) = self.pointer_symbol_of(operand) {
+                    self.aggregate_origins
+                        .get(&symbol)
+                        .copied()
+                        .unwrap_or_else(|| self.default_aggregate_origin(symbol, expression.ty))
+                } else {
+                    match self.pointer_origin_of(operand) {
+                        PointerOrigin::Local(_)
+                        | PointerOrigin::MayLocal
+                        | PointerOrigin::CallMayLocal => AggregateOrigin::MayLocal,
+                        PointerOrigin::Heap => AggregateOrigin::Clean,
+                        _ => AggregateOrigin::Caller,
+                    }
+                }
+            }
+            HirExprKind::PointerAddress { .. } => {
+                if self.escapes_local_address(expression) {
+                    AggregateOrigin::MayLocal
+                } else {
+                    AggregateOrigin::Caller
+                }
+            }
+            HirExprKind::NamedInitializer { fields, .. } => {
+                let mut origin = AggregateOrigin::Clean;
+                for (_, initializer) in fields {
+                    origin = Self::merge_aggregate_origin(
+                        origin,
+                        self.aggregate_origin_of_initializer(initializer),
+                    );
+                }
+                origin
+            }
+            HirExprKind::InitializerList { elements } => {
+                let mut origin = AggregateOrigin::Clean;
+                for element in elements {
+                    origin =
+                        Self::merge_aggregate_origin(origin, self.aggregate_origin_of(element));
+                }
+                origin
+            }
+            HirExprKind::Call { args, .. } => {
+                let mut origin = AggregateOrigin::Caller;
+                for argument in args {
+                    origin =
+                        Self::merge_aggregate_origin(origin, self.aggregate_origin_of(argument));
+                }
+                origin
+            }
+            HirExprKind::MemoryReallocate { pointer, .. } => self.aggregate_origin_of(pointer),
+            HirExprKind::MemoryAllocate { .. } => AggregateOrigin::Clean,
+            HirExprKind::Convert { value, .. } | HirExprKind::Parenthesized { inner: value } => {
+                self.aggregate_origin_of(value)
+            }
+            _ => {
+                if self.types.is_pointer(expression.ty) {
+                    match self.pointer_origin_of(expression) {
+                        PointerOrigin::Local(_)
+                        | PointerOrigin::MayLocal
+                        | PointerOrigin::CallMayLocal => AggregateOrigin::MayLocal,
+                        PointerOrigin::Heap => AggregateOrigin::Clean,
+                        _ => AggregateOrigin::Caller,
+                    }
+                } else {
+                    AggregateOrigin::Clean
+                }
+            }
+        }
+    }
+
+    fn aggregate_origin_of_initializer(&self, initializer: &HirInitializer) -> AggregateOrigin {
+        match initializer {
+            HirInitializer::None => AggregateOrigin::Clean,
+            HirInitializer::Expr(expression) => self.aggregate_origin_of(expression),
+            HirInitializer::List(elements) => {
+                let mut origin = AggregateOrigin::Clean;
+                for element in elements {
+                    origin = Self::merge_aggregate_origin(
+                        origin,
+                        self.aggregate_origin_of_initializer(element),
+                    );
+                }
+                origin
+            }
+        }
+    }
+
+    fn type_may_contain_pointer_aggregate(&self, ty: TypeId, depth: usize) -> bool {
+        if depth > ec_types::MAX_STRUCTURE_NESTING {
+            return true;
+        }
+        if self.types.is_aggregate(ty) {
+            return self.types.contains_pointer(ty);
+        }
+        if let Some(target) = self.types.pointer_target(ty) {
+            if self.types.is_aggregate(target) {
+                return self.types.contains_pointer(target);
+            }
+            return self.type_may_contain_pointer_aggregate(target, depth + 1);
+        }
+        false
+    }
+
+    fn update_aggregate_origin(
+        &mut self,
+        symbol: SymbolId,
+        target_ty: TypeId,
+        value: &HirExpr,
+        overwrite: bool,
+    ) {
+        let root_ty = self
+            .symbols
+            .symbol(symbol)
+            .and_then(|symbol| symbol.type_id)
+            .unwrap_or(target_ty);
+        if !self.type_may_contain_pointer_aggregate(root_ty, 0) {
+            return;
+        }
+        let incoming = self.aggregate_origin_of(value);
+        let next = if overwrite {
+            incoming
+        } else {
+            self.aggregate_origins
+                .get(&symbol)
+                .copied()
+                .map(|existing| Self::merge_aggregate_origin(existing, incoming))
+                .unwrap_or(incoming)
+        };
+        self.aggregate_origins.insert(symbol, next);
+        if next == AggregateOrigin::MayLocal && self.types.is_pointer(root_ty) {
+            // Aliases of the same pointer-to-aggregate type may share storage.
+            // Without a full alias graph, mark matching pointer symbols too.
+            let aliases: Vec<SymbolId> = self
+                .symbols
+                .symbols()
+                .iter()
+                .filter(|candidate| candidate.type_id == Some(root_ty))
+                .map(|candidate| candidate.id)
+                .collect();
+            for alias in aliases {
+                self.aggregate_origins
+                    .insert(alias, AggregateOrigin::MayLocal);
+            }
         }
     }
 
@@ -3165,10 +3840,15 @@ impl Analyzer {
         state: &HashMap<SymbolId, PointerOrigin>,
     ) -> PointerOrigin {
         match &expression.kind {
-            HirExprKind::PointerAddress { operand } => self
-                .lvalue_root_symbol_in(operand, state)
-                .map(PointerOrigin::Local)
-                .unwrap_or(PointerOrigin::Unknown),
+            HirExprKind::PointerAddress { operand } => {
+                if self.lvalue_is_automatic_in(operand, state) {
+                    self.lvalue_root_symbol_in(operand, state)
+                        .map(PointerOrigin::Local)
+                        .unwrap_or(PointerOrigin::Unknown)
+                } else {
+                    PointerOrigin::Unknown
+                }
+            }
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
@@ -4331,6 +5011,19 @@ fn merge_reachable_states(
         (false, true) => else_state.clone(),
         (false, false) => incoming.clone(),
     }
+}
+
+fn merge_aggregate_origins(
+    left: &HashMap<SymbolId, AggregateOrigin>,
+    right: &HashMap<SymbolId, AggregateOrigin>,
+) -> HashMap<SymbolId, AggregateOrigin> {
+    let mut merged = HashMap::new();
+    for symbol in left.keys().chain(right.keys()) {
+        let a = left.get(symbol).copied().unwrap_or(AggregateOrigin::Clean);
+        let b = right.get(symbol).copied().unwrap_or(AggregateOrigin::Clean);
+        merged.insert(*symbol, Analyzer::merge_aggregate_origin(a, b));
+    }
+    merged
 }
 
 fn merge_pointer_origins(

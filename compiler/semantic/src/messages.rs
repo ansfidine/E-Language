@@ -224,6 +224,19 @@ pub(crate) enum SemanticMessage {
     UnsupportedTypedCall {
         function: String,
     },
+    ForwardByValueStructure {
+        structure: String,
+        dependency: String,
+    },
+    RecursiveValueLayout {
+        structure: String,
+    },
+    ImplicitPointerInitialization {
+        type_name: String,
+    },
+    PointerArrayDeferred {
+        type_name: String,
+    },
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -295,6 +308,10 @@ impl SemanticMessage {
             Self::InvalidExpressionStatement => "E-T0053",
             Self::TypedCallArity { .. } => "E-T0054",
             Self::UnsupportedTypedCall { .. } => "E-T0055",
+            Self::ForwardByValueStructure { .. } => "E-T0056",
+            Self::RecursiveValueLayout { .. } => "E-T0057",
+            Self::ImplicitPointerInitialization { .. } => "E-T0058",
+            Self::PointerArrayDeferred { .. } => "E-T0059",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -537,6 +554,21 @@ impl SemanticMessage {
             Self::UnsupportedTypedCall { function } => format!(
                 "`{function}` does not accept typed library-call type arguments"
             ),
+            Self::ForwardByValueStructure {
+                structure,
+                dependency,
+            } => format!(
+                "structure `{structure}` cannot embed later by-value structure `{dependency}`; use a pointer for forward references"
+            ),
+            Self::RecursiveValueLayout { structure } => format!(
+                "structure `{structure}` has an infinitely recursive by-value layout"
+            ),
+            Self::ImplicitPointerInitialization { type_name } => format!(
+                "`{type_name}` contains pointer fields and requires explicit initialization"
+            ),
+            Self::PointerArrayDeferred { type_name } => format!(
+                "pointer arrays are not supported yet (`{type_name}`)"
+            ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -759,6 +791,21 @@ impl SemanticMessage {
             ),
             Self::UnsupportedTypedCall { function } => format!(
                 "`{function}` n'accepte pas d'arguments de type pour un appel de bibliothèque typé"
+            ),
+            Self::ForwardByValueStructure {
+                structure,
+                dependency,
+            } => format!(
+                "la structure `{structure}` ne peut pas intégrer la structure `{dependency}` par valeur avant sa déclaration ; utilisez un pointeur"
+            ),
+            Self::RecursiveValueLayout { structure } => format!(
+                "la structure `{structure}` a une disposition récursive par valeur infinie"
+            ),
+            Self::ImplicitPointerInitialization { type_name } => format!(
+                "`{type_name}` contient des champs pointeurs et exige une initialisation explicite"
+            ),
+            Self::PointerArrayDeferred { type_name } => format!(
+                "les tableaux de pointeurs ne sont pas encore pris en charge (`{type_name}`)"
             ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(

@@ -682,3 +682,39 @@ function main() {
     );
     assert!(!output.c_source.contains("struct First {value:integer}"));
 }
+
+#[test]
+fn recursive_structures_emit_forward_typedefs_and_layout_assertions() {
+    let output = generated(
+        r#"@lang en;
+struct Node {
+    integer value;
+    Pointer<Node> next;
+}
+struct Tree {
+    integer value;
+    Pointer<Tree> left;
+    Pointer<Tree> right;
+}
+function main() {
+    define Node node = Node { value: 1, next: null };
+    define Tree tree = Tree { value: 2, left: null, right: null };
+    return 0;
+}
+"#,
+    );
+    assert!(output
+        .c_source
+        .contains("typedef struct ec_struct_0_Node ec_struct_0_Node;"));
+    assert!(output.c_source.contains("struct ec_struct_0_Node {"));
+    assert!(output.c_source.contains("ec_struct_0_Node* ec_f_1_next;"));
+    assert!(output
+        .c_source
+        .contains("_Static_assert(sizeof(ec_struct_0_Node) == 16"));
+    assert!(output
+        .c_source
+        .contains("_Static_assert(offsetof(ec_struct_0_Node, ec_f_1_next) == 8"));
+    assert!(output
+        .c_source
+        .contains("_Static_assert(sizeof(ec_struct_1_Tree) == 24"));
+}

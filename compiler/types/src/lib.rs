@@ -266,14 +266,35 @@ impl TypeTable {
         self.intern(TypeKind::Struct(id))
     }
 
-    /// Define a new nominal structure. The caller must validate names/fields.
-    pub fn add_structure(&mut self, name: impl Into<String>, fields: Vec<StructField>) -> StructId {
+    /// Predeclare a nominal structure with an empty field list.
+    ///
+    /// Multi-stage resolution uses this to make recursive pointer references
+    /// visible before any structure's fields are resolved.
+    pub fn add_structure_shell(&mut self, name: impl Into<String>) -> StructId {
         let id = StructId(self.structures.len() as u32);
         self.structures.push(StructInfo {
             id,
             name: name.into(),
-            fields,
+            fields: Vec::new(),
         });
+        id
+    }
+
+    /// Install resolved fields for a predeclared structure.
+    pub fn set_structure_fields(&mut self, id: StructId, fields: Vec<StructField>) -> bool {
+        match self.structures.get_mut(id.index()) {
+            Some(structure) => {
+                structure.fields = fields;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Define a new nominal structure. The caller must validate names/fields.
+    pub fn add_structure(&mut self, name: impl Into<String>, fields: Vec<StructField>) -> StructId {
+        let id = self.add_structure_shell(name);
+        let _ = self.set_structure_fields(id, fields);
         id
     }
 

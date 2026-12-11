@@ -1565,12 +1565,20 @@ fn structure_declarations_and_members_are_validated() {
             "E-T0034",
         ),
         (
-            "@lang en;\nstruct Point { Pointer<integer> value; }\nfunction main() { return 0; }\n",
-            "E-T0031",
+            "@lang en;\nfunction main() { define Pointer<integer> values[2]; return 0; }\n",
+            "E-T0059",
         ),
         (
-            "@lang en;\nfunction main() { define Pointer<integer> values[2]; return 0; }\n",
-            "E-T0031",
+            "@lang en;\nstruct Node { integer value; Node next; }\nfunction main() { return 0; }\n",
+            "E-T0057",
+        ),
+        (
+            "@lang en;\nstruct First { Second second; }\nstruct Second { integer value; }\nfunction main() { return 0; }\n",
+            "E-T0056",
+        ),
+        (
+            "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Node node; return 0; }\n",
+            "E-T0058",
         ),
     ];
     for (source, code) in cases {
@@ -2625,4 +2633,345 @@ function main() {
     );
     assert_clean(&output);
     assert!(!codes(&output).contains(&"E-T0052"));
+}
+
+// --- DO014 recursive structures and pointer fields -------------------------
+
+#[test]
+fn recursive_pointer_structures_resolve_with_nominal_layouts() {
+    let output = analyze_source(
+        r#"@lang en;
+struct Node {
+    integer value;
+    Pointer<Node> next;
+}
+struct Parent { Pointer<Child> child; }
+struct Child { Pointer<Parent> parent; }
+struct Tree {
+    integer value;
+    Pointer<Tree> left;
+    Pointer<Tree> right;
+}
+struct DoubleNode {
+    integer value;
+    Pointer<DoubleNode> previous;
+    Pointer<DoubleNode> next;
+}
+function main() {
+    define Node node = Node { value: 1, next: null };
+    define Parent parent = Parent { child: null };
+    define Child child = Child { parent: null };
+    define Tree tree = Tree { value: 2, left: null, right: null };
+    define DoubleNode doubleNode = DoubleNode {
+        value: 3,
+        previous: null,
+        next: null
+    };
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+    let node = output
+        .types
+        .structure_by_name("Node")
+        .expect("Node structure");
+    assert_eq!(
+        output.types.structure_layout(node.id),
+        Some(ec_types::NativeLayout {
+            size: 16,
+            alignment: 8
+        })
+    );
+    let tree = output
+        .types
+        .structure_by_name("Tree")
+        .expect("Tree structure");
+    assert_eq!(
+        output.types.structure_layout(tree.id),
+        Some(ec_types::NativeLayout {
+            size: 24,
+            alignment: 8
+        })
+    );
+}
+
+#[test]
+fn recursive_value_layouts_and_forward_by_value_references_are_rejected() {
+    let cases = [
+        (
+            "@lang en;\nstruct Node { integer value; Node next; }\nfunction main() { return 0; }\n",
+            "E-T0057",
+        ),
+        (
+            "@lang en;\nstruct A { B b; }\nstruct B { integer value; A a; }\nfunction main() { return 0; }\n",
+            "E-T0057",
+        ),
+        (
+            "@lang en;\nstruct A { B values[2]; }\nstruct B { integer value; }\nfunction main() { return 0; }\n",
+            "E-T0056",
+        ),
+        (
+            "@lang en;\nstruct Node { Missing next; }\nfunction main() { return 0; }\n",
+            "E-T0028",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn pointer_field_initialization_is_explicit_and_typed() {
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Node { integer value; Pointer<Node> next; }
+struct Holder { Node node; }
+function main() {
+    define Node named = Node { value: 1, next: null };
+    define Node positional = {2, null};
+    define Pointer<Node> heap = MemoryAllocate<Node>(1);
+    define Node fromHeap = Node { value: 3, next: heap };
+    define Holder holder = Holder { node: Node { value: 4, next: null } };
+    MemoryFree(heap);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&valid);
+
+    let incompatible = analyze_source(
+        r#"@lang en;
+struct Node { integer value; Pointer<Node> next; }
+function main() {
+    define integer value = 1;
+    define Node node = Node { value: 2, next: PointerAddress(value) };
+    return 0;
+}
+"#,
+    );
+    assert_has_code(&incompatible, "E-T0002");
+
+    let missing = analyze_source(
+        "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Node node = Node { value: 1 }; return 0; }\n",
+    );
+    assert_has_code(&missing, "E-T0046");
+
+    for source in [
+        "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Node node; return 0; }\n",
+        "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nstruct Holder { Node node; }\nfunction main() { define Holder holder; return 0; }\n",
+        "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Node nodes[2]; return 0; }\n",
+    ] {
+        assert_has_code(&analyze_source(source), "E-T0058");
+    }
+
+    assert_has_code(
+        &analyze_source(
+            "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Pointer<Node> slots[2]; return 0; }\n",
+        ),
+        "E-T0059",
+    );
+}
+
+#[test]
+fn pointer_field_access_assignment_and_address_are_typed() {
+    let output = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Node { integer value; Pointer<Node> next; }
+function main() {
+    define Node first = Node { value: 1, next: null };
+    define Node second = Node { value: 2, next: null };
+    define Pointer<Pointer<Node>> slot = PointerAddress(first.next);
+    PointerValue(slot) = PointerAddress(second);
+    display PointerValue(first.next).value;
+    first.next = null;
+    return 0;
+}
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn aggregate_pointer_provenance_rejects_known_local_escapes() {
+    let cases = [
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function Reference leak() {
+    define integer local = 1;
+    define Reference result = Reference { ptr: PointerAddress(local) };
+    return result;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+struct Inner { Pointer<integer> ptr; }
+struct Outer { Inner inner; }
+function Outer leak() {
+    define integer local = 1;
+    define Outer result = Outer { inner: Inner { ptr: PointerAddress(local) } };
+    return result;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function Reference leak() {
+    define integer local = 1;
+    define Reference first = Reference { ptr: PointerAddress(local) };
+    define Reference second = first;
+    return second;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function Reference leak(boolean condition) {
+    define integer local = 1;
+    define Reference result = Reference { ptr: null };
+    if (condition) { result.ptr = PointerAddress(local); }
+    return result;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function Reference leak(boolean condition) {
+    define integer local = 1;
+    define Reference result = Reference { ptr: null };
+    while (condition) {
+        result.ptr = PointerAddress(local);
+        condition = false;
+    }
+    return result;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+#include<memory.eh>
+struct Reference { Pointer<integer> ptr; }
+function Pointer<Reference> leak() {
+    define integer local = 1;
+    define Pointer<Reference> result = MemoryAllocate<Reference>(1);
+    if (result == null) { return null; }
+    PointerValue(result).ptr = PointerAddress(local);
+    return result;
+}
+function main() { return 0; }
+"#,
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function void setDangling(Pointer<Reference> result) {
+    define integer local = 1;
+    PointerValue(result).ptr = PointerAddress(local);
+}
+function main() { return 0; }
+"#,
+    ];
+    for source in cases {
+        assert_has_code(&analyze_source(source), "E-T0010");
+    }
+}
+
+#[test]
+fn aggregate_pointer_provenance_accepts_caller_and_heap_backed_references() {
+    let output = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Reference { Pointer<integer> ptr; }
+function Reference wrap(Pointer<integer> value) {
+    return Reference { ptr: value };
+}
+function Reference heapReference() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return Reference { ptr: null }; }
+    PointerValue(value) = 7;
+    return Reference { ptr: value };
+}
+function main() { return 0; }
+"#,
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn aggregate_pointer_provenance_crosses_by_value_function_boundaries() {
+    let invalid = analyze_source(
+        r#"@lang en;
+struct Reference { Pointer<integer> ptr; }
+function Reference identity(Reference value) {
+    return value;
+}
+function Reference leak() {
+    define integer local = 1;
+    define Reference result = Reference { ptr: PointerAddress(local) };
+    return identity(result);
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&invalid, "E-T0010");
+
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Reference { Pointer<integer> ptr; }
+function Reference identity(Reference value) {
+    return value;
+}
+function Reference heapReference() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return Reference { ptr: null }; }
+    define Reference result = Reference { ptr: value };
+    return identity(result);
+}
+function main() { return 0; }
+"#,
+    );
+    assert_clean(&valid);
+}
+
+#[test]
+fn recursive_structure_diagnostics_are_localized() {
+    let recursive = analyze_source(
+        "@lang fr;\nstructure Noeud { entier valeur; Noeud lien; }\nfonction principal() { returner 0; }\n",
+    );
+    assert_has_code(&recursive, "E-T0057");
+    assert!(
+        recursive
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("récursive")),
+        "{:?}",
+        recursive.diagnostics
+    );
+
+    let forward = analyze_source(
+        "@lang fr;\nstructure Premier { Second lien; }\nstructure Second { entier valeur; }\nfonction principal() { returner 0; }\n",
+    );
+    assert_has_code(&forward, "E-T0056");
+    assert!(
+        forward
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("avant sa déclaration")),
+        "{:?}",
+        forward.diagnostics
+    );
+
+    let implicit = analyze_source(
+        "@lang fr;\nstructure Noeud { entier valeur; Pointeur<Noeud> lien; }\nfonction principal() { definir Noeud noeud; returner 0; }\n",
+    );
+    assert_has_code(&implicit, "E-T0058");
+    assert!(
+        implicit
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("initialisation explicite")),
+        "{:?}",
+        implicit.diagnostics
+    );
 }
