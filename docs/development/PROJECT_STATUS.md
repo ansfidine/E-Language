@@ -137,7 +137,8 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 48 parser unit,
 - Shallow-copy semantics and native recursive layout/code generation preserved.
 - Bilingual linked-list examples plus pedagogical traditional C17; allocation
   failure cleanup verified at the first, second and third allocation.
-- Gates: 484 tests, fmt, clippy, build and sanitizers locally.
+- Gates: 484 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
+  run [`48822609713`](https://github.com/ansfidine/E-Language/actions/runs/48822609713) is green on Ubuntu, macOS and Windows at `d1f6516`.
 
 ## 2. Delivered in this cycle
 
