@@ -354,8 +354,11 @@ platform limitation.
 - Phase A ABI/resource/lifetime tests: `d008f27`
 - Null language/runtime implementation: `d9ea715`
 - Null bilingual/native/ASan coverage: `0c590aa`
-- Documentation: the final commit on `feature/do012-null-pointers` after this
-  report (recorded in the branch history).
+- Compiler module documentation: `f17b9dc`
+- Bilingual reference programs and native test: `eff0594`
+- Architecture/specification/ADR documentation: `202a93c`
+- Final SHA-recording metadata commit: the commit immediately following
+  `202a93c` on `feature/do012-null-pointers`.
 
 ## 35. Cross-platform CI run links
 
