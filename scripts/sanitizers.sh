@@ -139,6 +139,15 @@ run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
 run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow
 run_runtime_error tests/native/sanitizer_conversion.e E-R0009 sanitizer-conversion
 run_runtime_error tests/native/sanitizer_null_deref.e E-R0012 sanitizer-null-deref
+run_success tests/native/sanitizer_memory.e \
+'25
+25
+7
+0
+' sanitizer-memory
+run_runtime_error tests/native/sanitizer_memory_double_free.e E-R0013 sanitizer-memory-double-free
+run_runtime_error tests/native/sanitizer_memory_invalid_realloc.e E-R0014 sanitizer-memory-invalid-realloc
+run_runtime_error tests/native/sanitizer_memory_bad_count.e E-R0015 sanitizer-memory-bad-count
 
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
