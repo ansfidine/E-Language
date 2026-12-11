@@ -945,6 +945,16 @@ mod tests {
     }
 
     #[test]
+    fn bounded_source_read_accepts_the_exact_boundary() {
+        let root = workspace("source-boundary");
+        let path = root.join("boundary.e");
+        fs::write(&path, vec![b'a'; MAX_SOURCE_BYTES]).expect("boundary source");
+        let text = read_source_bounded(path.to_str().expect("utf8 path")).expect("boundary");
+        assert_eq!(text.len(), MAX_SOURCE_BYTES);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn publication_faults_preserve_destinations_and_recovery_artifacts() {
         // Generated-C publication failure: old C restored, executable untouched.
         let root = workspace("publish-c");

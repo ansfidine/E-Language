@@ -2007,3 +2007,46 @@ function main() {
     );
     assert_stdout(&output, "3\n4\n5\n6\n");
 }
+
+#[test]
+fn array_wrapper_abi_assertions_cover_all_primitive_and_aggregate_categories() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "array-abi-matrix",
+        r#"@lang en;
+struct Padded { byte small; long wide; short tail; }
+struct Holder { Padded items[2]; integer values[3]; }
+function main() {
+    define byte bytes[2] = {1, 2};
+    define short shorts[2] = {-3, 4};
+    define integer integers[2] = {5, 6};
+    define long longs[2] = {7, 8};
+    define decimal decimals[2] = {1.5, 2.5};
+    define double doubles[2] = {3.5, 4.5};
+    define character characters[2] = {'a', 'b'};
+    define boolean flags[2] = {true, false};
+    define string words[2] = {"one", "two"};
+    define integer matrix[2][2] = {{9, 10}, {11, 12}};
+    define Padded padded[2] = {{1, 2, 3}, {4, 5, 6}};
+    define Holder holder = {{{7, 8, 9}, {10, 11, 12}}, {13, 14, 15}};
+    display bytes[1];
+    display shorts[0];
+    display integers[0] + integers[1];
+    display longs[1];
+    display convert<integer>(decimals[0] + decimals[1]);
+    display convert<integer>(doubles[0] + doubles[1]);
+    display characters[1];
+    display flags[0];
+    display words[1];
+    display matrix[1][0];
+    display padded[1].small;
+    display holder.items[1].tail;
+    display holder.values[2];
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "2\n-3\n11\n8\n4\n8\nb\ntrue\ntwo\n11\n4\n12\n15\n");
+}

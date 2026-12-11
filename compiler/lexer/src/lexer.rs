@@ -795,7 +795,7 @@ fn is_ident_continue(character: char) -> bool {
 mod tests {
     use ec_diagnostics::{Locale, SourceFile, Span};
 
-    use super::{decode_source, lex_str, lex_str_with_options, LexOptions, LexOutput};
+    use super::{decode_source, lex_str, lex_str_with_options, LexOptions, LexOutput, MAX_TOKENS};
     use crate::token::{LanguageMode, TokenKind};
 
     const FRENCH_REFERENCE: &str = r##"@lang fr;
@@ -1512,6 +1512,20 @@ function main(integer argumentC, string argumentV[]) {
 
         let french = decode_source(vec![b'a', 0xFF], Locale::French).expect_err("invalid UTF-8");
         assert!(french.message.contains("UTF-8 valide"));
+    }
+
+    #[test]
+    fn token_limit_is_reported_without_unbounded_growth() {
+        let mut source = String::from("@lang en;\n");
+        for _ in 0..=MAX_TOKENS {
+            source.push_str("a ");
+        }
+        let out = lex_str(&source);
+        assert!(out
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E-L0114"));
+        assert_eq!(out.tokens.len(), MAX_TOKENS);
     }
 
     #[test]

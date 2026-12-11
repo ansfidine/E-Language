@@ -34,6 +34,30 @@ fn generated(source: &str) -> GeneratedC {
     generate_source(source).expect("generation")
 }
 
+fn generate_with_limits_source(
+    source: &str,
+    limits: crate::CodegenLimits,
+) -> Result<GeneratedC, crate::BackendError> {
+    let lexed = lex_str(source);
+    assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+    let parsed = parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let output = analyze(&parsed.program, lexed.diagnostic_locale);
+    assert!(!output.diagnostics.has_errors(), "{:?}", output.diagnostics);
+    let prelude = PreludeProgram::load().expect("prelude");
+    let file = SourceFile::new("test.e", source);
+    crate::generate_with_limits(
+        CodegenInput {
+            program: &output.program,
+            symbols: &output.symbols,
+            types: &output.types,
+            prelude: &prelude,
+            source: &file,
+        },
+        limits,
+    )
+}
+
 #[test]
 fn hello_generates_c17_without_manual_headers() {
     let output = generated("@lang en;\nfunction main() { display \"Hello, World!\"; return 0; }\n");
@@ -307,6 +331,9 @@ function main() {
     assert!(c.contains("ec_struct_0_Point"));
     assert!(c.contains("int32_t ec_v_"));
     assert!(c.contains("ec_array_"));
+    assert!(c.contains("_Static_assert(sizeof(ec_array_"));
+    assert!(c.contains("_Static_assert(_Alignof(ec_array_"));
+    assert!(c.contains("_Static_assert(offsetof(ec_array_"));
     assert!(c.contains("= {0};"));
     assert!(c.contains("ec_check_index("));
     assert!(c.contains(".ec_f_2_marks)"));
@@ -359,6 +386,7 @@ fn aggregate_layout_size_accounts_for_padding() {
     );
     let c = output.c_source;
     assert!(c.contains("_Static_assert(sizeof(ec_struct_0_Mixed) == 12"));
+    assert!(c.contains("_Static_assert(_Alignof(ec_struct_0_Mixed) == 4"));
     assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_0_first) == 0"));
     assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_1_second) == 4"));
     assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_2_third) == 8"));
@@ -468,4 +496,48 @@ function main() {
     assert!(y < x, "named fields must be materialized in source order");
     assert!(main.contains("&((ec_v_"));
     assert!(main.contains(".ec_f_1_y)"));
+}
+
+#[test]
+fn generated_c_budget_fails_closed_without_returning_truncated_output() {
+    let source = "@lang en;\nfunction main() { display \"budget\"; return 0; }\n";
+    let error = generate_with_limits_source(
+        source,
+        crate::CodegenLimits {
+            generated_c_bytes: 512,
+            function_storage_bytes: 64 * 1024,
+        },
+    )
+    .expect_err("tiny output budget");
+    assert_eq!(error.code, "E-C0010");
+    assert!(error.message.contains("512"), "{}", error.message);
+}
+
+#[test]
+fn function_storage_budget_is_test_configurable_and_checked() {
+    let source = "@lang en;\nfunction main() { define byte values[64]; return 0; }\n";
+    let error = generate_with_limits_source(
+        source,
+        crate::CodegenLimits {
+            generated_c_bytes: 1024 * 1024,
+            function_storage_bytes: 8,
+        },
+    )
+    .expect_err("tiny storage budget");
+    assert_eq!(error.code, "E-C0009");
+    assert!(error.message.contains("8 bytes"), "{}", error.message);
+}
+
+#[test]
+fn output_budget_is_shared_across_functions_and_reports_the_limit() {
+    let source = "@lang en;\nfunction integer one() { return 1; }\nfunction main() { display one(); return 0; }\n";
+    let error = generate_with_limits_source(
+        source,
+        crate::CodegenLimits {
+            generated_c_bytes: 2048,
+            function_storage_bytes: 64 * 1024,
+        },
+    )
+    .expect_err("shared output budget");
+    assert_eq!(error.code, "E-C0010");
 }

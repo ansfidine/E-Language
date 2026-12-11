@@ -1063,6 +1063,23 @@ fn pointer_provenance_rejects_local_address_aliases_and_outer_scope_storage() {
 }
 
 #[test]
+fn block_scope_lifetime_expiration_is_rejected_for_pointer_parameters() {
+    let output = analyze_source(
+        "@lang en;\n\
+         function void displayValue(Pointer<integer> value) {\n\
+             { define integer inner = 7; value = PointerAddress(inner); }\n\
+             display PointerValue(value);\n\
+         }\n\
+         function main() { return 0; }\n",
+    );
+    assert_has_code(&output, "E-T0010");
+    assert!(output
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.message.contains("shorter-lived")));
+}
+
+#[test]
 fn pointer_provenance_allows_caller_owned_pointers() {
     let identity = analyze_source(
         "@lang en;\nfunction Pointer<integer> identity(Pointer<integer> value) { return value; }\n",
