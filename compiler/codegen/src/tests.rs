@@ -649,3 +649,36 @@ function main() {
     assert!(reallocation.contains("ec_t_"), "{reallocation}");
     assert!(output.c_source.matches("ec_t_").count() >= 3);
 }
+
+#[test]
+fn allocation_identities_are_nominal_and_not_textual_hashes() {
+    let output = generated(
+        r#"@lang en;
+#include<memory.eh>
+struct First { integer value; }
+struct Second { integer value; }
+function main() {
+    define Pointer<First> first = MemoryAllocate<First>(1);
+    define Pointer<Second> second = MemoryAllocate<Second>(1);
+    MemoryFree(first);
+    MemoryFree(second);
+    return 0;
+}
+"#,
+    );
+    let mut tags = Vec::new();
+    for line in output.c_source.lines() {
+        if !line.contains("ec_memory_allocate(") || !line.contains("UINT64_C(") {
+            continue;
+        }
+        let start = line.find("UINT64_C(").expect("tag") + "UINT64_C(".len();
+        let end = line[start..].find(')').expect("tag end") + start;
+        tags.push(line[start..end].to_string());
+    }
+    assert_eq!(tags.len(), 2, "two allocation calls: {tags:?}");
+    assert_ne!(
+        tags[0], tags[1],
+        "structurally identical nominal structures must have distinct identities"
+    );
+    assert!(!output.c_source.contains("struct First {value:integer}"));
+}

@@ -26,6 +26,30 @@ impl StructId {
     }
 }
 
+/// Canonical runtime identity for one semantic type within a compilation.
+///
+/// This is deliberately **not** a hash of a textual type signature. It is a
+/// dense, collision-free value derived from the interned [`TypeId`] and is used
+/// only for generated-program allocation bookkeeping. It is not a cross-module,
+/// cross-compilation or ABI-stable identity. Zero is reserved for "no type".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TypeIdentity(u64);
+
+impl TypeIdentity {
+    /// Reserved identity used by the runtime for "no allocation type".
+    pub const NONE: Self = Self(0);
+
+    /// Numeric value emitted into generated C.
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+
+    /// Dense zero-based index (`raw - 1`), useful for tests and diagnostics.
+    pub const fn index(self) -> u64 {
+        self.0.saturating_sub(1)
+    }
+}
+
 /// One structure field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructField {
@@ -314,6 +338,15 @@ impl TypeTable {
         self.kinds.get(id.index()).copied()
     }
 
+    /// Canonical runtime identity for an interned type.
+    ///
+    /// The identity is exact and collision-free within one compilation. Hash
+    /// values may be used for lookup acceleration elsewhere, but hash equality
+    /// is never treated as semantic type equality.
+    pub fn identity(&self, id: TypeId) -> TypeIdentity {
+        TypeIdentity(id.index() as u64 + 1)
+    }
+
     /// Number of distinct type IDs.
     pub fn len(&self) -> usize {
         self.kinds.len()
@@ -538,7 +571,7 @@ fn align_up(offset: usize, alignment: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FunctionSignature, NativeLayout, Primitive, StructField, TypeKind, TypeTable,
+        FunctionSignature, NativeLayout, Primitive, StructField, TypeIdentity, TypeKind, TypeTable,
         NATIVE_POINTER_ALIGNMENT, NATIVE_POINTER_BYTES, NATIVE_SIZE_ALIGNMENT, NATIVE_SIZE_BYTES,
         NATIVE_STRING_ALIGNMENT, NATIVE_STRING_BYTES,
     };
@@ -575,6 +608,61 @@ mod tests {
         assert_eq!(NATIVE_SIZE_ALIGNMENT, 8);
         assert_eq!(NATIVE_STRING_BYTES, 16);
         assert_eq!(NATIVE_STRING_ALIGNMENT, 8);
+    }
+
+    #[test]
+    fn runtime_identities_are_exact_and_nominal() {
+        let mut table = TypeTable::new();
+        let integer = table.primitive(Primitive::Integer);
+        let first = table.add_structure(
+            "First",
+            vec![StructField {
+                name: "value".to_string(),
+                ty: integer,
+            }],
+        );
+        let second = table.add_structure(
+            "Second",
+            vec![StructField {
+                name: "value".to_string(),
+                ty: integer,
+            }],
+        );
+        let first_ty = table.structure(first);
+        let second_ty = table.structure(second);
+        assert_eq!(table.identity(integer).index(), integer.index() as u64);
+        assert_ne!(table.identity(first_ty), table.identity(second_ty));
+        assert_ne!(table.identity(first_ty), TypeIdentity::NONE);
+        assert_eq!(table.identity(integer).raw(), 3);
+        assert_eq!(table.identity(integer).index(), 2);
+    }
+
+    #[test]
+    fn runtime_identity_does_not_expand_recursive_or_deep_types() {
+        let mut table = TypeTable::new();
+        let integer = table.primitive(Primitive::Integer);
+        let integer_pointer = table.pointer(integer);
+        let node = table.add_structure(
+            "Node",
+            vec![
+                StructField {
+                    name: "value".to_string(),
+                    ty: integer,
+                },
+                StructField {
+                    name: "next".to_string(),
+                    ty: integer_pointer,
+                },
+            ],
+        );
+        let node_ty = table.structure(node);
+        let mut cursor = table.pointer(node_ty);
+        for _ in 0..1024 {
+            cursor = table.pointer(cursor);
+        }
+        let identity = table.identity(cursor);
+        assert_eq!(identity, table.identity(cursor));
+        assert_ne!(identity, table.identity(node_ty));
     }
 
     #[test]

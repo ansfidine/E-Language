@@ -1643,7 +1643,18 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
         Ok((layout.size, layout.alignment))
     }
 
-    fn type_signature(&self, ty: TypeId) -> String {
+    fn type_tag(&self, ty: TypeId) -> u64 {
+        self.types.identity(ty).raw()
+    }
+
+    fn allocation_type_name(&self, ty: TypeId) -> String {
+        self.allocation_type_name_inner(ty, 0)
+    }
+
+    fn allocation_type_name_inner(&self, ty: TypeId, depth: usize) -> String {
+        if depth > 64 {
+            return "type".to_string();
+        }
         match self.types.kind(ty) {
             Some(TypeKind::Byte) => "byte".to_string(),
             Some(TypeKind::Short) => "short".to_string(),
@@ -1655,54 +1666,21 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             Some(TypeKind::Character) => "character".to_string(),
             Some(TypeKind::String) => "string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
-            Some(TypeKind::Pointer(target)) => {
-                format!("pointer<{}>", self.type_signature(target))
-            }
-            Some(TypeKind::Array(element, length)) => {
-                format!("array<{};{}>", self.type_signature(element), length)
-            }
-            Some(TypeKind::Struct(id)) => {
-                let structure = self
-                    .types
-                    .structure_info(id)
-                    .map(|structure| {
-                        let fields = structure
-                            .fields
-                            .iter()
-                            .map(|field| {
-                                format!("{}:{}", field.name, self.type_signature(field.ty))
-                            })
-                            .collect::<Vec<_>>()
-                            .join(",");
-                        format!("struct {} {{{fields}}}", structure.name)
-                    })
-                    .unwrap_or_else(|| "struct ?".to_string());
-                structure
-            }
-            Some(TypeKind::Error) | None => "error".to_string(),
-        }
-    }
-
-    fn type_tag(&self, ty: TypeId) -> u64 {
-        let mut hash = 0xcbf29ce484222325u64;
-        for byte in self.type_signature(ty).bytes() {
-            hash ^= byte as u64;
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-        hash
-    }
-
-    fn allocation_type_name(&self, ty: TypeId) -> String {
-        match self.types.kind(ty) {
             Some(TypeKind::Struct(id)) => self
                 .types
                 .structure_info(id)
                 .map(|structure| structure.name.clone())
                 .unwrap_or_else(|| "struct".to_string()),
-            Some(TypeKind::Array(element, length)) => {
-                format!("{}[{}]", self.allocation_type_name(element), length)
-            }
-            _ => self.type_signature(ty),
+            Some(TypeKind::Pointer(target)) => format!(
+                "Pointer<{}>",
+                self.allocation_type_name_inner(target, depth + 1)
+            ),
+            Some(TypeKind::Array(element, length)) => format!(
+                "{}[{}]",
+                self.allocation_type_name_inner(element, depth + 1),
+                length
+            ),
+            Some(TypeKind::Error) | None => "error".to_string(),
         }
     }
 
