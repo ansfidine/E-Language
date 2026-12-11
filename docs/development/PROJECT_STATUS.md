@@ -77,7 +77,7 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 46 parser unit,
   RHS side effects.
 - Bilingual null reference programs and ASan/UBSan cases.
 - Gates: 436 tests, fmt, clippy, build and sanitizers locally; tri-platform CI
-  green on `8286907`. Independent review and owner merge authorization remain
+  green on `1a0dc24`. Independent review and owner merge authorization remain
   pending.
 
 ## 2. Delivered in this cycle

@@ -16,7 +16,7 @@ allocation remains unimplemented and is deferred to DO013.
 
 Local results: 436 automated tests pass (404 baseline preserved), including 82
 native execution tests; formatting, clippy, workspace build and ASan/UBSan pass.
-The three-platform CI run passed on `8286907` (Ubuntu, macOS, Windows).
+The three-platform CI run passed on `1a0dc24` (Ubuntu, macOS, Windows).
 Independent review and owner authorization remain pending.
 
 ## 2. DO011 independent audit reconciliation
@@ -358,19 +358,22 @@ platform limitation.
 - Compiler module documentation: `f17b9dc`
 - Bilingual reference programs and native test: `eff0594`
 - Architecture/specification/ADR documentation: `202a93c`
-- Final SHA-recording metadata commit: the commit immediately following
-  `202a93c` on `feature/do012-null-pointers`.
+- CI-evidence documentation: `c70af8e`
+- Loop/nested null coverage and final counts: `1a0dc24`
+- Final CI-record metadata commit: the commit immediately following `1a0dc24`
+  on `feature/do012-null-pointers`.
 
 ## 35. Cross-platform CI run links
 
-Green run on implementation/docs commit `8286907`:
+Green run on final implementation/test commit `1a0dc24`:
 
-- https://github.com/ansfidine/E-Language/actions/runs/48736456067
+- https://github.com/ansfidine/E-Language/actions/runs/48737062403
 
 All three `Quality` jobs passed: Ubuntu, macOS and Windows, covering formatting,
-clippy, workspace tests, build and Linux/macOS ASan/UBSan. The subsequent
-documentation-only CI-evidence commit is verified by its own run on the same
-workflow. Earlier DO011 CI is not used as evidence.
+clippy, workspace tests, build and Linux/macOS ASan/UBSan. The earlier run on
+`8286907` (`48736456067`) also passed. The final CI-record commit is
+documentation-only and is verified by its own run on the same workflow. Earlier
+DO011 CI is not used as evidence.
 
 ## 36. Updated integration plan
 
@@ -422,7 +425,7 @@ workflow. Earlier DO011 CI is not used as evidence.
 ## 40. Final completion assessment
 
 Phase A audit corrections and Phase B null-pointer implementation are complete,
-locally verified and green on tri-platform CI. DO012 is **not yet closed**:
+locally verified and green on tri-platform CI at `1a0dc24`. DO012 is **not yet closed**:
 independent architectural verification and owner merge authorization remain.
 Dynamic allocation remains unimplemented. No merge, tag or release publication
 was performed.
