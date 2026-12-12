@@ -220,7 +220,8 @@ unit, 9 parser bilingual parity, 174 semantic unit, 10 type-table unit.
 - Gates: 575 tests, fmt, clippy, build and sanitizers locally. Phase A CI green
   at `896cedf` run `48932902454`; Gate B green at `0f4fd99` run `48933742048`;
   Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
-  `48939040350`; report head green at `907ec73` run `48940907217`.
+  `48939040350`; report head green at `907ec73` run `48940907217`; final
+  evidence head green at `31e14fb` run `48941104572`.
 
 ## 2. Delivered in this cycle
 

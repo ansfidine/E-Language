@@ -81,7 +81,7 @@ pushed normally. No force-push, merge, tag or release publication occurred.
 | `52433ad` | Phase C corrective: Windows C17 reference CRLF normalization |
 | `7f39842` | Phase D: typed size/copy/move/fill memory operations |
 | `907ec73` | Phase E integration, guides, ADRs and this report |
-| final evidence commit | Final report/evidence CI recording |
+| `31e14fb` | Final report/evidence CI recording |
 
 ## 6. Initial test results
 
@@ -749,7 +749,7 @@ contracts are marked explicitly rather than presented as approved.
 | C | `52433ad` | `48937492968` | success |
 | D | `7f39842` | `48939040350` | success |
 | Report head | `907ec73` | `48940907217` | success |
-| Final evidence head | final documentation-only commit | final run | recorded in status/final response |
+| Final evidence head | `31e14fb` | `48941104572` | success |
 
 Windows sanitizer coverage remains documented as unsupported; all other
 formatting, lint, test, build and platform jobs passed.
@@ -799,8 +799,7 @@ nested dynamic-array ownership, OOP/blueprints, ELS, EDB, EPM and eStudio.
 - Implementation and documentation remain in the official repository.
 - Final report copy: `/Users/ansfidine/Desktop/E Language Report/`.
 - Report-head CI is green at `907ec73` run `48940907217`.
-- Exact final evidence-head CI is recorded in the project status and final
-  response after the documentation-only evidence commit.
+- Final evidence-head CI is green at `31e14fb` run `48941104572`.
 
 ## 79. Proposed Development Order 018
 
