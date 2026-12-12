@@ -47,6 +47,10 @@ pub struct HirInclude {
 pub struct HirFunction {
     pub symbol: SymbolId,
     pub name: String,
+    /// Canonical project-local module identity.
+    pub module: String,
+    /// Index into the project source map.
+    pub source_index: usize,
     pub is_entry_point: bool,
     pub name_span: Span,
     pub params: Vec<HirParam>,

@@ -213,8 +213,10 @@ pub struct CodegenInput<'a> {
     pub types: &'a TypeTable,
     /// Analyzed Prelude implementation.
     pub prelude: &'a PreludeProgram,
-    /// Source file used for `#line` directives and runtime locations.
+    /// Root source file used for `#line` directives and fallback locations.
     pub source: &'a SourceFile,
+    /// Project source map indexed by `HirFunction::source_index`.
+    pub sources: Option<&'a [SourceFile]>,
 }
 
 /// Generated C translation unit and its native dependency manifest.
@@ -449,7 +451,7 @@ impl<'a> Generator<'a> {
                 &name,
                 self.input.symbols,
                 self.input.types,
-                self.input.source,
+                self.function_source(function),
                 false,
             )?;
             out.push_str("\n")?;
@@ -464,6 +466,13 @@ impl<'a> Generator<'a> {
                 .map(|function| !function.params.is_empty())
                 .unwrap_or(false),
         })
+    }
+
+    fn function_source(&self, function: &HirFunction) -> &SourceFile {
+        self.input
+            .sources
+            .and_then(|sources| sources.get(function.source_index))
+            .unwrap_or(self.input.source)
     }
 
     fn write_signature(

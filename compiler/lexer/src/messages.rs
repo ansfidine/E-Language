@@ -168,11 +168,11 @@ impl LexMessage {
                 (message, Vec::new())
             }
             Self::MissingIncludeOpenAngle { expected } => (
-                format!("expected `<` after `#{expected}` (for example `#{expected}<lib.eh>`)"),
+                format!("expected `<` or `\"` after `#{expected}` (for example `#{expected}<lib.eh>` or `#{expected}\"lib.eh\"`)"),
                 Vec::new(),
             ),
             Self::UnterminatedIncludePath { expected } => (
-                format!("unterminated `#{expected}` include path: missing `>`"),
+                format!("unterminated `#{expected}` include path: missing `>` or `\"`"),
                 Vec::new(),
             ),
             Self::EmptyIncludePath => (
@@ -276,11 +276,11 @@ impl LexMessage {
                 (message, Vec::new())
             }
             Self::MissingIncludeOpenAngle { expected } => (
-                format!("attendu `<` après `#{expected}` (par exemple `#{expected}<lib.eh>`)"),
+                format!("attendu `<` ou `\"` après `#{expected}` (par exemple `#{expected}<lib.eh>` ou `#{expected}\"lib.eh\"`)"),
                 Vec::new(),
             ),
             Self::UnterminatedIncludePath { expected } => (
-                format!("chemin d'inclusion `#{expected}` non terminé : `>` manquant"),
+                format!("chemin d'inclusion `#{expected}` non terminé : `>` ou `\"` manquant"),
                 Vec::new(),
             ),
             Self::EmptyIncludePath => (

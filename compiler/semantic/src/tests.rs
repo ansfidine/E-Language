@@ -9,7 +9,9 @@ use crate::hir::{
     HirAssign, HirAssignTarget, HirBlock, HirDefine, HirExpr, HirExprKind, HirFunction, HirStmt,
 };
 use crate::symbols::{ScopeKind, Symbol};
-use crate::{analyze, analyze_with_options, SemanticOptions, SemanticOutput};
+use crate::{
+    analyze, analyze_project, analyze_with_options, ModuleInput, SemanticOptions, SemanticOutput,
+};
 
 fn analyze_source(source: &str) -> SemanticOutput {
     let lexed = ec_lexer::lex_str(source);
@@ -25,6 +27,22 @@ fn analyze_source(source: &str) -> SemanticOutput {
         parsed.diagnostics
     );
     analyze(&parsed.program, lexed.diagnostic_locale)
+}
+
+fn parse_program(source: &str) -> ec_ast::Program {
+    let lexed = ec_lexer::lex_str(source);
+    assert!(
+        lexed.diagnostics.is_empty(),
+        "lexical diagnostics: {:?}",
+        lexed.diagnostics
+    );
+    let parsed = ec_parser::parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+    assert!(
+        parsed.diagnostics.is_empty(),
+        "parser diagnostics: {:?}",
+        parsed.diagnostics
+    );
+    parsed.program
 }
 
 fn analyze_options(source: &str, options: SemanticOptions) -> SemanticOutput {
@@ -113,7 +131,7 @@ fn program_symbol<'a>(output: &'a SemanticOutput, name: &str) -> Option<&'a Symb
             && output
                 .symbols
                 .scope(symbol.scope)
-                .map(|scope| scope.kind() == ScopeKind::Program)
+                .map(|scope| matches!(scope.kind(), ScopeKind::Program | ScopeKind::Module))
                 .unwrap_or(false)
     })
 }
@@ -3330,4 +3348,288 @@ function main() { return 0; }
 "#,
     );
     assert_has_code(&output, "E-T0010");
+}
+
+// --- DO016 multi-file semantic modules -------------------------------------
+
+#[test]
+fn project_modules_link_declarations_definitions_and_cross_module_calls() {
+    let header = parse_program("@lang en;\nfunction integer square(integer number);\n");
+    let implementation = parse_program(
+        "@lang en;\n#include \"calculation.eh\"\nfunction integer square(integer number) { return number * number; }\n",
+    );
+    let application = parse_program(
+        "@lang en;\n#include \"calculation.eh\"\nfunction main() { display square(5); return 0; }\n",
+    );
+    let modules = [
+        ModuleInput {
+            id: "local:calculation".to_string(),
+            header_source_index: Some(0),
+            implementation_source_index: Some(1),
+            header: Some(&header),
+            implementation: Some(&implementation),
+            dependencies: Vec::new(),
+            source_paths: vec!["calculation.eh".to_string(), "calculation.e".to_string()],
+            is_root: false,
+        },
+        ModuleInput {
+            id: "local:main".to_string(),
+            header_source_index: None,
+            implementation_source_index: Some(2),
+            header: None,
+            implementation: Some(&application),
+            dependencies: vec!["local:calculation".to_string()],
+            source_paths: vec!["main.e".to_string()],
+            is_root: true,
+        },
+    ];
+    let output = analyze_project(&modules, Locale::English, SemanticOptions::default());
+    assert_clean(&output);
+    let square = find_function(&output, "square").expect("square HIR");
+    assert_eq!(square.module, "local:calculation");
+    assert_eq!(square.source_index, 1);
+    let main = find_function(&output, "main").expect("main HIR");
+    let display = first_display(&main.body).expect("display");
+    let HirExprKind::Call {
+        symbol: Some(symbol),
+        ..
+    } = &display.kind
+    else {
+        panic!("expected call: {:?}", display.kind);
+    };
+    assert_eq!(*symbol, square.symbol);
+}
+
+#[test]
+fn project_module_diagnostics_cover_compatibility_visibility_and_cycles() {
+    let header = parse_program("@lang en;\nfunction integer value(integer number);\n");
+    let mismatched =
+        parse_program("@lang en;\nfunction integer value(long number) { return 1; }\n");
+    let missing = ModuleInput {
+        id: "local:library".to_string(),
+        header_source_index: Some(0),
+        implementation_source_index: None,
+        header: Some(&header),
+        implementation: None,
+        dependencies: Vec::new(),
+        source_paths: vec!["library.eh".to_string()],
+        is_root: false,
+    };
+    let dependency = ModuleInput {
+        id: "local:main".to_string(),
+        header_source_index: None,
+        implementation_source_index: Some(1),
+        header: None,
+        implementation: Some(&parse_program(
+            "@lang en;\n#include \"library.eh\"\nfunction main() { display value(1); return 0; }\n",
+        )),
+        dependencies: vec!["local:library".to_string()],
+        source_paths: vec!["main.e".to_string()],
+        is_root: true,
+    };
+    let missing_output = analyze_project(
+        &[missing.clone(), dependency.clone()],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&missing_output, "E-M0005");
+
+    let conflicting = ModuleInput {
+        implementation: Some(&mismatched),
+        implementation_source_index: Some(1),
+        ..missing.clone()
+    };
+    let conflict_output = analyze_project(
+        &[conflicting, dependency.clone()],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&conflict_output, "E-M0003");
+
+    let private_header = parse_program("@lang en;\nfunction integer publicValue();\n");
+    let private_impl = parse_program(
+        "@lang en;\nfunction integer publicValue() { return helper(); }\nfunction integer helper() { return 1; }\n",
+    );
+    let app = parse_program(
+        "@lang en;\n#include \"library.eh\"\nfunction main() { display helper(); return 0; }\n",
+    );
+    let private_output = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:library".to_string(),
+                header_source_index: Some(0),
+                implementation_source_index: Some(1),
+                header: Some(&private_header),
+                implementation: Some(&private_impl),
+                dependencies: Vec::new(),
+                source_paths: vec!["library.eh".to_string(), "library.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:main".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(2),
+                header: None,
+                implementation: Some(&app),
+                dependencies: vec!["local:library".to_string()],
+                source_paths: vec!["main.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&private_output, "E-S0002");
+}
+
+#[test]
+fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
+    let header_a = parse_program("@lang en;\nfunction integer value();\n");
+    let impl_a = parse_program("@lang en;\nfunction integer value() { return 1; }\n");
+    let header_b = parse_program("@lang en;\nfunction integer value();\n");
+    let impl_b = parse_program("@lang en;\nfunction integer value() { return 2; }\n");
+    let app = parse_program(
+        "@lang en;\n#include \"a.eh\"\n#include \"b.eh\"\nfunction main() { display value(); return 0; }\n",
+    );
+    let ambiguous = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:a".to_string(),
+                header_source_index: Some(0),
+                implementation_source_index: Some(1),
+                header: Some(&header_a),
+                implementation: Some(&impl_a),
+                dependencies: Vec::new(),
+                source_paths: vec!["a.eh".to_string(), "a.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:b".to_string(),
+                header_source_index: Some(2),
+                implementation_source_index: Some(3),
+                header: Some(&header_b),
+                implementation: Some(&impl_b),
+                dependencies: Vec::new(),
+                source_paths: vec!["b.eh".to_string(), "b.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:main".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(4),
+                header: None,
+                implementation: Some(&app),
+                dependencies: vec!["local:a".to_string(), "local:b".to_string()],
+                source_paths: vec!["main.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&ambiguous, "E-M0006");
+
+    let main_a = parse_program("@lang en;\nfunction main() { return 0; }\n");
+    let main_b = parse_program("@lang fr;\nfonction principal() { returner 0; }\n");
+    let multiple = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:a".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(0),
+                header: None,
+                implementation: Some(&main_a),
+                dependencies: Vec::new(),
+                source_paths: vec!["a.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:b".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(1),
+                header: None,
+                implementation: Some(&main_b),
+                dependencies: Vec::new(),
+                source_paths: vec!["b.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&multiple, "E-M0007");
+
+    let restricted_header = parse_program(
+        "@lang en;\nstruct Hidden { integer value; }\nfunction integer hidden() { return 1; }\n",
+    );
+    let restricted = analyze_project(
+        &[ModuleInput {
+            id: "local:header".to_string(),
+            header_source_index: Some(0),
+            implementation_source_index: None,
+            header: Some(&restricted_header),
+            implementation: None,
+            dependencies: Vec::new(),
+            source_paths: vec!["header.eh".to_string()],
+            is_root: true,
+        }],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&restricted, "E-M0008");
+    assert_has_code(&restricted, "E-M0009");
+}
+
+#[test]
+fn project_modules_support_mixed_languages_and_missing_dependencies() {
+    let french_header = parse_program("@lang fr;\nfonction entier carre(entier nombre);\n");
+    let french_impl = parse_program(
+        "@lang fr;\n#inclure \"calcul.eh\"\nfonction entier carre(entier nombre) { returner nombre * nombre; }\n",
+    );
+    let english_app = parse_program(
+        "@lang en;\n#include \"calcul.eh\"\nfunction main() { display carre(5); return 0; }\n",
+    );
+    let mixed = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:calcul".to_string(),
+                header_source_index: Some(0),
+                implementation_source_index: Some(1),
+                header: Some(&french_header),
+                implementation: Some(&french_impl),
+                dependencies: Vec::new(),
+                source_paths: vec!["calcul.eh".to_string(), "calcul.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:main".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(2),
+                header: None,
+                implementation: Some(&english_app),
+                dependencies: vec!["local:calcul".to_string()],
+                source_paths: vec!["main.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&mixed);
+
+    let missing_dependency = analyze_project(
+        &[ModuleInput {
+            id: "local:main".to_string(),
+            header_source_index: None,
+            implementation_source_index: Some(0),
+            header: None,
+            implementation: Some(&english_app),
+            dependencies: vec!["local:missing".to_string()],
+            source_paths: vec!["main.e".to_string()],
+            is_root: true,
+        }],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&missing_dependency, "E-M0002");
 }

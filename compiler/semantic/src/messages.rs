@@ -241,6 +241,30 @@ pub(crate) enum SemanticMessage {
     HeapIndexAssignmentMayInvalidate,
     HeapIndexExpressionMayInvalidate,
     ReallocationCountMayInvalidate,
+    DuplicateModule {
+        module: String,
+    },
+    MissingModule {
+        module: String,
+    },
+    ConflictingFunctionDeclaration {
+        name: String,
+        module: String,
+    },
+    DuplicateFunctionDefinition {
+        name: String,
+        module: String,
+    },
+    MissingFunctionDefinition {
+        name: String,
+        module: String,
+    },
+    AmbiguousImportedName {
+        name: String,
+    },
+    MultipleEntryPoints,
+    HeaderStructureDeferred,
+    HeaderFunctionDefinitionDeferred,
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -320,6 +344,15 @@ impl SemanticMessage {
             Self::HeapIndexAssignmentMayInvalidate => "E-T0062",
             Self::HeapIndexExpressionMayInvalidate => "E-T0063",
             Self::ReallocationCountMayInvalidate => "E-T0064",
+            Self::DuplicateModule { .. } => "E-M0001",
+            Self::MissingModule { .. } => "E-M0002",
+            Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
+            Self::DuplicateFunctionDefinition { .. } => "E-M0004",
+            Self::MissingFunctionDefinition { .. } => "E-M0005",
+            Self::AmbiguousImportedName { .. } => "E-M0006",
+            Self::MultipleEntryPoints => "E-M0007",
+            Self::HeaderStructureDeferred => "E-M0008",
+            Self::HeaderFunctionDefinitionDeferred => "E-M0009",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -593,6 +626,29 @@ impl SemanticMessage {
                 "reallocation count expression may release or reallocate the pointer argument; use a temporary"
                     .to_string()
             }
+            Self::DuplicateModule { module } => format!("module `{module}` is loaded more than once"),
+            Self::MissingModule { module } => format!("dependency module `{module}` was not resolved"),
+            Self::ConflictingFunctionDeclaration { name, module } => format!(
+                "conflicting declarations for function `{name}` in module `{module}`"
+            ),
+            Self::DuplicateFunctionDefinition { name, module } => format!(
+                "duplicate definition of function `{name}` in module `{module}`"
+            ),
+            Self::MissingFunctionDefinition { name, module } => format!(
+                "function `{name}` declared in module `{module}` has no implementation"
+            ),
+            Self::AmbiguousImportedName { name } => format!(
+                "imported name `{name}` is ambiguous; modules expose conflicting declarations"
+            ),
+            Self::MultipleEntryPoints => {
+                "a complete project must contain exactly one entry point".to_string()
+            }
+            Self::HeaderStructureDeferred => {
+                "public structure declarations in headers require owner approval".to_string()
+            }
+            Self::HeaderFunctionDefinitionDeferred => {
+                "header files may declare functions but not define bodies".to_string()
+            }
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -846,6 +902,29 @@ impl SemanticMessage {
             Self::ReallocationCountMayInvalidate => {
                 "le nombre de réallocation peut libérer ou réallouer le pointeur ; utilisez une variable temporaire"
                     .to_string()
+            }
+            Self::DuplicateModule { module } => format!("le module `{module}` est chargé plusieurs fois"),
+            Self::MissingModule { module } => format!("le module dépendant `{module}` n'a pas été résolu"),
+            Self::ConflictingFunctionDeclaration { name, module } => format!(
+                "déclarations contradictoires pour la fonction `{name}` dans le module `{module}`"
+            ),
+            Self::DuplicateFunctionDefinition { name, module } => format!(
+                "définition en double de la fonction `{name}` dans le module `{module}`"
+            ),
+            Self::MissingFunctionDefinition { name, module } => format!(
+                "la fonction `{name}` déclarée dans le module `{module}` n'a pas d'implémentation"
+            ),
+            Self::AmbiguousImportedName { name } => format!(
+                "le nom importé `{name}` est ambigu ; des modules exposent des déclarations contradictoires"
+            ),
+            Self::MultipleEntryPoints => {
+                "un projet complet doit contenir exactement un point d'entrée".to_string()
+            }
+            Self::HeaderStructureDeferred => {
+                "les déclarations publiques de structures dans les en-têtes exigent l'accord du propriétaire".to_string()
+            }
+            Self::HeaderFunctionDefinitionDeferred => {
+                "un en-tête peut déclarer des fonctions mais pas définir leur corps".to_string()
             }
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(

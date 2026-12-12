@@ -9,6 +9,7 @@
 //! - `2` usage, I/O, initialization or toolchain error
 
 mod driver;
+mod project;
 mod toolchain;
 
 use std::env;

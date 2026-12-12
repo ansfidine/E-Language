@@ -14,6 +14,25 @@ fn ec() -> Command {
     Command::new(env!("CARGO_BIN_EXE_ec"))
 }
 
+fn run_project_files(label: &str, root: &str, files: &[(&str, &str)]) -> Output {
+    let temp = TempDir::new(label);
+    let mut root_path = temp.path().to_path_buf();
+    for (relative, source) in files {
+        let path = temp.path().join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create project directory");
+        }
+        fs::write(&path, source).expect("write project source");
+        if *relative == root {
+            root_path = path;
+        }
+    }
+    ec().arg("run")
+        .arg(&root_path)
+        .output()
+        .expect("run modular project")
+}
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -3532,4 +3551,254 @@ function main() {
     let release = run_source_with_profile("do015-parity-release", source, "--release");
     assert_stdout(&debug, "8\n4\n");
     assert_stdout(&release, "8\n4\n");
+}
+
+#[test]
+fn modular_reference_projects_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        ("examples/modular/fr/calcul/principal.e", "25\n27\n"),
+        ("examples/modular/en/calculation/main.e", "25\n27\n"),
+        ("examples/modular/mixed/french_library/main.e", "25\n"),
+        ("examples/modular/mixed/english_library/principal.e", "36\n"),
+        (
+            "examples/modular/fr/stockage/principal.e",
+            "10\n20\n30\n40\n",
+        ),
+        ("examples/modular/en/storage/main.e", "10\n20\n30\n40\n"),
+        ("examples/modular/en/project/main.e", "7\n16\n25\n"),
+    ];
+    for (relative, expected) in cases {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run modular reference project");
+        assert_stdout(&output, expected);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn modular_cross_module_memory_operations_share_one_registry() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "modular-cross-memory",
+        "main.e",
+        &[
+            (
+                "storage.eh",
+                "@lang en;\nfunction Pointer<integer> create(integer size);\nfunction Pointer<integer> resize(Pointer<integer> values, integer size);\n",
+            ),
+            (
+                "storage.e",
+                "@lang en;\n#include \"storage.eh\"\n#include<memory.eh>\nfunction Pointer<integer> create(integer size) { return MemoryAllocate<integer>(size); }\nfunction Pointer<integer> resize(Pointer<integer> values, integer size) { return MemoryReallocate<integer>(values, size); }\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"storage.eh\"\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = create(2);\n if (values == null) { return 1; }\n values[0] = 10; values[1] = 20;\n define Pointer<integer> grown = resize(values, 4);\n if (grown == null) { MemoryFree(values); return 1; }\n values = grown; values[3] = 40;\n display values[0]; display values[3];\n MemoryFree(values); values = null;\n return 0;\n}\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "10\n40\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn modular_project_diagnostics_reject_cycles_missing_definitions_and_conflicts() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        (
+            "modular-cycle",
+            "main.e",
+            vec![
+                ("a.eh", "@lang en;\n#include \"b.eh\"\n"),
+                ("b.eh", "@lang en;\n#include \"a.eh\"\n"),
+                ("main.e", "@lang en;\n#include \"a.eh\"\nfunction main() { return 0; }\n"),
+            ],
+            "E-M0010",
+        ),
+        (
+            "modular-missing-definition",
+            "main.e",
+            vec![
+                ("library.eh", "@lang en;\nfunction integer missing(integer value);\n"),
+                (
+                    "main.e",
+                    "@lang en;\n#include \"library.eh\"\nfunction main() { display missing(1); return 0; }\n",
+                ),
+            ],
+            "E-M0005",
+        ),
+        (
+            "modular-conflict",
+            "main.e",
+            vec![
+                ("library.eh", "@lang en;\nfunction integer value(integer number);\n"),
+                (
+                    "library.e",
+                    "@lang en;\n#include \"library.eh\"\nfunction integer value(long number) { return 1; }\n",
+                ),
+                (
+                    "main.e",
+                    "@lang en;\n#include \"library.eh\"\nfunction main() { display value(1); return 0; }\n",
+                ),
+            ],
+            "E-M0003",
+        ),
+        (
+            "modular-ambiguous",
+            "main.e",
+            vec![
+                ("a.eh", "@lang en;\nfunction integer value();\n"),
+                ("a.e", "@lang en;\nfunction integer value() { return 1; }\n"),
+                ("b.eh", "@lang en;\nfunction integer value();\n"),
+                ("b.e", "@lang en;\nfunction integer value() { return 2; }\n"),
+                (
+                    "main.e",
+                    "@lang en;\n#include \"a.eh\"\n#include \"b.eh\"\nfunction main() { display value(); return 0; }\n",
+                ),
+            ],
+            "E-M0006",
+        ),
+        (
+            "modular-path-escape",
+            "project/main.e",
+            vec![
+                ("outside.eh", "@lang en;\nfunction integer outside();\n"),
+                (
+                    "project/main.e",
+                    "@lang en;\n#include \"../outside.eh\"\nfunction main() { return 0; }\n",
+                ),
+            ],
+            "E-M0012",
+        ),
+        (
+            "modular-missing-header",
+            "main.e",
+            vec![(
+                "main.e",
+                "@lang en;\n#include \"missing.eh\"\nfunction main() { return 0; }\n",
+            )],
+            "E-M0013",
+        ),
+        (
+            "modular-multiple-entry",
+            "main.e",
+            vec![
+                ("a.eh", "@lang en;\nfunction integer a();\n"),
+                ("a.e", "@lang en;\n#include \"a.eh\"\nfunction integer a() { return 1; }\nfunction main() { return 0; }\n"),
+                ("b.eh", "@lang en;\nfunction integer b();\n"),
+                ("b.e", "@lang en;\n#include \"b.eh\"\nfunction integer b() { return 2; }\nfunction main() { return 0; }\n"),
+                ("main.e", "@lang en;\n#include \"a.eh\"\n#include \"b.eh\"\nfunction main() { return 0; }\n"),
+            ],
+            "E-M0007",
+        ),
+    ];
+    for (label, root, files, code) in cases {
+        let output = run_project_files(label, root, &files);
+        assert_eq!(output.status.code(), Some(1), "{label}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(code), "{label}: {stderr}");
+    }
+}
+
+#[test]
+fn modular_imports_resolve_paths_with_spaces_and_unicode() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "modular-spaces",
+        "main.e",
+        &[
+            (
+                "espace café/calcul.eh",
+                "@lang fr;\nfonction entier carre(entier nombre);\n",
+            ),
+            (
+                "espace café/calcul.e",
+                "@lang fr;\n#inclure \"calcul.eh\"\nfonction entier carre(entier nombre) { returner nombre * nombre; }\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"espace café/calcul.eh\"\nfunction main() { display carre(5); return 0; }\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "25\n");
+}
+
+#[test]
+fn modular_translation_preserves_per_file_source_mapping() {
+    if !ensure_native() {
+        return;
+    }
+    let temp = TempDir::new("modular-translate");
+    let header = temp.path().join("calculation.eh");
+    let implementation = temp.path().join("calculation.e");
+    let main = temp.path().join("main.e");
+    fs::write(
+        &header,
+        "@lang en;\nfunction integer square(integer number);\n",
+    )
+    .expect("header");
+    fs::write(
+        &implementation,
+        "@lang en;\n#include \"calculation.eh\"\nfunction integer square(integer number) { return number * number; }\n",
+    )
+    .expect("implementation");
+    fs::write(
+        &main,
+        "@lang en;\n#include \"calculation.eh\"\nfunction main() { display square(5); return 0; }\n",
+    )
+    .expect("main");
+    let translate = ec()
+        .arg("translate")
+        .arg(&main)
+        .arg("--to")
+        .arg("c")
+        .output()
+        .expect("translate modular project");
+    assert!(
+        translate.status.success(),
+        "translate failed: {}",
+        String::from_utf8_lossy(&translate.stderr)
+    );
+    let c = String::from_utf8_lossy(&translate.stdout);
+    assert!(
+        c.contains("calculation.e"),
+        "missing implementation source mapping"
+    );
+    assert!(c.contains("main.e"), "missing root source mapping");
+}
+
+#[test]
+fn modular_projects_execute_in_debug_and_release() {
+    if !ensure_native() {
+        return;
+    }
+    for profile in ["--debug", "--release"] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture("examples/modular/en/project/main.e"))
+            .arg(profile)
+            .output()
+            .expect("run modular profile");
+        assert_stdout(&output, "7\n16\n25\n");
+    }
 }

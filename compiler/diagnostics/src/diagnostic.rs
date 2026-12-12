@@ -34,6 +34,8 @@ pub struct Diagnostic {
     pub code: &'static str,
     pub message: String,
     pub span: Option<Span>,
+    /// Module/source index for project-wide diagnostics (`None` = primary).
+    pub source: Option<usize>,
     pub notes: Vec<String>,
 }
 
@@ -49,6 +51,7 @@ impl Diagnostic {
             code,
             message: message.into(),
             span: span.into(),
+            source: None,
             notes: Vec::new(),
         }
     }
@@ -64,8 +67,15 @@ impl Diagnostic {
             code,
             message: message.into(),
             span: span.into(),
+            source: None,
             notes: Vec::new(),
         }
+    }
+
+    /// Attach a project source index.
+    pub fn with_source(mut self, source: usize) -> Self {
+        self.source = Some(source);
+        self
     }
 
     /// Attach an explanatory note.

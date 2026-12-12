@@ -5,17 +5,15 @@
 //! verified. Existing destinations are kept if compilation fails.
 
 use std::fs;
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ec_codegen::{generate, CodegenInput, GeneratedC, PreludeProgram};
 use ec_diagnostics::{render, Locale, SourceFile};
-use ec_lexer::{decode_source, lex_with_options, LexOptions};
-use ec_parser::parse;
-use ec_semantic::{analyze, SemanticOutput};
+use ec_semantic::{analyze_project, ModuleInput, SemanticOptions, SemanticOutput};
+
+use crate::project::LoadedProject;
 
 use crate::toolchain;
 
@@ -38,14 +36,14 @@ pub struct Failure {
 }
 
 impl Failure {
-    fn source() -> Self {
+    pub(crate) fn source() -> Self {
         Self {
             exit: 1,
             message: String::new(),
         }
     }
 
-    fn usage(message: impl Into<String>) -> Self {
+    pub(crate) fn usage(message: impl Into<String>) -> Self {
         Self {
             exit: 2,
             message: message.into(),
@@ -53,31 +51,18 @@ impl Failure {
     }
 }
 
-pub struct Checked {
-    pub source: SourceFile,
-    pub semantic: SemanticOutput,
+#[cfg(test)]
+pub(crate) const MAX_SOURCE_BYTES: usize = crate::project::MAX_SOURCE_BYTES;
+
+#[cfg(test)]
+pub(crate) fn read_source_bounded(path: &str) -> Result<Vec<u8>, Failure> {
+    crate::project::read_bounded(Path::new(path))
 }
 
-/// Maximum accepted source-file size. Larger files are rejected before
-/// decoding/lexing so malformed input cannot force unbounded work.
-const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
-
-/// Read at most `MAX_SOURCE_BYTES + 1` bytes. No metadata is trusted and the
-/// bound applies while reading, so an oversized/growing file cannot force an
-/// unrestricted allocation before rejection.
-fn read_source_bounded(path: &str) -> Result<Vec<u8>, Failure> {
-    let file = File::open(path)
-        .map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
-    let mut bytes = Vec::new();
-    file.take(MAX_SOURCE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| Failure::usage(format!("cannot read `{path}`: {error}")))?;
-    if bytes.len() > MAX_SOURCE_BYTES {
-        return Err(Failure::usage(format!(
-            "source file `{path}` exceeds the compiler limit of {MAX_SOURCE_BYTES} bytes"
-        )));
-    }
-    Ok(bytes)
+pub struct Checked {
+    pub source: SourceFile,
+    pub sources: Vec<SourceFile>,
+    pub semantic: SemanticOutput,
 }
 
 /// Validate the bundled Prelude metadata once per compiler invocation.
@@ -88,48 +73,43 @@ pub fn initialize() -> Result<(), Failure> {
     })
 }
 
-/// Lex, parse and semantically check one source file, printing diagnostics.
+/// Load, parse and semantically check one root source and its resolved modules.
 pub fn analyze_path(path: &str, diagnostic_locale: Locale) -> Result<Checked, Failure> {
-    let bytes = read_source_bounded(path)?;
-    let text = match decode_source(bytes, diagnostic_locale) {
-        Ok(text) => text,
-        Err(diagnostic) => {
-            let source = SourceFile::new(path, String::new());
-            eprint!("{}", render(&source, &diagnostic));
-            return Err(Failure::source());
-        }
-    };
-    let source = SourceFile::new(path, text);
-    let lexed = lex_with_options(&source, LexOptions { diagnostic_locale });
-    for diagnostic in lexed.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
-    }
-    if lexed.diagnostics.has_errors() {
-        return Err(Failure::source());
-    }
-
-    let parsed = parse(
-        source.text(),
-        lexed.tokens,
-        lexed.mode,
-        lexed.diagnostic_locale,
-    );
-    for diagnostic in parsed.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
-    }
-    if parsed.diagnostics.has_errors() {
-        return Err(Failure::source());
-    }
-
-    let semantic = analyze(&parsed.program, lexed.diagnostic_locale);
+    let project = LoadedProject::load(path, diagnostic_locale)?;
+    let modules: Vec<ModuleInput<'_>> = project
+        .modules
+        .iter()
+        .map(|module| ModuleInput {
+            id: module.id.clone(),
+            header_source_index: module.header_file,
+            implementation_source_index: module.implementation_file,
+            header: module.header_file.map(|index| &project.programs[index]),
+            implementation: module
+                .implementation_file
+                .map(|index| &project.programs[index]),
+            dependencies: module.dependencies.clone(),
+            source_paths: module.source_paths.clone(),
+            is_root: module.is_root,
+        })
+        .collect();
+    let semantic = analyze_project(&modules, project.root_locale, SemanticOptions::default());
     for diagnostic in semantic.diagnostics.iter() {
-        eprint!("{}", render(&source, diagnostic));
+        let source_index = diagnostic.source.unwrap_or(project.root_source_index);
+        let source = project
+            .sources
+            .get(source_index)
+            .unwrap_or(&project.sources[project.root_source_index]);
+        eprint!("{}", render(source, diagnostic));
     }
     if semantic.diagnostics.has_errors() {
         return Err(Failure::source());
     }
-
-    Ok(Checked { source, semantic })
+    let source = project.sources[project.root_source_index].clone();
+    Ok(Checked {
+        source,
+        sources: project.sources,
+        semantic,
+    })
 }
 
 pub fn check(path: &str, diagnostic_locale: Locale) -> Result<ExitCode, Failure> {
@@ -310,6 +290,7 @@ fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
         types: &checked.semantic.types,
         prelude: &prelude,
         source: &checked.source,
+        sources: Some(&checked.sources),
     })
     .map_err(|error| backend_failure(error.code, error.message))
 }

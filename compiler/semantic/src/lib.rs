@@ -14,13 +14,15 @@ mod hir;
 mod memory;
 mod messages;
 mod prelude;
+mod standard_modules;
 mod symbols;
 
 #[cfg(test)]
 mod tests;
 
 pub use analyzer::{
-    analyze, analyze_with_options, analyze_without_prelude, SemanticOptions, SemanticOutput,
+    analyze, analyze_project, analyze_with_options, analyze_without_prelude, ModuleInput,
+    SemanticOptions, SemanticOutput,
 };
 pub use flow::{
     block_can_complete, block_flow, block_guarantees_return, condition_always_true,
@@ -42,4 +44,5 @@ pub use memory::{
     MEMORY_SHARED_IMPLEMENTATION,
 };
 pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
+pub use standard_modules::{resolve as resolve_standard_module, StandardModule};
 pub use symbols::{Scope, ScopeId, ScopeKind, Symbol, SymbolId, SymbolKind, SymbolTable};

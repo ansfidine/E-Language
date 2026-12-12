@@ -13,6 +13,7 @@ name = "ec"
 path = "src/main.rs"
 
 [dependencies]
+ec-ast = { path = "../ast" }
 ec-codegen = { path = "../codegen" }
 ec-diagnostics = { path = "../diagnostics" }
 ec-lexer = { path = "../lexer" }

@@ -27,6 +27,7 @@ fn generate_named_source(source: &str, name: &str) -> Result<GeneratedC, crate::
         types: &output.types,
         prelude: &prelude,
         source: &file,
+        sources: None,
     })
 }
 
@@ -53,6 +54,7 @@ fn generate_with_limits_source(
             types: &output.types,
             prelude: &prelude,
             source: &file,
+            sources: None,
         },
         limits,
     )

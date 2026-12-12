@@ -10,8 +10,8 @@
 
 use crate::{
     AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, ElseBranch, Expr,
-    FieldDecl, ForInitializer, FunctionDecl, Item, Param, Program, ReturnStmt, Stmt, StructDecl,
-    TypeKind, TypeRef, UnaryOp,
+    FieldDecl, ForInitializer, FunctionDecl, Item, Param, Program, PrototypeDecl, ReturnStmt, Stmt,
+    StructDecl, TypeKind, TypeRef, UnaryOp,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -24,6 +24,7 @@ pub(crate) fn program(program: &Program) -> String {
             }
             Item::Struct(declaration) => write_struct(&mut out, declaration),
             Item::Function(function) => write_function(&mut out, function),
+            Item::Prototype(prototype) => write_prototype(&mut out, prototype),
         }
     }
     out.push(')');
@@ -51,6 +52,23 @@ fn write_function(out: &mut String, function: &FunctionDecl) {
     out.push_str(") ");
     write_block(out, &function.body);
     out.push(')');
+}
+
+fn write_prototype(out: &mut String, prototype: &PrototypeDecl) {
+    out.push_str(&format!("(prototype {}", prototype.name));
+    out.push_str(" (params");
+    for param in &prototype.params {
+        write_param(out, param);
+    }
+    out.push(')');
+    let returns = type_ref(&prototype.return_type);
+    out.push_str(&format!(" (returns {returns}"));
+    for dimension in &prototype.return_array_dimensions {
+        out.push_str(" (dim ");
+        write_expr(out, &dimension.value);
+        out.push(')');
+    }
+    out.push_str("))");
 }
 
 fn write_struct(out: &mut String, declaration: &StructDecl) {

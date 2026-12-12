@@ -91,7 +91,8 @@ fn include_directive_paths_match_across_modes() {
     assert_eq!(
         french_include,
         &TokenKind::IncludeDirective {
-            path: "lib.eh".to_string()
+            path: "lib.eh".to_string(),
+            quoted: false,
         }
     );
     assert_eq!(french_include, english_include);

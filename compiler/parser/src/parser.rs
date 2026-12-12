@@ -19,8 +19,8 @@
 use ec_ast::{
     ArrayDimension, AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt,
     DisplayStmt, DoWhileStmt, ElseBranch, Expr, FieldDecl, ForInitializer, ForStmt, FunctionDecl,
-    IfStmt, IncludeDecl, Item, LoopCounterDecl, NamedField, Param, Program, ReturnStmt,
-    SimplifiedLoopStmt, Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
+    IfStmt, IncludeDecl, Item, LoopCounterDecl, NamedField, Param, Program, PrototypeDecl,
+    ReturnStmt, SimplifiedLoopStmt, Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, ContextualIdentity, LanguageMode, Token, TokenKind};
@@ -315,10 +315,11 @@ impl<'s> Parser<'s> {
             TokenKind::LanguageDirective(_) => {
                 self.bump();
             }
-            TokenKind::IncludeDirective { path } => {
+            TokenKind::IncludeDirective { path, quoted } => {
                 let Some(token) = self.bump() else { return };
                 self.items.push(Item::Include(IncludeDecl {
                     path,
+                    quoted,
                     span: token.span,
                 }));
             }
@@ -328,8 +329,8 @@ impl<'s> Parser<'s> {
                 }
             }
             TokenKind::Function => {
-                if let Some(function) = self.parse_function() {
-                    self.items.push(Item::Function(function));
+                if let Some(item) = self.parse_function() {
+                    self.items.push(item);
                 }
             }
             TokenKind::Define => {
@@ -410,7 +411,7 @@ impl<'s> Parser<'s> {
         Some(dimensions)
     }
 
-    fn parse_function(&mut self) -> Option<FunctionDecl> {
+    fn parse_function(&mut self) -> Option<Item> {
         let start = self.bump()?.span;
 
         let (name, name_span, is_entry_point, return_type, return_array_dimensions) = if matches!(
@@ -449,13 +450,36 @@ impl<'s> Parser<'s> {
             self.synchronize_item();
             return None;
         };
+        if self.check(&TokenKind::Semicolon) {
+            let semicolon = self.bump()?.span;
+            if is_entry_point {
+                self.report(
+                    ParserMessage::Expected {
+                        what: ExpectedWhat::OpenBrace,
+                        found: "`;`".to_string(),
+                    },
+                    semicolon,
+                );
+                return None;
+            }
+            let return_type = return_type?;
+            return Some(Item::Prototype(PrototypeDecl {
+                name,
+                name_span,
+                params,
+                return_type,
+                return_array_dimensions,
+                span: Span::new(start.start, semicolon.end),
+            }));
+        }
+
         let Some(body) = self.parse_block() else {
             self.synchronize_item();
             return None;
         };
 
         let span = Span::new(start.start, body.span.end);
-        Some(FunctionDecl {
+        Some(Item::Function(FunctionDecl {
             name,
             is_entry_point,
             name_span,
@@ -464,7 +488,7 @@ impl<'s> Parser<'s> {
             return_array_dimensions,
             body,
             span,
-        })
+        }))
     }
 
     fn parse_params(&mut self) -> Option<Vec<Param>> {
@@ -2435,4 +2459,33 @@ function integer[3] values(integer input[3]) {
             .iter()
             .any(|diagnostic| diagnostic.code == "E-P0111"));
     }
+}
+
+#[cfg(test)]
+fn parse_module_test(source: &str) -> ParseOutput {
+    let lexed = ec_lexer::lex_str(source);
+    assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+    crate::parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale)
+}
+
+#[test]
+fn header_prototypes_and_quoted_imports_parse() {
+    let output = parse_module_test(
+        "@lang en;\n#include \"calculation.eh\"\nfunction integer square(integer number);\nfunction integer cube(integer number);\n",
+    );
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+    let canonical = output.program.canonical();
+    assert!(canonical.contains("(include \"calculation.eh\")"));
+    assert!(canonical.contains("(prototype square"));
+    assert!(canonical.contains("(prototype cube"));
+
+    let french = parse_module_test(
+        "@lang fr;\n#inclure \"calcul.eh\"\nfonction entier carre(entier nombre);\n",
+    );
+    assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+    assert!(french.program.canonical().contains("(prototype carre"));
+
+    let missing_semicolon =
+        parse_module_test("@lang en;\nfunction integer square(integer number)\n");
+    assert!(!missing_semicolon.diagnostics.is_empty());
 }

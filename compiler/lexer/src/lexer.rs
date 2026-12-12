@@ -641,30 +641,38 @@ impl<'a> Lexer<'a> {
         }
 
         self.skip_hspace();
-        if !self.eat('<') {
+        let quoted = if self.eat('<') {
+            false
+        } else if self.eat('"') {
+            true
+        } else {
             self.report(
                 LexMessage::MissingIncludeOpenAngle { expected },
                 Span::new(start, self.pos),
             );
             self.recover_include();
             return;
-        }
+        };
 
         let path_start = self.pos;
         let mut terminated = false;
+        let closing = if quoted { '"' } else { '>' };
         while let Some(character) = self.peek() {
-            if character == '>' {
+            if character == closing {
                 terminated = true;
                 break;
             }
             if character == '\n' {
                 break;
             }
+            if quoted && character == '\\' {
+                // Keep paths literal; backslash is an ordinary path character.
+            }
             self.pos += character.len_utf8();
         }
         let path = self.text[path_start..self.pos].trim().to_string();
         if terminated {
-            self.pos += 1; // '>'
+            self.pos += 1;
         } else {
             self.report(
                 LexMessage::UnterminatedIncludePath { expected },
@@ -679,14 +687,14 @@ impl<'a> Lexer<'a> {
         }
 
         self.push_token(Token {
-            kind: TokenKind::IncludeDirective { path },
+            kind: TokenKind::IncludeDirective { path, quoted },
             span: Span::new(start, self.pos),
         });
     }
 
     fn recover_include(&mut self) {
         while let Some(character) = self.peek() {
-            if character == '>' {
+            if character == '>' || character == '"' {
                 self.pos += 1;
                 return;
             }
@@ -858,6 +866,7 @@ function main(integer argumentC, string argumentV[]) {
             TokenKind::LanguageDirective(LanguageMode::French),
             TokenKind::IncludeDirective {
                 path: "lib.eh".to_string(),
+                quoted: false,
             },
             TokenKind::Function,
             TokenKind::EntryPoint,
@@ -930,6 +939,7 @@ function main(integer argumentC, string argumentV[]) {
             TokenKind::LanguageDirective(LanguageMode::English),
             TokenKind::IncludeDirective {
                 path: "lib.eh".to_string(),
+                quoted: false,
             },
             TokenKind::Function,
             TokenKind::EntryPoint,
@@ -1245,6 +1255,28 @@ function main(integer argumentC, string argumentV[]) {
     }
 
     #[test]
+    fn quoted_project_imports_are_lexed_with_spaces_and_unicode() {
+        let english = output("@lang en;\n#include \"sub dir/café.eh\"\n");
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert_eq!(
+            english.tokens[1].kind,
+            TokenKind::IncludeDirective {
+                path: "sub dir/café.eh".to_string(),
+                quoted: true,
+            }
+        );
+        let french = output("@lang fr;\n#inclure \"calcul.eh\"\n");
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert_eq!(
+            french.tokens[1].kind,
+            TokenKind::IncludeDirective {
+                path: "calcul.eh".to_string(),
+                quoted: true,
+            }
+        );
+    }
+
+    #[test]
     fn include_directive_is_bilingual() {
         let french = output("@lang fr;\n#inclure<lib.eh>\n");
         let english = output("@lang en;\n#include<lib.eh>\n");
@@ -1253,7 +1285,8 @@ function main(integer argumentC, string argumentV[]) {
         assert_eq!(
             french.tokens[1].kind,
             TokenKind::IncludeDirective {
-                path: "lib.eh".to_string()
+                path: "lib.eh".to_string(),
+                quoted: false,
             }
         );
         assert_eq!(english.tokens[1].kind, french.tokens[1].kind);
@@ -1266,7 +1299,8 @@ function main(integer argumentC, string argumentV[]) {
         assert_eq!(
             out.tokens[1].kind,
             TokenKind::IncludeDirective {
-                path: "lib.eh".to_string()
+                path: "lib.eh".to_string(),
+                quoted: false,
             }
         );
     }

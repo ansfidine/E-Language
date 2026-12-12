@@ -27,7 +27,7 @@ use crate::hir::{
 };
 use crate::memory::{
     self, MEMORY_ALLOCATE_ENGLISH, MEMORY_ALLOCATE_FRENCH, MEMORY_FREE_ENGLISH, MEMORY_FREE_FRENCH,
-    MEMORY_MODULE_CANONICAL, MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
+    MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
 };
 use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
 use crate::prelude::PRELUDE_EXPORTS;
@@ -47,6 +47,27 @@ pub struct SemanticOptions {
     pub shadowing_warning: bool,
 }
 
+/// One module in a multi-file semantic project.
+#[derive(Debug, Clone)]
+pub struct ModuleInput<'a> {
+    /// Canonical project-local module identity.
+    pub id: String,
+    /// Header source index in the project source map.
+    pub header_source_index: Option<usize>,
+    /// Implementation source index in the project source map.
+    pub implementation_source_index: Option<usize>,
+    /// Header program (prototypes/imports), if any.
+    pub header: Option<&'a ast::Program>,
+    /// Implementation program, if any.
+    pub implementation: Option<&'a ast::Program>,
+    /// Local dependencies already resolved by the driver.
+    pub dependencies: Vec<String>,
+    /// Source paths belonging to this module (for HIR metadata).
+    pub source_paths: Vec<String>,
+    /// Whether this is the root application module.
+    pub is_root: bool,
+}
+
 /// Outcome of semantic analysis.
 #[derive(Debug)]
 pub struct SemanticOutput {
@@ -60,6 +81,17 @@ pub struct SemanticOutput {
     pub signatures: HashMap<SymbolId, FunctionSignature>,
     /// Localized semantic/type diagnostics.
     pub diagnostics: Diagnostics,
+}
+
+/// Analyze a multi-file project with the Prelude implementation injected.
+pub fn analyze_project(
+    modules: &[ModuleInput<'_>],
+    diagnostic_locale: Locale,
+    options: SemanticOptions,
+) -> SemanticOutput {
+    let mut analyzer = Analyzer::new_without_prelude(diagnostic_locale, options);
+    analyzer.inject_prelude_implementation();
+    analyzer.run_project(modules)
 }
 
 /// Analyze a parsed program with default options.
@@ -132,6 +164,24 @@ enum Nullness {
     Uncertain,
 }
 
+#[derive(Debug, Clone)]
+struct FunctionDeclInfo {
+    symbol: SymbolId,
+    signature: FunctionSignature,
+    public: bool,
+    requires_definition: bool,
+    defined: bool,
+    name_span: Span,
+    source_index: usize,
+}
+
+#[derive(Debug, Clone)]
+struct PublicFunction {
+    name: String,
+    symbol: SymbolId,
+    signature: FunctionSignature,
+}
+
 struct FunctionHeader<'a> {
     function: &'a ast::FunctionDecl,
     symbol: SymbolId,
@@ -154,7 +204,16 @@ struct Analyzer {
     pointer_nullness: HashMap<SymbolId, Nullness>,
     aggregate_origins: HashMap<SymbolId, AggregateOrigin>,
     loop_depth: usize,
-    structures: HashMap<String, TypeId>,
+    current_module: String,
+    current_source: usize,
+    current_language: LanguageMode,
+    module_scope: ScopeId,
+    module_scopes: HashMap<String, ScopeId>,
+    function_declarations: HashMap<(String, String), FunctionDeclInfo>,
+    public_functions: HashMap<String, Vec<PublicFunction>>,
+    entry_declarations: Vec<(String, Span, usize)>,
+    prelude_aliases_global: bool,
+    structures: HashMap<(String, String), TypeId>,
     structure_spans: HashMap<ec_types::StructId, Span>,
     structure_field_spans: HashMap<ec_types::StructId, Vec<Span>>,
     expr_depth: usize,
@@ -166,6 +225,7 @@ struct Analyzer {
 impl Analyzer {
     fn new(locale: Locale, options: SemanticOptions, language: LanguageMode) -> Self {
         let mut analyzer = Self::new_without_prelude(locale, options);
+        analyzer.current_language = language;
         analyzer.inject_prelude(language);
         analyzer
     }
@@ -187,6 +247,15 @@ impl Analyzer {
             pointer_nullness: HashMap::new(),
             aggregate_origins: HashMap::new(),
             loop_depth: 0,
+            current_module: "local:main".to_string(),
+            current_source: 0,
+            current_language: LanguageMode::English,
+            module_scope: program_scope,
+            module_scopes: HashMap::new(),
+            function_declarations: HashMap::new(),
+            public_functions: HashMap::new(),
+            entry_declarations: Vec::new(),
+            prelude_aliases_global: false,
             structures: HashMap::new(),
             structure_spans: HashMap::new(),
             structure_field_spans: HashMap::new(),
@@ -198,6 +267,11 @@ impl Analyzer {
     }
 
     fn inject_prelude(&mut self, language: LanguageMode) {
+        self.inject_prelude_implementation();
+        self.inject_prelude_aliases(language, self.prelude_scope);
+    }
+
+    fn inject_prelude_implementation(&mut self) {
         for export in PRELUDE_EXPORTS {
             debug_assert!(export.canonical.starts_with("elib.prelude."));
             let params: Vec<TypeId> = export
@@ -210,8 +284,6 @@ impl Analyzer {
                 params,
                 return_type,
             };
-            // The implementation symbol uses the canonical identity (contains
-            // dots, so it can never be written as an EC identifier).
             let implementation = match self.symbols.declare(
                 self.prelude_scope,
                 export.canonical,
@@ -220,18 +292,29 @@ impl Analyzer {
                 None,
             ) {
                 Ok(symbol) => symbol,
-                Err(_) => continue,
+                Err(existing) => existing,
             };
-            self.signatures.insert(implementation, signature.clone());
+            self.signatures.insert(implementation, signature);
+        }
+    }
 
-            // Only the active language's public name is exposed (ADR-020). The
-            // opposite-language alias must not resolve in this mode.
+    fn inject_prelude_aliases(&mut self, language: LanguageMode, scope: ScopeId) {
+        for export in PRELUDE_EXPORTS {
+            let Some(implementation) = self
+                .symbols
+                .find_in_scope(self.prelude_scope, export.canonical)
+            else {
+                continue;
+            };
+            let Some(signature) = self.signatures.get(&implementation).cloned() else {
+                continue;
+            };
             let public_name = match language {
                 LanguageMode::French => export.french,
                 LanguageMode::English => export.english,
             };
             if let Ok(alias) = self.symbols.declare(
-                self.prelude_scope,
+                scope,
                 public_name,
                 SymbolKind::Function,
                 Span::empty(0),
@@ -239,104 +322,60 @@ impl Analyzer {
             ) {
                 self.symbols.set_canonical(alias, implementation);
                 self.signatures.insert(alias, signature);
+                if scope == self.prelude_scope {
+                    self.prelude_aliases_global = true;
+                }
             }
         }
     }
 
-    fn run(mut self, program: &ast::Program) -> SemanticOutput {
-        for item in &program.items {
-            if let ast::Item::Include(include) = item {
-                if memory::is_header(&include.path) {
-                    let expected_header = memory::expected_header(self.language());
-                    if memory::header_name(&include.path) != Some(expected_header) {
-                        self.report(
-                            SemanticMessage::MemoryHeaderLanguageMismatch {
-                                path: include.path.clone(),
-                                expected: expected_header.to_string(),
-                            },
-                            include.span,
-                        );
-                    }
-                    if self.memory_module {
-                        self.report(
-                            SemanticMessage::DuplicateMemoryImport {
-                                path: include.path.clone(),
-                            },
-                            include.span,
-                        );
-                    } else {
-                        self.memory_module = true;
-                        let (allocate, free, reallocate) = match self.language() {
-                            LanguageMode::French => (
-                                MEMORY_ALLOCATE_FRENCH,
-                                MEMORY_FREE_FRENCH,
-                                MEMORY_REALLOCATE_FRENCH,
-                            ),
-                            LanguageMode::English => (
-                                MEMORY_ALLOCATE_ENGLISH,
-                                MEMORY_FREE_ENGLISH,
-                                MEMORY_REALLOCATE_ENGLISH,
-                            ),
-                        };
-                        for (name, kind) in [
-                            (allocate, SymbolKind::MemoryAllocate),
-                            (free, SymbolKind::MemoryFree),
-                            (reallocate, SymbolKind::MemoryReallocate),
-                        ] {
-                            let _ = self.symbols.declare(
-                                self.program_scope,
-                                name,
-                                kind,
-                                include.span,
-                                None,
-                            );
-                        }
-                    }
-                    if let Some(module) = self
-                        .modules
-                        .iter_mut()
-                        .find(|module| module.canonical == MEMORY_MODULE_CANONICAL)
-                    {
-                        if !module.source_paths.iter().any(|path| path == &include.path) {
-                            module.source_paths.push(include.path.clone());
-                        }
-                    } else {
-                        self.modules.push(crate::hir::HirModule {
-                            canonical: MEMORY_MODULE_CANONICAL.to_string(),
-                            source_paths: vec![include.path.clone()],
-                        });
-                    }
-                } else {
-                    self.includes.push(HirInclude {
-                        path: include.path.clone(),
-                        span: include.span,
-                    });
-                    self.report(
-                        SemanticMessage::UnresolvedInclude {
-                            path: include.path.clone(),
-                        },
-                        include.span,
-                    );
-                }
+    fn run(self, program: &ast::Program) -> SemanticOutput {
+        let module = ModuleInput {
+            id: "local:main".to_string(),
+            header_source_index: None,
+            implementation_source_index: Some(0),
+            header: None,
+            implementation: Some(program),
+            dependencies: Vec::new(),
+            source_paths: vec!["main.e".to_string()],
+            is_root: true,
+        };
+        self.run_project(&[module])
+    }
+
+    fn run_project(mut self, modules: &[ModuleInput<'_>]) -> SemanticOutput {
+        let root_language = modules
+            .iter()
+            .find(|module| module.is_root)
+            .and_then(|module| module.implementation.or(module.header))
+            .map(|program| program.language)
+            .unwrap_or(LanguageMode::English);
+
+        for module in modules {
+            self.process_module(module);
+            if !self
+                .modules
+                .iter()
+                .any(|existing| existing.canonical == module.id)
+            {
+                self.modules.push(crate::hir::HirModule {
+                    canonical: module.id.clone(),
+                    source_paths: module.source_paths.clone(),
+                });
             }
         }
 
-        self.declare_structures(program);
-
-        let mut headers = Vec::new();
-        for item in &program.items {
-            if let ast::Item::Function(function) = item {
-                headers.push(self.declare_function(function));
-            }
-        }
-        for header in headers {
-            let function = self.analyze_function_body(header);
-            self.functions.push(function);
+        if self.entry_declarations.len() > 1 {
+            self.current_source = self.entry_declarations[0].2;
+            self.report(
+                SemanticMessage::MultipleEntryPoints,
+                self.entry_declarations[0].1,
+            );
         }
 
         SemanticOutput {
             program: HirProgram {
-                language: program.language,
+                language: root_language,
                 includes: self.includes,
                 modules: self.modules,
                 functions: self.functions,
@@ -346,6 +385,487 @@ impl Analyzer {
             signatures: self.signatures,
             diagnostics: self.diagnostics,
         }
+    }
+
+    fn process_module(&mut self, module: &ModuleInput<'_>) {
+        self.current_module = module.id.clone();
+        self.current_source = module
+            .header_source_index
+            .or(module.implementation_source_index)
+            .unwrap_or(0);
+        self.current_language = module
+            .implementation
+            .or(module.header)
+            .map(|program| program.language)
+            .unwrap_or(LanguageMode::English);
+        if self.module_scopes.contains_key(&module.id) {
+            self.report(
+                SemanticMessage::DuplicateModule {
+                    module: module.id.clone(),
+                },
+                None::<Span>,
+            );
+            return;
+        }
+        let module_scope = self
+            .symbols
+            .new_scope(self.program_scope, ScopeKind::Module);
+        self.module_scope = module_scope;
+        self.module_scopes.insert(module.id.clone(), module_scope);
+        self.memory_module = false;
+
+        if let (Some(header), Some(source_index)) = (module.header, module.header_source_index) {
+            self.current_source = source_index;
+            self.current_language = header.language;
+            self.process_includes(header);
+            self.declare_header_items(header);
+        }
+
+        if let (Some(implementation), Some(source_index)) =
+            (module.implementation, module.implementation_source_index)
+        {
+            self.current_source = source_index;
+            self.current_language = implementation.language;
+            self.process_includes(implementation);
+            self.declare_structures(implementation);
+            self.declare_implementation_signatures(implementation);
+        }
+
+        self.link_module_dependencies(module);
+
+        // Prelude aliases are injected after local/imported names so a user
+        // function can shadow a Prelude name without becoming ambiguous.
+        // Single-file analysis already exposes the active aliases globally.
+        if !self.prelude_aliases_global {
+            self.inject_prelude_aliases(self.current_language, module_scope);
+        }
+
+        if let (Some(implementation), Some(source_index)) =
+            (module.implementation, module.implementation_source_index)
+        {
+            self.current_source = source_index;
+            self.current_language = implementation.language;
+            for item in &implementation.items {
+                if let ast::Item::Function(function) = item {
+                    self.analyze_function_definition(function);
+                }
+            }
+        }
+
+        self.finish_module(module);
+    }
+
+    fn process_includes(&mut self, program: &ast::Program) {
+        for item in &program.items {
+            let ast::Item::Include(include) = item else {
+                continue;
+            };
+            if include.quoted {
+                // Quoted modules were resolved by the driver and linked through
+                // ModuleInput::dependencies. They are not textual includes.
+                continue;
+            }
+            if let Some(standard) = crate::standard_modules::resolve(&include.path) {
+                match standard {
+                    crate::standard_modules::StandardModule::Memory => {
+                        self.process_memory_include(include, standard);
+                    }
+                }
+            } else {
+                self.includes.push(HirInclude {
+                    path: include.path.clone(),
+                    span: include.span,
+                });
+                self.report(
+                    SemanticMessage::UnresolvedInclude {
+                        path: include.path.clone(),
+                    },
+                    include.span,
+                );
+            }
+        }
+    }
+
+    fn process_memory_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        let expected_header = match self.language() {
+            LanguageMode::French => standard.french_header(),
+            LanguageMode::English => standard.english_header(),
+        };
+        if memory::header_name(&include.path) != Some(expected_header) {
+            self.report(
+                SemanticMessage::MemoryHeaderLanguageMismatch {
+                    path: include.path.clone(),
+                    expected: expected_header.to_string(),
+                },
+                include.span,
+            );
+        }
+        if self.memory_module {
+            self.report(
+                SemanticMessage::DuplicateMemoryImport {
+                    path: include.path.clone(),
+                },
+                include.span,
+            );
+            return;
+        }
+        self.memory_module = true;
+        let (allocate, free, reallocate) = match self.language() {
+            LanguageMode::French => (
+                MEMORY_ALLOCATE_FRENCH,
+                MEMORY_FREE_FRENCH,
+                MEMORY_REALLOCATE_FRENCH,
+            ),
+            LanguageMode::English => (
+                MEMORY_ALLOCATE_ENGLISH,
+                MEMORY_FREE_ENGLISH,
+                MEMORY_REALLOCATE_ENGLISH,
+            ),
+        };
+        for (name, kind) in [
+            (allocate, SymbolKind::MemoryAllocate),
+            (free, SymbolKind::MemoryFree),
+            (reallocate, SymbolKind::MemoryReallocate),
+        ] {
+            let _ = self
+                .symbols
+                .declare(self.module_scope, name, kind, include.span, None);
+        }
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
+        }
+    }
+
+    fn declare_header_items(&mut self, header: &ast::Program) {
+        for item in &header.items {
+            match item {
+                ast::Item::Struct(_) => {
+                    self.report(SemanticMessage::HeaderStructureDeferred, entity_span(item));
+                }
+                ast::Item::Function(_) => {
+                    self.report(
+                        SemanticMessage::HeaderFunctionDefinitionDeferred,
+                        entity_span(item),
+                    );
+                }
+                ast::Item::Prototype(prototype) => {
+                    self.declare_signature(
+                        &prototype.name,
+                        prototype.name_span,
+                        false,
+                        &prototype.params,
+                        Some(&prototype.return_type),
+                        &prototype.return_array_dimensions,
+                        true,
+                        true,
+                    );
+                }
+                ast::Item::Include(_) => {}
+            }
+        }
+    }
+
+    fn declare_implementation_signatures(&mut self, implementation: &ast::Program) {
+        for item in &implementation.items {
+            match item {
+                ast::Item::Prototype(prototype) => {
+                    self.declare_signature(
+                        &prototype.name,
+                        prototype.name_span,
+                        false,
+                        &prototype.params,
+                        Some(&prototype.return_type),
+                        &prototype.return_array_dimensions,
+                        false,
+                        true,
+                    );
+                }
+                ast::Item::Function(function) => {
+                    let definition = self.declare_signature(
+                        &function.name,
+                        function.name_span,
+                        function.is_entry_point,
+                        &function.params,
+                        function.return_type.as_ref(),
+                        &function.return_array_dimensions,
+                        false,
+                        true,
+                    );
+                    if let Some((symbol, _)) = definition {
+                        if let Some(info) = self
+                            .function_declarations
+                            .get_mut(&(self.current_module.clone(), function.name.clone()))
+                        {
+                            if info.symbol == symbol {
+                                if info.defined {
+                                    self.report(
+                                        SemanticMessage::DuplicateDeclaration {
+                                            name: function.name.clone(),
+                                            category: if function.is_entry_point {
+                                                SymbolKind::EntryPoint
+                                            } else {
+                                                SymbolKind::Function
+                                            },
+                                        },
+                                        function.name_span,
+                                    );
+                                    self.report(
+                                        SemanticMessage::DuplicateFunctionDefinition {
+                                            name: function.name.clone(),
+                                            module: self.current_module.clone(),
+                                        },
+                                        function.name_span,
+                                    );
+                                } else {
+                                    info.defined = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                ast::Item::Struct(_) | ast::Item::Include(_) => {}
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn declare_signature(
+        &mut self,
+        name: &str,
+        name_span: Span,
+        is_entry_point: bool,
+        params: &[ast::Param],
+        return_type: Option<&ast::TypeRef>,
+        return_array_dimensions: &[ast::ArrayDimension],
+        public: bool,
+        requires_definition: bool,
+    ) -> Option<(SymbolId, FunctionSignature)> {
+        let mut param_types = Vec::with_capacity(params.len());
+        for param in params {
+            let base = self.lower_type(&param.ty);
+            let ty = self.apply_array_dimensions(base, &param.array_dimensions);
+            if param.is_array && param.array_dimensions.is_empty() && !is_entry_point {
+                self.report(
+                    SemanticMessage::InvalidAggregateUse {
+                        found: "unbounded array parameter".to_string(),
+                    },
+                    param.ty.span,
+                );
+                param_types.push(self.types.error());
+                continue;
+            }
+            param_types.push(ty);
+        }
+        let return_type = if is_entry_point {
+            self.types.primitive(Primitive::Integer)
+        } else {
+            let base = return_type
+                .map(|syntax| self.lower_type(syntax))
+                .unwrap_or_else(|| self.types.error());
+            self.apply_array_dimensions(base, return_array_dimensions)
+        };
+        if is_entry_point {
+            self.validate_entry_point_parts(name_span, params, &param_types);
+        }
+        let signature = FunctionSignature {
+            params: param_types,
+            return_type,
+        };
+        let key = (self.current_module.clone(), name.to_string());
+
+        if let Some(info) = self.function_declarations.get(&key).cloned() {
+            if info.signature != signature {
+                self.report(
+                    SemanticMessage::ConflictingFunctionDeclaration {
+                        name: name.to_string(),
+                        module: self.current_module.clone(),
+                    },
+                    name_span,
+                );
+                return Some((info.symbol, info.signature));
+            }
+            let info = self
+                .function_declarations
+                .get_mut(&key)
+                .expect("function declaration");
+            info.public |= public;
+            info.requires_definition |= requires_definition;
+            return Some((info.symbol, info.signature.clone()));
+        }
+
+        let kind = if is_entry_point {
+            SymbolKind::EntryPoint
+        } else {
+            SymbolKind::Function
+        };
+        let symbol = self.declare_symbol(self.module_scope, name, kind, name_span, None);
+        if let Some(existing) = self.symbols.symbol(symbol) {
+            if !matches!(existing.kind, SymbolKind::Function | SymbolKind::EntryPoint) {
+                self.report(
+                    SemanticMessage::ConflictingFunctionDeclaration {
+                        name: name.to_string(),
+                        module: self.current_module.clone(),
+                    },
+                    name_span,
+                );
+                return None;
+            }
+        }
+        self.signatures.insert(symbol, signature.clone());
+        self.function_declarations.insert(
+            key,
+            FunctionDeclInfo {
+                symbol,
+                signature: signature.clone(),
+                public,
+                requires_definition,
+                defined: false,
+                name_span,
+                source_index: self.current_source,
+            },
+        );
+        if is_entry_point {
+            self.entry_declarations
+                .push((name.to_string(), name_span, self.current_source));
+        }
+        Some((symbol, signature))
+    }
+
+    fn link_module_dependencies(&mut self, module: &ModuleInput<'_>) {
+        for dependency in &module.dependencies {
+            if dependency == &module.id {
+                continue;
+            }
+            let Some(public_functions) = self.public_functions.get(dependency).cloned() else {
+                self.report(
+                    SemanticMessage::MissingModule {
+                        module: dependency.clone(),
+                    },
+                    None::<Span>,
+                );
+                continue;
+            };
+            for function in public_functions {
+                if self
+                    .function_declarations
+                    .contains_key(&(module.id.clone(), function.name.clone()))
+                {
+                    self.report(
+                        SemanticMessage::AmbiguousImportedName {
+                            name: function.name.clone(),
+                        },
+                        None::<Span>,
+                    );
+                    continue;
+                }
+                if let Some(existing) = self
+                    .symbols
+                    .find_in_scope(self.module_scope, &function.name)
+                {
+                    if self.symbols.canonical_symbol(existing) == function.symbol {
+                        continue;
+                    }
+                    self.report(
+                        SemanticMessage::AmbiguousImportedName {
+                            name: function.name.clone(),
+                        },
+                        None::<Span>,
+                    );
+                    continue;
+                }
+                match self.symbols.declare(
+                    self.module_scope,
+                    function.name.clone(),
+                    SymbolKind::Function,
+                    Span::empty(0),
+                    None,
+                ) {
+                    Ok(alias) => {
+                        self.symbols.set_canonical(alias, function.symbol);
+                        self.signatures.insert(alias, function.signature);
+                    }
+                    Err(existing) => {
+                        if self.symbols.canonical_symbol(existing) != function.symbol {
+                            self.report(
+                                SemanticMessage::AmbiguousImportedName {
+                                    name: function.name,
+                                },
+                                None::<Span>,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn analyze_function_definition(&mut self, function: &ast::FunctionDecl) {
+        let key = (self.current_module.clone(), function.name.clone());
+        let Some(info) = self.function_declarations.get(&key).cloned() else {
+            return;
+        };
+        let header = FunctionHeader {
+            function,
+            symbol: info.symbol,
+            param_types: info.signature.params.clone(),
+            return_type: info.signature.return_type,
+        };
+        let hir = self.analyze_function_body(header);
+        self.functions.push(hir);
+    }
+
+    fn finish_module(&mut self, module: &ModuleInput<'_>) {
+        let declarations: Vec<FunctionDeclInfo> = self
+            .function_declarations
+            .iter()
+            .filter(|((module_id, _), _)| module_id == &module.id)
+            .map(|(_, info)| info.clone())
+            .collect();
+        let mut public = Vec::new();
+        for info in declarations {
+            if info.requires_definition && !info.defined {
+                let name = self
+                    .function_declarations
+                    .iter()
+                    .find(|(_, candidate)| candidate.symbol == info.symbol)
+                    .map(|((_, name), _)| name.clone())
+                    .unwrap_or_else(|| "?".to_string());
+                self.current_source = info.source_index;
+                self.report(
+                    SemanticMessage::MissingFunctionDefinition {
+                        name,
+                        module: module.id.clone(),
+                    },
+                    info.name_span,
+                );
+            }
+            if info.public {
+                if let Some(((_, name), _)) = self
+                    .function_declarations
+                    .iter()
+                    .find(|(_, candidate)| candidate.symbol == info.symbol)
+                {
+                    public.push(PublicFunction {
+                        name: name.clone(),
+                        symbol: info.symbol,
+                        signature: info.signature.clone(),
+                    });
+                }
+            }
+        }
+        public.sort_by(|left, right| left.name.cmp(&right.name));
+        self.public_functions.insert(module.id.clone(), public);
     }
 
     // --- Structures --------------------------------------------------------
@@ -373,7 +893,8 @@ impl Analyzer {
             }
             let id = self.types.add_structure_shell(declaration.name.clone());
             let ty = self.types.structure(id);
-            self.structures.insert(declaration.name.clone(), ty);
+            self.structures
+                .insert((self.current_module.clone(), declaration.name.clone()), ty);
             self.structure_spans.insert(id, declaration.name_span);
             declarations.push((declaration, id));
         }
@@ -642,64 +1163,12 @@ impl Analyzer {
 
     // --- Functions and signatures -----------------------------------------
 
-    fn declare_function<'a>(&mut self, function: &'a ast::FunctionDecl) -> FunctionHeader<'a> {
-        let kind = if function.is_entry_point {
-            SymbolKind::EntryPoint
-        } else {
-            SymbolKind::Function
-        };
-        let symbol = self.declare_symbol(
-            self.program_scope,
-            &function.name,
-            kind,
-            function.name_span,
-            None,
-        );
-        let mut param_types = Vec::with_capacity(function.params.len());
-        for param in &function.params {
-            let base = self.lower_type(&param.ty);
-            let ty = self.apply_array_dimensions(base, &param.array_dimensions);
-            if param.is_array && param.array_dimensions.is_empty() && !function.is_entry_point {
-                self.report(
-                    SemanticMessage::InvalidAggregateUse {
-                        found: "unbounded array parameter".to_string(),
-                    },
-                    param.ty.span,
-                );
-                param_types.push(self.types.error());
-                continue;
-            }
-            param_types.push(ty);
-        }
-        let return_type = if function.is_entry_point {
-            self.types.primitive(Primitive::Integer)
-        } else {
-            let base = function
-                .return_type
-                .as_ref()
-                .map(|syntax| self.lower_type(syntax))
-                .unwrap_or_else(|| self.types.error());
-            self.apply_array_dimensions(base, &function.return_array_dimensions)
-        };
-        self.signatures.insert(
-            symbol,
-            FunctionSignature {
-                params: param_types.clone(),
-                return_type,
-            },
-        );
-        if function.is_entry_point {
-            self.validate_entry_point(function, &param_types);
-        }
-        FunctionHeader {
-            function,
-            symbol,
-            param_types,
-            return_type,
-        }
-    }
-
-    fn validate_entry_point(&mut self, function: &ast::FunctionDecl, param_types: &[TypeId]) {
+    fn validate_entry_point_parts(
+        &mut self,
+        name_span: Span,
+        params: &[ast::Param],
+        param_types: &[TypeId],
+    ) {
         if param_types.is_empty() {
             return;
         }
@@ -708,17 +1177,17 @@ impl Analyzer {
                 SemanticMessage::EntryPointParameterCount {
                     found: param_types.len(),
                 },
-                function.name_span,
+                name_span,
             );
             return;
         }
         if self.types.kind(param_types[0]) != Some(TypeKind::Integer) {
             self.report(
                 SemanticMessage::EntryPointFirstParameterType,
-                function.params[0].ty.span,
+                params[0].ty.span,
             );
         }
-        let second = &function.params[1];
+        let second = &params[1];
         if self.types.kind(param_types[1]) != Some(TypeKind::String) || !second.is_array {
             self.report(
                 SemanticMessage::EntryPointSecondParameterType,
@@ -734,7 +1203,7 @@ impl Analyzer {
         self.pointer_nullness.clear();
         let function_scope = self
             .symbols
-            .new_scope(self.program_scope, ScopeKind::Function);
+            .new_scope(self.module_scope, ScopeKind::Function);
         let mut params = Vec::with_capacity(header.function.params.len());
         for (param, ty) in header
             .function
@@ -779,6 +1248,8 @@ impl Analyzer {
         HirFunction {
             symbol: header.symbol,
             name: header.function.name.clone(),
+            module: self.current_module.clone(),
+            source_index: self.current_source,
             is_entry_point: header.function.is_entry_point,
             name_span: header.function.name_span,
             params,
@@ -805,7 +1276,11 @@ impl Analyzer {
                 let target = self.lower_type(inner);
                 self.types.pointer(target)
             }
-            ast::TypeKind::Named(name) => match self.structures.get(name).copied() {
+            ast::TypeKind::Named(name) => match self
+                .structures
+                .get(&(self.current_module.clone(), name.clone()))
+                .copied()
+            {
                 Some(ty) => ty,
                 None => {
                     let suggestion =
@@ -2043,7 +2518,11 @@ impl Analyzer {
             );
             return self.error_expr(span);
         }
-        let Some(struct_ty) = self.structures.get(type_name).copied() else {
+        let Some(struct_ty) = self
+            .structures
+            .get(&(self.current_module.clone(), type_name.to_string()))
+            .copied()
+        else {
             let suggestion =
                 keywords::type_case_variant(self.language(), type_name).map(str::to_string);
             self.report(
@@ -4950,10 +5429,7 @@ impl Analyzer {
     }
 
     fn language(&self) -> LanguageMode {
-        match self.locale {
-            Locale::French => LanguageMode::French,
-            Locale::English => LanguageMode::English,
-        }
+        self.current_language
     }
 
     fn type_name(&self, ty: TypeId) -> String {
@@ -4998,8 +5474,9 @@ impl Analyzer {
     }
 
     fn report(&mut self, message: SemanticMessage, span: impl Into<Option<Span>>) {
-        self.diagnostics
-            .push(message.to_diagnostic(self.locale, span));
+        let mut diagnostic = message.to_diagnostic(self.locale, span);
+        diagnostic.source = Some(self.current_source);
+        self.diagnostics.push(diagnostic);
     }
 }
 
@@ -5280,6 +5757,15 @@ fn initializer_contains_call(initializer: &HirInitializer) -> bool {
         HirInitializer::None => false,
         HirInitializer::Expr(expression) => expression_contains_call(expression),
         HirInitializer::List(elements) => elements.iter().any(initializer_contains_call),
+    }
+}
+
+fn entity_span(item: &ast::Item) -> Span {
+    match item {
+        ast::Item::Include(include) => include.span,
+        ast::Item::Struct(structure) => structure.span,
+        ast::Item::Function(function) => function.span,
+        ast::Item::Prototype(prototype) => prototype.span,
     }
 }
 

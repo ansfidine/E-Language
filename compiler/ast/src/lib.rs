@@ -32,6 +32,8 @@ pub enum Item {
     Include(IncludeDecl),
     Struct(StructDecl),
     Function(FunctionDecl),
+    /// Header function declaration without a body.
+    Prototype(PrototypeDecl),
 }
 
 /// `structure Name { type field; ... }` / `struct Name { ... }`.
@@ -73,6 +75,19 @@ pub struct NamedField {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludeDecl {
     pub path: String,
+    /// `true` for quoted project-local imports, `false` for `<...>`.
+    pub quoted: bool,
+    pub span: Span,
+}
+
+/// A typed function declaration without a body (header prototype).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrototypeDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub return_type: TypeRef,
+    pub return_array_dimensions: Vec<ArrayDimension>,
     pub span: Span,
 }
 

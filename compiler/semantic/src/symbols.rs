@@ -36,6 +36,8 @@ pub enum ScopeKind {
     /// Automatically imported Prelude declarations (ADR-018/019/020).
     Prelude,
     Program,
+    /// One source/header module in a multi-file project.
+    Module,
     Function,
     Block,
 }
@@ -252,7 +254,8 @@ impl SymbolTable {
         self.symbols.is_empty()
     }
 
-    fn find_in_scope(&self, scope: ScopeId, name: &str) -> Option<SymbolId> {
+    /// Look up a name only in the given scope (ignoring parents).
+    pub fn find_in_scope(&self, scope: ScopeId, name: &str) -> Option<SymbolId> {
         self.scopes
             .get(scope.index())?
             .symbols

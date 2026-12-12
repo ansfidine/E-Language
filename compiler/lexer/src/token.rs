@@ -51,6 +51,8 @@ pub enum TokenKind {
     /// `#inclure<path>` / `#include<path>`
     IncludeDirective {
         path: String,
+        /// `true` for `"..."` project-local imports, `false` for `<...>`.
+        quoted: bool,
     },
 
     // --- Core keywords (approved) ---
