@@ -84,8 +84,9 @@ system. It is accepted only for the memory-module exports above.
 | Size overflow | Runtime error `E-R0015`; original allocation remains live |
 | Metadata/registry failure | Runtime error `E-R0016` |
 
-The registry is updated only after a successful native reallocation. On
-failure, the original record is unchanged. Assigning the null result back to
+Reallocation validates canonical type identity, element size and alignment before
+native reallocation or zero-count release. The registry is updated only after a
+successful native reallocation. On failure, the original record is unchanged. Assigning the null result back to
 the only pointer variable loses the handle to the preserved allocation; this is
 the usual C `realloc` responsibility and is documented rather than guessed.
 

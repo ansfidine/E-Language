@@ -366,7 +366,9 @@ EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
     }
     size_t index = ec_memory_find_slot(base);
     if (index == SIZE_MAX ||
-        ec_memory_slots[index].record.type_identity != type_identity) {
+        ec_memory_slots[index].record.type_identity != type_identity ||
+        ec_memory_slots[index].record.element_size != element_size ||
+        ec_memory_slots[index].record.alignment != alignment) {
         ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
     }
     if (count == 0) {

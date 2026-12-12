@@ -1246,7 +1246,10 @@ impl Analyzer {
             HirAssignTarget::Variable { symbol: None, .. } => {}
             HirAssignTarget::PointerValue { operand, ty, .. } => {
                 if let Some(symbol) = self.pointer_root_symbol(operand) {
-                    self.update_aggregate_origin(symbol, *ty, &value, true);
+                    // A pointer may target one element/field rather than the
+                    // whole aggregate. Merge conservatively so a partial update
+                    // cannot erase another element's local-address summary.
+                    self.update_aggregate_origin(symbol, *ty, &value, false);
                 }
             }
             HirAssignTarget::Expression { expression, ty, .. } => {
@@ -1935,6 +1938,13 @@ impl Analyzer {
                         self.report(
                             SemanticMessage::HeapIndexBaseNotAllocation { found },
                             base.span,
+                        );
+                        return self.error_expr(*span);
+                    }
+                    if expression_contains_invalidating_call(&index_expr, &self.types) {
+                        self.report(
+                            SemanticMessage::HeapIndexExpressionMayInvalidate,
+                            index_expr.span,
                         );
                         return self.error_expr(*span);
                     }
@@ -2971,6 +2981,9 @@ impl Analyzer {
 
         let pointer = self.check_release_pointer(&args[0], Some(pointer_ty), scope);
         let count = self.check_allocation_count(&args[1], scope);
+        if expression_contains_invalidating_call(&count, &self.types) {
+            self.report(SemanticMessage::ReallocationCountMayInvalidate, count.span);
+        }
         self.weaken_all_pointer_nullness();
         HirExpr {
             kind: HirExprKind::MemoryReallocate {
@@ -5188,7 +5201,8 @@ fn ast_expression_contains_call(expression: &ast::Expr) -> bool {
 fn expression_contains_invalidating_call(expression: &HirExpr, types: &TypeTable) -> bool {
     match &expression.kind {
         HirExprKind::Call { args, .. } => args.iter().any(|argument| {
-            types.is_pointer(argument.ty) || expression_contains_invalidating_call(argument, types)
+            types.contains_pointer(argument.ty)
+                || expression_contains_invalidating_call(argument, types)
         }),
         HirExprKind::MemoryFree { .. } | HirExprKind::MemoryReallocate { .. } => true,
         HirExprKind::Unary { operand, .. }

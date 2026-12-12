@@ -172,6 +172,23 @@ static size_t collision_bits(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && argv[1][0] == 'r') {
+        void *resized = ec_memory_allocate(1, 4, 4, UINT64_C(80),
+                                           "integer", "realloc", 1);
+        assert(resized != NULL);
+        *(int32_t *)resized = 12;
+        if (argv[1][8] == 's') {
+            (void)ec_memory_reallocate(resized, 2, 8, 4, UINT64_C(80),
+                                       "long", "realloc", 1);
+        } else if (argv[1][8] == 'a') {
+            (void)ec_memory_reallocate(resized, 2, 4, 8, UINT64_C(80),
+                                       "integer", "realloc", 1);
+        } else {
+            (void)ec_memory_reallocate(resized, 0, 8, 4, UINT64_C(80),
+                                       "long", "realloc", 1);
+        }
+        return 2;
+    }
     if (argc > 1 && argv[1][0] == 'i') {
         void *indexed = ec_memory_allocate(1, 4, 4, UINT64_C(70),
                                            "integer", "index", 1);
@@ -547,6 +564,9 @@ int main(int argc, char **argv) {
         ("index-unregistered", "E-R0017"),
         ("index-bounds", "E-R0010"),
         ("index-null", "E-R0012"),
+        ("realloc-size", "E-R0014"),
+        ("realloc-align", "E-R0014"),
+        ("realloc-zero", "E-R0014"),
     ] {
         let failure = Command::new(&executable)
             .arg(mode)

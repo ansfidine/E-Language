@@ -239,6 +239,8 @@ pub(crate) enum SemanticMessage {
         found: String,
     },
     HeapIndexAssignmentMayInvalidate,
+    HeapIndexExpressionMayInvalidate,
+    ReallocationCountMayInvalidate,
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -316,6 +318,8 @@ impl SemanticMessage {
             Self::HeapIndexRequiresMemoryModule => "E-T0060",
             Self::HeapIndexBaseNotAllocation { .. } => "E-T0061",
             Self::HeapIndexAssignmentMayInvalidate => "E-T0062",
+            Self::HeapIndexExpressionMayInvalidate => "E-T0063",
+            Self::ReallocationCountMayInvalidate => "E-T0064",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -581,6 +585,14 @@ impl SemanticMessage {
                 "right-hand side may release or reallocate the indexed allocation; use a temporary"
                     .to_string()
             }
+            Self::HeapIndexExpressionMayInvalidate => {
+                "index expression may release or reallocate the indexed allocation; evaluate it before taking the base"
+                    .to_string()
+            }
+            Self::ReallocationCountMayInvalidate => {
+                "reallocation count expression may release or reallocate the pointer argument; use a temporary"
+                    .to_string()
+            }
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -825,6 +837,14 @@ impl SemanticMessage {
             ),
             Self::HeapIndexAssignmentMayInvalidate => {
                 "l'expression de droite peut libérer ou réallouer le tableau indexé ; utilisez une variable temporaire"
+                    .to_string()
+            }
+            Self::HeapIndexExpressionMayInvalidate => {
+                "l'expression d'indice peut libérer ou réallouer le tableau indexé ; évaluez-la avant de capturer la base"
+                    .to_string()
+            }
+            Self::ReallocationCountMayInvalidate => {
+                "le nombre de réallocation peut libérer ou réallouer le pointeur ; utilisez une variable temporaire"
                     .to_string()
             }
             Self::NullRequiresPointerContext { found } => match found {

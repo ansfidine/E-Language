@@ -31,6 +31,8 @@ efficient for ordinary workloads or thousands of live allocations.
 - Do not compare the returned pointer with the expired original pointer. Retire
   the old slot by index, clear its expired pointer representation and insert the
   newly returned valid pointer.
+- Validate element size and alignment as well as canonical type identity before
+  native reallocation, including zero-count release.
 - Preserve the old record and contents on native reallocation failure.
 - Keep the registry active in debug and release.
 - Capacity arithmetic is checked; no arbitrary small allocation-count limit is

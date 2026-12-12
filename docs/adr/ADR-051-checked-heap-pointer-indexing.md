@@ -32,9 +32,16 @@ a live registered ELib allocation**.
 ## Assignment rule
 
 An indexed destination is validated before the right-hand expression executes.
-If the right-hand expression contains a call with pointer arguments, or a memory
-release/reallocation, assigning through a heap-indexed destination is rejected
-with `E-T0062`: such a call may invalidate the destination. Use a temporary.
+If the right-hand expression contains a call with a pointer **or
+pointer-containing aggregate** argument, or a memory release/reallocation,
+assigning through a heap-indexed destination is rejected with `E-T0062`: such a
+call may invalidate the destination. Use a temporary.
+
+A heap-index expression whose index expression may release/reallocate the base
+is rejected with `E-T0063`. A reallocation count expression that may
+release/reallocate its pointer argument is rejected with `E-T0064`. Direct
+pointer arguments, pointer-containing structures/arrays, nested calls and
+unknown imported effects are treated conservatively.
 
 ## Limitations
 

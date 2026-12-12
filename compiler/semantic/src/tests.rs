@@ -3214,3 +3214,120 @@ function main() { return 0; }
     );
     assert_clean(&valid);
 }
+
+// --- DO016 Phase A invalidation and provenance corrections -----------------
+
+#[test]
+fn aggregate_pointer_arguments_can_invalidate_indexed_destinations() {
+    let cases = [
+        r#"@lang en;
+#include<memory.eh>
+struct Box { Pointer<integer> data; }
+function integer release(Box box) { MemoryFree(box.data); return 10; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    define Box box = Box { data: ptr };
+    ptr[0] = release(box);
+    return 0;
+}
+"#,
+        r#"@lang en;
+#include<memory.eh>
+struct Inner { Pointer<integer> data; }
+struct Outer { Inner inner; }
+function integer release(Outer outer) { MemoryFree(outer.inner.data); return 10; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    define Outer outer = Outer { inner: Inner { data: ptr } };
+    ptr[0] = release(outer);
+    return 0;
+}
+"#,
+        r#"@lang en;
+#include<memory.eh>
+function integer release(Pointer<integer> values[2]) { MemoryFree(values[0]); return 10; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    define Pointer<integer> values[2] = { ptr, null };
+    ptr[0] = release(values);
+    return 0;
+}
+"#,
+    ];
+    for source in cases {
+        assert_has_code(&analyze_source(source), "E-T0062");
+    }
+}
+
+#[test]
+fn index_and_reallocation_count_expressions_cannot_invalidate_captured_pointers() {
+    let index_invalid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function integer index(Pointer<integer> ptr) { MemoryFree(ptr); return 0; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    display ptr[index(ptr)];
+    return 0;
+}
+"#,
+    );
+    assert_has_code(&index_invalid, "E-T0063");
+
+    let reallocation_invalid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function integer count(Pointer<integer> ptr) { MemoryFree(ptr); return 2; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    define Pointer<integer> resized = MemoryReallocate<integer>(ptr, count(ptr));
+    return 0;
+}
+"#,
+    );
+    assert_has_code(&reallocation_invalid, "E-T0064");
+
+    let safe = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function integer count() { return 2; }
+function integer index() { return 0; }
+function main() {
+    define Pointer<integer> ptr = MemoryAllocate<integer>(2);
+    if (ptr == null) { return 1; }
+    ptr[0] = 5;
+    display ptr[index()];
+    define Pointer<integer> resized = MemoryReallocate<integer>(ptr, count());
+    if (resized == null) { MemoryFree(ptr); return 1; }
+    MemoryFree(resized);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&safe);
+}
+
+#[test]
+fn partial_pointer_aggregate_updates_preserve_local_address_summaries() {
+    let output = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer first = 1;
+    define integer second = 2;
+    define Pointer<integer> values[2] = {
+        PointerAddress(first), PointerAddress(second)
+    };
+    define Pointer<Pointer<integer>> slot = PointerAddress(values[1]);
+    PointerValue(slot) = null;
+    return values;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&output, "E-T0010");
+}
