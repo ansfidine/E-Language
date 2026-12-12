@@ -3802,3 +3802,81 @@ fn modular_projects_execute_in_debug_and_release() {
         assert_stdout(&output, "7\n16\n25\n");
     }
 }
+
+#[test]
+fn modular_public_structure_reference_projects_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        ("examples/modular/fr/point/principal.e", "30\n"),
+        ("examples/modular/en/point/main.e", "30\n"),
+        ("examples/modular/mixed/french_point/main.e", "30\n"),
+        ("examples/modular/mixed/english_point/principal.e", "30\n"),
+    ];
+    for (relative, expected) in cases {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run modular public-structure project");
+        assert_stdout(&output, expected);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn modular_recursive_public_structure_shares_type_identity() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "modular-public-node",
+        "main.e",
+        &[
+            (
+                "node.eh",
+                "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction Pointer<Node> makeNode(integer value);\nfunction integer sumList(Pointer<Node> head);\n",
+            ),
+            (
+                "node.e",
+                "@lang en;\n#include \"node.eh\"\n#include<memory.eh>\nfunction Pointer<Node> makeNode(integer value) {\n define Pointer<Node> node = MemoryAllocate<Node>(1);\n if (node == null) { return null; }\n node[0].value = value;\n node[0].next = null;\n return node;\n}\nfunction integer sumList(Pointer<Node> head) {\n define integer total = 0;\n define Pointer<Node> current = head;\n while (current != null) {\n  total = total + current[0].value;\n  current = current[0].next;\n }\n return total;\n}\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"node.eh\"\n#include<memory.eh>\nfunction main() {\n define Pointer<Node> first = makeNode(10);\n define Pointer<Node> second = makeNode(20);\n if (first == null || second == null) { return 1; }\n first[0].next = second;\n display sumList(first);\n MemoryFree(second);\n MemoryFree(first);\n return 0;\n}\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "30\n");
+}
+
+#[test]
+fn modular_public_structures_support_arrays_and_typed_reallocation() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "modular-public-arrays",
+        "main.e",
+        &[
+            (
+                "geometry.eh",
+                "@lang en;\nstruct Point { integer x; integer y; }\nstruct Buffer { Point points[2]; integer count; }\nfunction Buffer makeBuffer();\nfunction Pointer<Point> grow(Pointer<Point> points, integer count);\n",
+            ),
+            (
+                "geometry.e",
+                "@lang en;\n#include \"geometry.eh\"\n#include<memory.eh>\nfunction Buffer makeBuffer() {\n return Buffer { points: { Point { x: 1, y: 2 }, Point { x: 3, y: 4 } }, count: 2 };\n}\nfunction Pointer<Point> grow(Pointer<Point> points, integer count) {\n return MemoryReallocate<Point>(points, count);\n}\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"geometry.eh\"\n#include<memory.eh>\nfunction main() {\n define Buffer buffer = makeBuffer();\n display buffer.points[0].x + buffer.points[1].y + buffer.count;\n define Pointer<Point> points = MemoryAllocate<Point>(1);\n if (points == null) { return 1; }\n points[0].x = 7;\n define Pointer<Point> grown = grow(points, 2);\n if (grown == null) { MemoryFree(points); return 1; }\n points = grown;\n points[1].y = 9;\n display points[0].x + points[1].y;\n MemoryFree(points);\n return 0;\n}\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "7\n16\n");
+}

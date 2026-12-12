@@ -3588,7 +3588,6 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
         Locale::English,
         SemanticOptions::default(),
     );
-    assert_has_code(&restricted, "E-M0008");
     assert_has_code(&restricted, "E-M0009");
 }
 
@@ -3871,4 +3870,252 @@ fn header_declarations_cannot_refer_to_implementation_only_structures() {
         SemanticOptions::default(),
     );
     assert_has_code(&output, "E-T0028");
+}
+
+// --- DO017 Phase B: public nominal structures ------------------------------
+
+fn module<'a>(
+    id: &str,
+    header: Option<&'a ec_ast::Program>,
+    implementation: Option<&'a ec_ast::Program>,
+    header_dependencies: &[&str],
+    implementation_dependencies: &[&str],
+    is_root: bool,
+) -> ModuleInput<'a> {
+    let header_dependencies = header_dependencies
+        .iter()
+        .map(|dependency| format!("local:{dependency}"))
+        .collect();
+    let implementation_dependencies = implementation_dependencies
+        .iter()
+        .map(|dependency| format!("local:{dependency}"))
+        .collect();
+    ModuleInput {
+        id: format!("local:{id}"),
+        header_source_index: header.map(|_| 0),
+        implementation_source_index: implementation.map(|_| 1),
+        header,
+        implementation,
+        header_dependencies,
+        implementation_dependencies,
+        source_paths: vec![format!("{id}.eh"), format!("{id}.e")],
+        is_root,
+    }
+}
+
+#[test]
+fn public_structures_share_canonical_identity_across_modules() {
+    let point_header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point make(integer x, integer y);\n",
+    );
+    let point_impl = parse_program(
+        "@lang en;\nfunction Point make(integer x, integer y) { return Point { x: x, y: y }; }\n",
+    );
+    let wrapper_header = parse_program(
+        "@lang en;\nstruct Wrapper { Point inner; Pointer<Point> link; integer tag; }\nfunction integer total(Wrapper wrapper);\n",
+    );
+    let wrapper_impl = parse_program(
+        "@lang en;\nfunction integer total(Wrapper wrapper) { return wrapper.inner.x + wrapper.inner.y + wrapper.tag; }\n",
+    );
+    let main = parse_program(
+        "@lang en;\nfunction main() {\n define Wrapper wrapper = Wrapper { inner: make(10, 20), link: null, tag: 3 };\n display total(wrapper);\n return 0;\n}\n",
+    );
+    let output = analyze_project(
+        &[
+            module(
+                "point",
+                Some(&point_header),
+                Some(&point_impl),
+                &[],
+                &[],
+                false,
+            ),
+            module(
+                "wrapper",
+                Some(&wrapper_header),
+                Some(&wrapper_impl),
+                &["point"],
+                &[],
+                false,
+            ),
+            module("main", None, Some(&main), &["wrapper", "point"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&output);
+    let point_type = output
+        .types
+        .structure_by_name("Point")
+        .and_then(|structure| output.types.structure_type_id(structure.id));
+    assert!(point_type.is_some());
+}
+
+#[test]
+fn same_named_public_structures_remain_distinct_nominals() {
+    let b_header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point bmake(integer x, integer y);\n",
+    );
+    let b_impl = parse_program(
+        "@lang en;\nfunction Point bmake(integer x, integer y) { return Point { x: x, y: y }; }\n",
+    );
+    let c_header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction integer csum(Point point);\n",
+    );
+    let c_impl = parse_program(
+        "@lang en;\nfunction integer csum(Point point) { return point.x + point.y; }\n",
+    );
+    let main = parse_program(
+        "@lang en;\nfunction main() { define Point point = bmake(1, 2); display csum(point); return 0; }\n",
+    );
+    let output = analyze_project(
+        &[
+            module("b", Some(&b_header), Some(&b_impl), &[], &[], false),
+            module("c", Some(&c_header), Some(&c_impl), &[], &[], false),
+            module("main", None, Some(&main), &["b", "c"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-M0006");
+    assert_has_code(&output, "E-T0002");
+}
+
+#[test]
+fn public_header_signatures_require_header_dependencies() {
+    let b_header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point make(integer x, integer y);\n",
+    );
+    let b_impl = parse_program(
+        "@lang en;\nfunction Point make(integer x, integer y) { return Point { x: x, y: y }; }\n",
+    );
+    let a_header = parse_program("@lang en;\nfunction integer total(Point point);\n");
+    let a_impl = parse_program(
+        "@lang en;\nfunction integer total(Point point) { return point.x + point.y; }\n",
+    );
+    let main = parse_program("@lang en;\nfunction main() { return 0; }\n");
+    let output = analyze_project(
+        &[
+            module("b", Some(&b_header), Some(&b_impl), &[], &[], false),
+            module("a", Some(&a_header), Some(&a_impl), &[], &["b"], false),
+            module("main", None, Some(&main), &["a"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-M0024");
+}
+
+#[test]
+fn private_implementation_structures_are_not_imported() {
+    let library_header = parse_program("@lang en;\nfunction integer publicValue();\n");
+    let library_impl = parse_program(
+        "@lang en;\nstruct Hidden { integer value; }\nfunction integer publicValue() { return 1; }\n",
+    );
+    let main = parse_program("@lang en;\nfunction main() { define Hidden hidden; return 0; }\n");
+    let output = analyze_project(
+        &[
+            module(
+                "library",
+                Some(&library_header),
+                Some(&library_impl),
+                &[],
+                &[],
+                false,
+            ),
+            module("main", None, Some(&main), &["library"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-T0028");
+}
+
+#[test]
+fn header_and_implementation_cannot_redeclare_the_same_structure() {
+    let header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point make();\n",
+    );
+    let implementation = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point make() { return Point { x: 1, y: 2 }; }\n",
+    );
+    let output = analyze_project(
+        &[module(
+            "point",
+            Some(&header),
+            Some(&implementation),
+            &[],
+            &[],
+            true,
+        )],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-T0029");
+}
+
+#[test]
+fn diamond_public_structure_imports_share_one_identity() {
+    let base_header = parse_program(
+        "@lang en;\nstruct Point { integer x; integer y; }\nfunction Point make(integer x, integer y);\n",
+    );
+    let base_impl = parse_program(
+        "@lang en;\nfunction Point make(integer x, integer y) { return Point { x: x, y: y }; }\n",
+    );
+    let a_header =
+        parse_program("@lang en;\n#include \"base.eh\"\nfunction integer ax(Point point);\n");
+    let a_impl = parse_program("@lang en;\nfunction integer ax(Point point) { return point.x; }\n");
+    let b_header =
+        parse_program("@lang en;\n#include \"base.eh\"\nfunction integer bx(Point point);\n");
+    let b_impl = parse_program("@lang en;\nfunction integer bx(Point point) { return point.y; }\n");
+    let main = parse_program(
+        "@lang en;\nfunction main() { define Point point = make(3, 4); display ax(point) + bx(point); return 0; }\n",
+    );
+    let output = analyze_project(
+        &[
+            module(
+                "base",
+                Some(&base_header),
+                Some(&base_impl),
+                &[],
+                &[],
+                false,
+            ),
+            module("a", Some(&a_header), Some(&a_impl), &["base"], &[], false),
+            module("b", Some(&b_header), Some(&b_impl), &["base"], &[], false),
+            module("main", None, Some(&main), &["a", "b", "base"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn mixed_language_public_structures_keep_user_names() {
+    let header = parse_program(
+        "@lang fr;\nstructure Point { entier x; entier y; }\nfonction Point creerPoint(entier x, entier y);\nfonction entier sommePoint(Point point);\n",
+    );
+    let implementation = parse_program(
+        "@lang fr;\nfonction Point creerPoint(entier x, entier y) { returner Point { x: x, y: y }; }\nfonction entier sommePoint(Point point) { returner point.x + point.y; }\n",
+    );
+    let main = parse_program(
+        "@lang en;\nfunction main() { define Point point = creerPoint(10, 20); display sommePoint(point); return 0; }\n",
+    );
+    let output = analyze_project(
+        &[
+            module(
+                "point",
+                Some(&header),
+                Some(&implementation),
+                &[],
+                &[],
+                false,
+            ),
+            module("main", None, Some(&main), &["point"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&output);
 }

@@ -264,7 +264,10 @@ pub(crate) enum SemanticMessage {
         name: String,
     },
     MultipleEntryPoints,
-    HeaderStructureDeferred,
+    HeaderDependencyRequired {
+        module: String,
+        name: String,
+    },
     HeaderFunctionDefinitionDeferred,
     TooManyFunctions {
         limit: usize,
@@ -359,7 +362,7 @@ impl SemanticMessage {
             Self::MissingFunctionDefinition { .. } => "E-M0005",
             Self::AmbiguousImportedName { .. } => "E-M0006",
             Self::MultipleEntryPoints => "E-M0007",
-            Self::HeaderStructureDeferred => "E-M0008",
+            Self::HeaderDependencyRequired { .. } => "E-M0024",
             Self::HeaderFunctionDefinitionDeferred => "E-M0009",
             Self::TooManyFunctions { .. } => "E-M0026",
             Self::TooManyStructures { .. } => "E-M0027",
@@ -657,9 +660,9 @@ impl SemanticMessage {
             Self::MultipleEntryPoints => {
                 "a complete project must contain exactly one entry point".to_string()
             }
-            Self::HeaderStructureDeferred => {
-                "public structure declarations in headers require owner approval".to_string()
-            }
+            Self::HeaderDependencyRequired { module, name } => format!(
+                "public declaration `{name}` in module `{module}` uses a type that is not visible through the header's own dependencies"
+            ),
             Self::HeaderFunctionDefinitionDeferred => {
                 "header files may declare functions but not define bodies".to_string()
             }
@@ -944,9 +947,9 @@ impl SemanticMessage {
             Self::MultipleEntryPoints => {
                 "un projet complet doit contenir exactement un point d'entrée".to_string()
             }
-            Self::HeaderStructureDeferred => {
-                "les déclarations publiques de structures dans les en-têtes exigent l'accord du propriétaire".to_string()
-            }
+            Self::HeaderDependencyRequired { module, name } => format!(
+                "la déclaration publique `{name}` du module `{module}` utilise un type qui n'est pas visible par les dépendances propres à l'en-tête"
+            ),
             Self::HeaderFunctionDefinitionDeferred => {
                 "un en-tête peut déclarer des fonctions mais pas définir leur corps".to_string()
             }

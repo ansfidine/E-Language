@@ -198,6 +198,12 @@ struct PublicFunction {
     signature: FunctionSignature,
 }
 
+#[derive(Debug, Clone)]
+struct PublicStructure {
+    name: String,
+    ty: TypeId,
+}
+
 struct FunctionHeader<'a> {
     function: &'a ast::FunctionDecl,
     symbol: SymbolId,
@@ -227,6 +233,12 @@ struct Analyzer {
     module_scopes: HashMap<String, ScopeId>,
     function_declarations: HashMap<(String, String), FunctionDeclInfo>,
     public_functions: HashMap<String, Vec<PublicFunction>>,
+    public_structures: HashMap<String, Vec<PublicStructure>>,
+    structure_modules: HashMap<ec_types::StructId, String>,
+    public_structure_ids: HashSet<ec_types::StructId>,
+    header_structure_imports: HashMap<String, HashMap<String, TypeId>>,
+    implementation_structure_imports: HashMap<String, HashMap<String, TypeId>>,
+    header_declaration_context: bool,
     entry_declarations: Vec<(String, Span, usize)>,
     prelude_aliases_global: bool,
     structures: HashMap<(String, String), TypeId>,
@@ -270,6 +282,12 @@ impl Analyzer {
             module_scopes: HashMap::new(),
             function_declarations: HashMap::new(),
             public_functions: HashMap::new(),
+            public_structures: HashMap::new(),
+            structure_modules: HashMap::new(),
+            public_structure_ids: HashSet::new(),
+            header_structure_imports: HashMap::new(),
+            implementation_structure_imports: HashMap::new(),
+            header_declaration_context: false,
             entry_declarations: Vec::new(),
             prelude_aliases_global: false,
             structures: HashMap::new(),
@@ -432,13 +450,20 @@ impl Analyzer {
         self.module_scope = module_scope;
         self.module_scopes.insert(module.id.clone(), module_scope);
         self.memory_module = false;
+        self.header_declaration_context = false;
+        self.prepare_structure_imports(module);
 
+        let mut valid_structures = HashSet::new();
         if let (Some(header), Some(source_index)) = (module.header, module.header_source_index) {
             self.current_source = source_index;
             self.current_language = header.language;
             self.process_includes(header);
+            self.header_declaration_context = true;
+            valid_structures.extend(self.declare_structures(header, true));
             self.declare_header_items(header);
+            self.header_declaration_context = false;
         }
+        self.report_implementation_type_conflicts(module);
 
         if let (Some(implementation), Some(source_index)) =
             (module.implementation, module.implementation_source_index)
@@ -446,9 +471,10 @@ impl Analyzer {
             self.current_source = source_index;
             self.current_language = implementation.language;
             self.process_includes(implementation);
-            self.declare_structures(implementation);
+            valid_structures.extend(self.declare_structures(implementation, false));
             self.declare_implementation_signatures(implementation);
         }
+        self.validate_structure_layouts(&valid_structures, &module.id);
 
         self.link_module_dependencies(module, &module.header_dependencies, true);
         self.link_module_dependencies(module, &module.implementation_dependencies, false);
@@ -570,9 +596,7 @@ impl Analyzer {
     fn declare_header_items(&mut self, header: &ast::Program) {
         for item in &header.items {
             match item {
-                ast::Item::Struct(_) => {
-                    self.report(SemanticMessage::HeaderStructureDeferred, entity_span(item));
-                }
+                ast::Item::Struct(_) => {}
                 ast::Item::Function(_) => {
                     self.report(
                         SemanticMessage::HeaderFunctionDefinitionDeferred,
@@ -771,6 +795,94 @@ impl Analyzer {
         Some((symbol, signature))
     }
 
+    fn report_implementation_type_conflicts(&mut self, module: &ModuleInput<'_>) {
+        let Some(imports) = self
+            .implementation_structure_imports
+            .get(&module.id)
+            .cloned()
+        else {
+            return;
+        };
+        for name in imports.keys() {
+            if self
+                .structures
+                .contains_key(&(module.id.clone(), name.clone()))
+            {
+                self.current_source = module
+                    .implementation_source_index
+                    .or(module.header_source_index)
+                    .unwrap_or(0);
+                self.report(
+                    SemanticMessage::AmbiguousImportedName { name: name.clone() },
+                    None::<Span>,
+                );
+            }
+        }
+    }
+
+    fn prepare_structure_imports(&mut self, module: &ModuleInput<'_>) {
+        let header_source = module.header_source_index.unwrap_or(0);
+        let implementation_source = module.implementation_source_index.unwrap_or(header_source);
+        let mut header_map: HashMap<String, TypeId> = HashMap::new();
+        for dependency in &module.header_dependencies {
+            let Some(public) = self.public_structures.get(dependency).cloned() else {
+                continue;
+            };
+            for structure in public {
+                if let Some(existing) = header_map.get(&structure.name) {
+                    if *existing != structure.ty {
+                        self.current_source = header_source;
+                        self.report(
+                            SemanticMessage::AmbiguousImportedName {
+                                name: structure.name,
+                            },
+                            None::<Span>,
+                        );
+                    }
+                } else {
+                    header_map.insert(structure.name, structure.ty);
+                }
+            }
+        }
+        let mut implementation_map: HashMap<String, TypeId> = HashMap::new();
+        for dependency in &module.implementation_dependencies {
+            let Some(public) = self.public_structures.get(dependency).cloned() else {
+                continue;
+            };
+            for structure in public {
+                if let Some(existing) = header_map.get(&structure.name) {
+                    if *existing != structure.ty {
+                        self.current_source = implementation_source;
+                        self.report(
+                            SemanticMessage::AmbiguousImportedName {
+                                name: structure.name,
+                            },
+                            None::<Span>,
+                        );
+                    }
+                    continue;
+                }
+                if let Some(existing) = implementation_map.get(&structure.name) {
+                    if *existing != structure.ty {
+                        self.current_source = implementation_source;
+                        self.report(
+                            SemanticMessage::AmbiguousImportedName {
+                                name: structure.name,
+                            },
+                            None::<Span>,
+                        );
+                    }
+                } else {
+                    implementation_map.insert(structure.name, structure.ty);
+                }
+            }
+        }
+        self.header_structure_imports
+            .insert(module.id.clone(), header_map);
+        self.implementation_structure_imports
+            .insert(module.id.clone(), implementation_map);
+    }
+
     fn link_module_dependencies(
         &mut self,
         module: &ModuleInput<'_>,
@@ -907,6 +1019,32 @@ impl Analyzer {
         }
         public.sort_by(|left, right| left.name.cmp(&right.name));
         self.public_functions.insert(module.id.clone(), public);
+
+        let structure_ids: Vec<ec_types::StructId> = self
+            .structure_modules
+            .iter()
+            .filter(|(id, module_id)| {
+                module_id.as_str() == module.id && self.public_structure_ids.contains(id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let mut public_structures = Vec::with_capacity(structure_ids.len());
+        for id in structure_ids {
+            let Some(name) = self
+                .types
+                .structure_info(id)
+                .map(|structure| structure.name.clone())
+            else {
+                continue;
+            };
+            public_structures.push(PublicStructure {
+                name,
+                ty: self.types.structure(id),
+            });
+        }
+        public_structures.sort_by(|left, right| left.name.cmp(&right.name));
+        self.public_structures
+            .insert(module.id.clone(), public_structures);
     }
 
     // --- Structures --------------------------------------------------------
@@ -916,7 +1054,12 @@ impl Analyzer {
     /// 2. resolve all fields with all pointer targets visible;
     /// 3. reject forward by-value dependencies and recursive value layouts;
     /// 4. compute native layouts for the acyclic by-value graph.
-    fn declare_structures(&mut self, program: &ast::Program) {
+    fn declare_structures(
+        &mut self,
+        program: &ast::Program,
+        public: bool,
+    ) -> HashSet<ec_types::StructId> {
+        let mut valid = HashSet::new();
         if self.types.structures().len() >= MAX_PROJECT_STRUCTURES {
             self.report(
                 SemanticMessage::TooManyStructures {
@@ -924,7 +1067,7 @@ impl Analyzer {
                 },
                 None::<Span>,
             );
-            return;
+            return valid;
         }
         let mut seen = HashSet::new();
         let mut declarations = Vec::new();
@@ -941,15 +1084,51 @@ impl Analyzer {
                 );
                 continue;
             }
+            if self
+                .structures
+                .contains_key(&(self.current_module.clone(), declaration.name.clone()))
+            {
+                self.report(
+                    SemanticMessage::DuplicateStructure {
+                        name: declaration.name.clone(),
+                    },
+                    declaration.name_span,
+                );
+                continue;
+            }
+            let imported = self
+                .header_structure_imports
+                .get(&self.current_module)
+                .map(|structures| structures.contains_key(&declaration.name))
+                .unwrap_or(false)
+                || (!self.header_declaration_context
+                    && self
+                        .implementation_structure_imports
+                        .get(&self.current_module)
+                        .map(|structures| structures.contains_key(&declaration.name))
+                        .unwrap_or(false));
+            if imported {
+                self.report(
+                    SemanticMessage::AmbiguousImportedName {
+                        name: declaration.name.clone(),
+                    },
+                    declaration.name_span,
+                );
+                continue;
+            }
             let id = self.types.add_structure_shell(declaration.name.clone());
             let ty = self.types.structure(id);
             self.structures
                 .insert((self.current_module.clone(), declaration.name.clone()), ty);
+            self.structure_modules
+                .insert(id, self.current_module.clone());
+            if public {
+                self.public_structure_ids.insert(id);
+            }
             self.structure_spans.insert(id, declaration.name_span);
             declarations.push((declaration, id));
         }
 
-        let mut valid = HashSet::new();
         for (declaration, id) in &declarations {
             if let Some((fields, spans)) = self.resolve_structure_fields(declaration) {
                 if self.types.set_structure_fields(*id, fields) {
@@ -958,7 +1137,7 @@ impl Analyzer {
                 }
             }
         }
-        self.validate_structure_layouts(&valid);
+        valid
     }
 
     fn resolve_structure_fields(
@@ -1041,7 +1220,7 @@ impl Analyzer {
         }
     }
 
-    fn validate_structure_layouts(&mut self, valid: &HashSet<ec_types::StructId>) {
+    fn validate_structure_layouts(&mut self, valid: &HashSet<ec_types::StructId>, module_id: &str) {
         let infos: Vec<(ec_types::StructId, String, Vec<StructField>)> = self
             .types
             .structures()
@@ -1104,6 +1283,9 @@ impl Analyzer {
         }
 
         for (id, name, fields) in &infos {
+            if self.structure_modules.get(id).map(String::as_str) != Some(module_id) {
+                continue;
+            }
             if recursive.contains(id) {
                 self.report(
                     SemanticMessage::RecursiveValueLayout {
@@ -1310,6 +1492,59 @@ impl Analyzer {
         }
     }
 
+    fn resolve_structure_name(&mut self, name: &str, span: Span) -> Option<TypeId> {
+        if let Some(ty) = self
+            .structures
+            .get(&(self.current_module.clone(), name.to_string()))
+            .copied()
+        {
+            return Some(ty);
+        }
+        let header_import = self
+            .header_structure_imports
+            .get(&self.current_module)
+            .and_then(|structures| structures.get(name))
+            .copied();
+        if self.header_declaration_context {
+            if let Some(ty) = header_import {
+                return Some(ty);
+            }
+            let implementation_import = self
+                .implementation_structure_imports
+                .get(&self.current_module)
+                .and_then(|structures| structures.get(name))
+                .copied();
+            if let Some(ty) = implementation_import {
+                self.report(
+                    SemanticMessage::HeaderDependencyRequired {
+                        module: self.current_module.clone(),
+                        name: name.to_string(),
+                    },
+                    span,
+                );
+                return Some(ty);
+            }
+        } else {
+            let implementation_import = self
+                .implementation_structure_imports
+                .get(&self.current_module)
+                .and_then(|structures| structures.get(name))
+                .copied();
+            if let Some(ty) = header_import.or(implementation_import) {
+                return Some(ty);
+            }
+        }
+        let suggestion = keywords::type_case_variant(self.language(), name).map(str::to_string);
+        self.report(
+            SemanticMessage::UnknownStructure {
+                name: name.to_string(),
+                suggestion,
+            },
+            span,
+        );
+        None
+    }
+
     fn lower_type(&mut self, syntax: &ast::TypeRef) -> TypeId {
         match &syntax.kind {
             ast::TypeKind::Byte => self.types.primitive(Primitive::Byte),
@@ -1326,24 +1561,9 @@ impl Analyzer {
                 let target = self.lower_type(inner);
                 self.types.pointer(target)
             }
-            ast::TypeKind::Named(name) => match self
-                .structures
-                .get(&(self.current_module.clone(), name.clone()))
-                .copied()
-            {
+            ast::TypeKind::Named(name) => match self.resolve_structure_name(name, syntax.span) {
                 Some(ty) => ty,
-                None => {
-                    let suggestion =
-                        keywords::type_case_variant(self.language(), name).map(str::to_string);
-                    self.report(
-                        SemanticMessage::UnknownStructure {
-                            name: name.clone(),
-                            suggestion,
-                        },
-                        syntax.span,
-                    );
-                    self.types.error()
-                }
+                None => self.types.error(),
             },
         }
     }
@@ -2553,20 +2773,7 @@ impl Analyzer {
             );
             return self.error_expr(span);
         }
-        let Some(struct_ty) = self
-            .structures
-            .get(&(self.current_module.clone(), type_name.to_string()))
-            .copied()
-        else {
-            let suggestion =
-                keywords::type_case_variant(self.language(), type_name).map(str::to_string);
-            self.report(
-                SemanticMessage::UnknownStructure {
-                    name: type_name.to_string(),
-                    suggestion,
-                },
-                type_span,
-            );
+        let Some(struct_ty) = self.resolve_structure_name(type_name, type_span) else {
             return self.error_expr(span);
         };
         let Some(struct_id) = self.types.struct_id(struct_ty) else {
