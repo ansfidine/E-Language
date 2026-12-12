@@ -138,11 +138,10 @@ fn run_case(compiler: &(String, bool), label: &str, sources: &[&str], expected: 
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        expected,
-        "{label}: unexpected output"
-    );
+    // Windows C runtimes translate `\n` to CRLF unless a program requests
+    // binary mode; the reference programs intentionally stay portable C17.
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    assert_eq!(stdout, expected, "{label}: unexpected output");
 }
 
 #[test]
