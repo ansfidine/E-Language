@@ -20,6 +20,14 @@ pub const MEMORY_REALLOCATE_FRENCH: &str = MEMORY_EXPORT_SPECS[1].french;
 pub const MEMORY_REALLOCATE_ENGLISH: &str = MEMORY_EXPORT_SPECS[1].english;
 pub const MEMORY_FREE_FRENCH: &str = MEMORY_EXPORT_SPECS[2].french;
 pub const MEMORY_FREE_ENGLISH: &str = MEMORY_EXPORT_SPECS[2].english;
+pub const MEMORY_SIZE_FRENCH: &str = MEMORY_EXPORT_SPECS[3].french;
+pub const MEMORY_SIZE_ENGLISH: &str = MEMORY_EXPORT_SPECS[3].english;
+pub const MEMORY_COPY_FRENCH: &str = MEMORY_EXPORT_SPECS[4].french;
+pub const MEMORY_COPY_ENGLISH: &str = MEMORY_EXPORT_SPECS[4].english;
+pub const MEMORY_MOVE_FRENCH: &str = MEMORY_EXPORT_SPECS[5].french;
+pub const MEMORY_MOVE_ENGLISH: &str = MEMORY_EXPORT_SPECS[5].english;
+pub const MEMORY_FILL_FRENCH: &str = MEMORY_EXPORT_SPECS[6].french;
+pub const MEMORY_FILL_ENGLISH: &str = MEMORY_EXPORT_SPECS[6].english;
 
 /// Public operation represented by an exported memory-module name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +35,10 @@ pub enum MemoryExport {
     Allocate,
     Free,
     Reallocate,
+    Size,
+    Copy,
+    Move,
+    Fill,
 }
 
 /// Header expected for a program language.
@@ -39,17 +51,25 @@ pub const fn expected_header(language: LanguageMode) -> &'static str {
 
 /// Implemented exported names for a program language:
 /// `(allocate, free, reallocate)`.
-pub const fn exports(language: LanguageMode) -> [(&'static str, MemoryExport); 3] {
+pub const fn exports(language: LanguageMode) -> [(&'static str, MemoryExport); 7] {
     match language {
         LanguageMode::French => [
             (MEMORY_ALLOCATE_FRENCH, MemoryExport::Allocate),
             (MEMORY_FREE_FRENCH, MemoryExport::Free),
             (MEMORY_REALLOCATE_FRENCH, MemoryExport::Reallocate),
+            (MEMORY_SIZE_FRENCH, MemoryExport::Size),
+            (MEMORY_COPY_FRENCH, MemoryExport::Copy),
+            (MEMORY_MOVE_FRENCH, MemoryExport::Move),
+            (MEMORY_FILL_FRENCH, MemoryExport::Fill),
         ],
         LanguageMode::English => [
             (MEMORY_ALLOCATE_ENGLISH, MemoryExport::Allocate),
             (MEMORY_FREE_ENGLISH, MemoryExport::Free),
             (MEMORY_REALLOCATE_ENGLISH, MemoryExport::Reallocate),
+            (MEMORY_SIZE_ENGLISH, MemoryExport::Size),
+            (MEMORY_COPY_ENGLISH, MemoryExport::Copy),
+            (MEMORY_MOVE_ENGLISH, MemoryExport::Move),
+            (MEMORY_FILL_ENGLISH, MemoryExport::Fill),
         ],
     }
 }

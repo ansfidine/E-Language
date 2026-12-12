@@ -4034,3 +4034,119 @@ fn dynamic_array_negative_indices_are_bounds_checked() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn extended_memory_reference_programs_execute() {
+    if !ensure_native() {
+        return;
+    }
+    for relative in [
+        "examples/en/extended_memory.e",
+        "examples/fr/extended_memory.e",
+    ] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run extended-memory reference");
+        assert_stdout(&output, "16\n5\n5\n10\n5\n");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn extended_memory_operations_cross_module_boundaries() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "extended-memory-modular",
+        "main.e",
+        &[
+            (
+                "memory_ops.eh",
+                "@lang en;\n#include<memory.eh>\nfunction void fillValues(Pointer<integer> values, long count, integer value);\nfunction void copyValues(Pointer<integer> destination, long destinationOffset, Pointer<integer> source, long sourceOffset, long count);\nfunction void moveValues(Pointer<integer> destination, long destinationOffset, Pointer<integer> source, long sourceOffset, long count);\nfunction long sizeOf(Pointer<integer> values);\n",
+            ),
+            (
+                "memory_ops.e",
+                "@lang en;\n#include \"memory_ops.eh\"\n#include<memory.eh>\nfunction void fillValues(Pointer<integer> values, long count, integer value) { MemoryFill(values, 0, count, value); }\nfunction void copyValues(Pointer<integer> destination, long destinationOffset, Pointer<integer> source, long sourceOffset, long count) { MemoryCopy(destination, destinationOffset, source, sourceOffset, count); }\nfunction void moveValues(Pointer<integer> destination, long destinationOffset, Pointer<integer> source, long sourceOffset, long count) { MemoryMove(destination, destinationOffset, source, sourceOffset, count); }\nfunction long sizeOf(Pointer<integer> values) { return MemorySize(values); }\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"memory_ops.eh\"\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> source = MemoryAllocate<integer>(4);\n if (source == null) { return 1; }\n define Pointer<integer> destination = MemoryAllocate<integer>(4);\n if (destination == null) { MemoryFree(source); return 1; }\n fillValues(source, 4, 5);\n source[1] = 10;\n copyValues(destination, 0, source, 0, 4);\n moveValues(destination, 1, destination, 0, 3);\n display sizeOf(destination);\n display destination[0];\n display destination[1];\n display destination[2];\n display destination[3];\n display sizeOf(source);\n MemoryFree(destination);\n MemoryFree(source);\n return 0;\n}\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "16\n5\n5\n10\n5\n16\n");
+}
+
+#[test]
+fn extended_memory_runtime_rejects_overlap_and_invalid_ranges() {
+    if !ensure_native() {
+        return;
+    }
+    let overlap = run_project_files(
+        "extended-memory-overlap",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(4);\n if (values == null) { return 1; }\n MemoryCopy(values, 1, values, 0, 3);\n MemoryFree(values);\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(overlap.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&overlap.stderr).contains("E-R0024"),
+        "{}",
+        String::from_utf8_lossy(&overlap.stderr)
+    );
+
+    let range = run_project_files(
+        "extended-memory-range",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(2);\n if (values == null) { return 1; }\n MemoryFill(values, 1, 2, 7);\n MemoryFree(values);\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(range.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&range.stderr).contains("E-R0023"),
+        "{}",
+        String::from_utf8_lossy(&range.stderr)
+    );
+
+    let interior = run_project_files(
+        "extended-memory-interior",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(2);\n if (values == null) { return 1; }\n display MemorySize(PointerAddress(values[1]));\n MemoryFree(values);\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(interior.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&interior.stderr).contains("E-R0021"),
+        "{}",
+        String::from_utf8_lossy(&interior.stderr)
+    );
+}
+
+#[test]
+fn extended_memory_typed_fill_supports_floats_booleans_and_characters() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "extended-memory-typed-fill",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<decimal> decimals = MemoryAllocate<decimal>(2);\n if (decimals == null) { return 1; }\n MemoryFill(decimals, 0, 2, 1.5);\n display decimals[0] + decimals[1];\n MemoryFree(decimals);\n define Pointer<boolean> flags = MemoryAllocate<boolean>(2);\n if (flags == null) { return 2; }\n MemoryFill(flags, 0, 2, true);\n display flags[1];\n MemoryFree(flags);\n define Pointer<character> characters = MemoryAllocate<character>(2);\n if (characters == null) { return 3; }\n MemoryFill(characters, 0, 2, 'A');\n display characters[1];\n MemoryFree(characters);\n return 0;\n}\n",
+        )],
+    );
+    assert_stdout(&output, "3\ntrue\nA\n");
+}

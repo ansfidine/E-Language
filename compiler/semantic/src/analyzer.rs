@@ -26,12 +26,9 @@ use crate::hir::{
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
     HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
 };
-use crate::memory::{
-    self, MEMORY_ALLOCATE_ENGLISH, MEMORY_ALLOCATE_FRENCH, MEMORY_FREE_ENGLISH, MEMORY_FREE_FRENCH,
-    MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
-};
+use crate::memory;
 use crate::messages::{
-    CollectionProblem, LoopControl, PointerProblem, SemanticMessage, TypeContext,
+    CollectionProblem, LoopControl, MemoryProblem, PointerProblem, SemanticMessage, TypeContext,
 };
 use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
@@ -590,23 +587,17 @@ impl Analyzer {
             return;
         }
         self.memory_module = true;
-        let (allocate, free, reallocate) = match self.language() {
-            LanguageMode::French => (
-                MEMORY_ALLOCATE_FRENCH,
-                MEMORY_FREE_FRENCH,
-                MEMORY_REALLOCATE_FRENCH,
-            ),
-            LanguageMode::English => (
-                MEMORY_ALLOCATE_ENGLISH,
-                MEMORY_FREE_ENGLISH,
-                MEMORY_REALLOCATE_ENGLISH,
-            ),
-        };
-        for (name, kind) in [
-            (allocate, SymbolKind::MemoryAllocate),
-            (free, SymbolKind::MemoryFree),
-            (reallocate, SymbolKind::MemoryReallocate),
-        ] {
+        let exports = memory::exports(self.language());
+        for (name, export) in exports {
+            let kind = match export {
+                memory::MemoryExport::Allocate => SymbolKind::MemoryAllocate,
+                memory::MemoryExport::Free => SymbolKind::MemoryFree,
+                memory::MemoryExport::Reallocate => SymbolKind::MemoryReallocate,
+                memory::MemoryExport::Size => SymbolKind::MemorySize,
+                memory::MemoryExport::Copy => SymbolKind::MemoryCopy,
+                memory::MemoryExport::Move => SymbolKind::MemoryMove,
+                memory::MemoryExport::Fill => SymbolKind::MemoryFill,
+            };
             let _ = self
                 .symbols
                 .declare(self.module_scope, name, kind, include.span, None);
@@ -3601,7 +3592,13 @@ impl Analyzer {
         if matches!(
             kind,
             Some(
-                SymbolKind::MemoryAllocate | SymbolKind::MemoryFree | SymbolKind::MemoryReallocate
+                SymbolKind::MemoryAllocate
+                    | SymbolKind::MemoryFree
+                    | SymbolKind::MemoryReallocate
+                    | SymbolKind::MemorySize
+                    | SymbolKind::MemoryCopy
+                    | SymbolKind::MemoryMove
+                    | SymbolKind::MemoryFill
             )
         ) {
             return self.check_memory_call(
@@ -4151,7 +4148,6 @@ impl Analyzer {
     ) -> HirExpr {
         let expected_type_arguments = match kind {
             SymbolKind::MemoryAllocate | SymbolKind::MemoryReallocate => 1,
-            SymbolKind::MemoryFree => 0,
             _ => 0,
         };
         if type_arguments.len() != expected_type_arguments {
@@ -4172,6 +4168,9 @@ impl Analyzer {
             SymbolKind::MemoryAllocate => 1,
             SymbolKind::MemoryReallocate => 2,
             SymbolKind::MemoryFree => 1,
+            SymbolKind::MemorySize => 1,
+            SymbolKind::MemoryCopy | SymbolKind::MemoryMove => 5,
+            SymbolKind::MemoryFill => 4,
             _ => 0,
         };
         if args.len() != expected_arguments {
@@ -4196,6 +4195,155 @@ impl Analyzer {
                 kind: HirExprKind::MemoryFree {
                     pointer: Box::new(pointer),
                 },
+                ty: self.types.primitive(Primitive::Void),
+                span,
+            };
+        }
+
+        if matches!(kind, SymbolKind::MemorySize) {
+            if is_null_literal(&args[0]) {
+                self.report(
+                    SemanticMessage::InvalidMemoryOperation {
+                        problem: MemoryProblem::NullQueryPending,
+                    },
+                    args[0].span(),
+                );
+                return self.error_expr(span);
+            }
+            let pointer = self.check_expr(&args[0], scope, None);
+            if self.types.is_error(pointer.ty) {
+                return self.error_expr(span);
+            }
+            let Some(element_ty) = self.types.pointer_target(pointer.ty) else {
+                self.report(
+                    SemanticMessage::InvalidMemoryOperation {
+                        problem: MemoryProblem::SizeRequiresTypedPointer,
+                    },
+                    args[0].span(),
+                );
+                return self.error_expr(span);
+            };
+            if !self.memory_allocation_element_supported(element_ty) {
+                self.report(
+                    SemanticMessage::UnsupportedAllocationType {
+                        found: self.type_name(element_ty),
+                    },
+                    args[0].span(),
+                );
+                return self.error_expr(span);
+            }
+            let long = self.types.primitive(Primitive::Long);
+            return HirExpr {
+                kind: HirExprKind::MemorySize {
+                    element_ty,
+                    pointer: Box::new(pointer),
+                },
+                ty: long,
+                span,
+            };
+        }
+
+        if matches!(
+            kind,
+            SymbolKind::MemoryCopy | SymbolKind::MemoryMove | SymbolKind::MemoryFill
+        ) {
+            let destination = self.check_memory_pointer(&args[0], scope);
+            let Some(destination_ty) = destination
+                .as_ref()
+                .and_then(|pointer| self.types.pointer_target(pointer.ty))
+            else {
+                for argument in &args[1..] {
+                    let _ = self.check_expr(argument, scope, None);
+                }
+                return self.error_expr(span);
+            };
+            if matches!(kind, SymbolKind::MemoryFill) {
+                let (offset, count) = self.check_memory_range(&args[1], &args[2], scope);
+                let value = self.check_expr(&args[3], scope, Some(destination_ty));
+                let value =
+                    self.coerce(value, destination_ty, TypeContext::Argument, args[3].span());
+                if self.types.is_error(offset.ty)
+                    || self.types.is_error(count.ty)
+                    || self.types.is_error(value.ty)
+                {
+                    return self.error_expr(span);
+                }
+                if !self.memory_copy_element_supported(destination_ty) {
+                    self.report(
+                        SemanticMessage::InvalidMemoryOperation {
+                            problem: MemoryProblem::UnsupportedElement,
+                        },
+                        span,
+                    );
+                    return self.error_expr(span);
+                }
+                return HirExpr {
+                    kind: HirExprKind::MemoryFill {
+                        element_ty: destination_ty,
+                        destination: Box::new(destination.expect("destination pointer")),
+                        offset: Box::new(offset),
+                        count: Box::new(count),
+                        value: Box::new(value),
+                    },
+                    ty: self.types.primitive(Primitive::Void),
+                    span,
+                };
+            }
+            let destination_offset = self.check_memory_range_expression(&args[1], scope);
+            let source = self.check_memory_pointer(&args[2], scope);
+            let source_offset = self.check_memory_range_expression(&args[3], scope);
+            let count = self.check_memory_range_expression(&args[4], scope);
+            let Some(source_ty) = source
+                .as_ref()
+                .and_then(|pointer| self.types.pointer_target(pointer.ty))
+            else {
+                return self.error_expr(span);
+            };
+            if source_ty != destination_ty {
+                self.report(
+                    SemanticMessage::InvalidMemoryOperation {
+                        problem: MemoryProblem::PointerMismatch,
+                    },
+                    span,
+                );
+                return self.error_expr(span);
+            }
+            if !self.memory_copy_element_supported(destination_ty) {
+                self.report(
+                    SemanticMessage::InvalidMemoryOperation {
+                        problem: MemoryProblem::UnsupportedElement,
+                    },
+                    span,
+                );
+                return self.error_expr(span);
+            }
+            if self.types.is_error(destination_offset.ty)
+                || self.types.is_error(source_offset.ty)
+                || self.types.is_error(count.ty)
+            {
+                return self.error_expr(span);
+            }
+            let kind = if matches!(kind, SymbolKind::MemoryCopy) {
+                HirExprKind::MemoryCopy {
+                    element_ty: destination_ty,
+                    destination: Box::new(destination.expect("destination pointer")),
+                    destination_offset: Box::new(destination_offset),
+                    source: Box::new(source.expect("source pointer")),
+                    source_offset: Box::new(source_offset),
+                    count: Box::new(count),
+                }
+            } else {
+                HirExprKind::MemoryMove {
+                    element_ty: destination_ty,
+                    destination: Box::new(destination.expect("destination pointer")),
+                    destination_offset: Box::new(destination_offset),
+                    source: Box::new(source.expect("source pointer")),
+                    source_offset: Box::new(source_offset),
+                    count: Box::new(count),
+                }
+            };
+            return HirExpr {
+                kind,
                 ty: self.types.primitive(Primitive::Void),
                 span,
             };
@@ -4233,6 +4381,67 @@ impl Analyzer {
             ty: pointer_ty,
             span,
         }
+    }
+
+    fn memory_allocation_element_supported(&self, ty: TypeId) -> bool {
+        !self.types.is_void(ty)
+            && !self.types.is_pointer(ty)
+            && !self.types.is_array(ty)
+            && !self.types.contains_dynamic_array(ty)
+            && self
+                .types
+                .native_layout(ty)
+                .map(|layout| layout.size > 0)
+                .unwrap_or(false)
+    }
+
+    fn memory_copy_element_supported(&self, ty: TypeId) -> bool {
+        self.memory_allocation_element_supported(ty) && !self.types.contains_pointer(ty)
+    }
+
+    fn check_memory_pointer(&mut self, argument: &ast::Expr, scope: ScopeId) -> Option<HirExpr> {
+        let pointer = self.check_expr(argument, scope, None);
+        if self.types.is_error(pointer.ty) {
+            return None;
+        }
+        if !self.types.is_pointer(pointer.ty) {
+            self.report(
+                SemanticMessage::InvalidMemoryOperation {
+                    problem: MemoryProblem::PointerRequired,
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        Some(pointer)
+    }
+
+    fn check_memory_range_expression(&mut self, argument: &ast::Expr, scope: ScopeId) -> HirExpr {
+        let long = self.types.primitive(Primitive::Long);
+        let checked = self.check_expr(argument, scope, Some(long));
+        let checked = self.coerce(checked, long, TypeContext::Argument, argument.span());
+        if let Some(ConstValue::Int(value)) = self.const_value(&checked) {
+            if value < 0 {
+                self.report(
+                    SemanticMessage::InvalidMemoryOperation {
+                        problem: MemoryProblem::NegativeRange,
+                    },
+                    argument.span(),
+                );
+            }
+        }
+        checked
+    }
+
+    fn check_memory_range(
+        &mut self,
+        offset: &ast::Expr,
+        count: &ast::Expr,
+        scope: ScopeId,
+    ) -> (HirExpr, HirExpr) {
+        let offset = self.check_memory_range_expression(offset, scope);
+        let count = self.check_memory_range_expression(count, scope);
+        (offset, count)
     }
 
     fn check_allocation_type(&mut self, ty: &ast::TypeRef) -> Option<TypeId> {
@@ -6897,6 +7106,69 @@ fn scan_expression_direct_effects(
             scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
             scan_expression_direct_effects(index, summary, on_call, function_symbols, pure_symbols);
         }
+        HirExprKind::MemorySize { pointer, .. } => scan_expression_direct_effects(
+            pointer,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirExprKind::MemoryCopy {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        }
+        | HirExprKind::MemoryMove {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        } => {
+            summary.mutates_pointer_targets = true;
+            for part in [
+                destination.as_ref(),
+                destination_offset.as_ref(),
+                source.as_ref(),
+                source_offset.as_ref(),
+                count.as_ref(),
+            ] {
+                scan_expression_direct_effects(
+                    part,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+        HirExprKind::MemoryFill {
+            destination,
+            offset,
+            count,
+            value,
+            ..
+        } => {
+            summary.mutates_pointer_targets = true;
+            for part in [
+                destination.as_ref(),
+                offset.as_ref(),
+                count.as_ref(),
+                value.as_ref(),
+            ] {
+                scan_expression_direct_effects(
+                    part,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
         HirExprKind::MemoryFree { pointer } => {
             summary.releases_heap = true;
             scan_expression_direct_effects(
@@ -7063,6 +7335,47 @@ fn expression_may_release(
                 })
         }
         HirExprKind::MemoryFree { .. } | HirExprKind::MemoryReallocate { .. } => true,
+        HirExprKind::MemorySize { pointer, .. } => {
+            expression_may_release(pointer, types, effects, symbols, prelude_scope)
+        }
+        HirExprKind::MemoryCopy {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        }
+        | HirExprKind::MemoryMove {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        } => [
+            destination.as_ref(),
+            destination_offset.as_ref(),
+            source.as_ref(),
+            source_offset.as_ref(),
+            count.as_ref(),
+        ]
+        .iter()
+        .any(|part| expression_may_release(part, types, effects, symbols, prelude_scope)),
+        HirExprKind::MemoryFill {
+            destination,
+            offset,
+            count,
+            value,
+            ..
+        } => [
+            destination.as_ref(),
+            offset.as_ref(),
+            count.as_ref(),
+            value.as_ref(),
+        ]
+        .iter()
+        .any(|part| expression_may_release(part, types, effects, symbols, prelude_scope)),
         HirExprKind::DynamicArrayFree { .. } => true,
         HirExprKind::DynamicArrayCreate { capacity, .. } => {
             expression_may_release(capacity, types, effects, symbols, prelude_scope)
@@ -7835,6 +8148,73 @@ fn validate_expression_effects(
                 prelude_scope,
                 reports,
             );
+        }
+        HirExprKind::MemorySize { pointer, .. } => validate_expression_effects(
+            pointer,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::MemoryCopy {
+            destination,
+            destination_offset,
+            source: copy_source,
+            source_offset,
+            count,
+            ..
+        }
+        | HirExprKind::MemoryMove {
+            destination,
+            destination_offset,
+            source: copy_source,
+            source_offset,
+            count,
+            ..
+        } => {
+            for part in [
+                destination.as_ref(),
+                destination_offset.as_ref(),
+                copy_source.as_ref(),
+                source_offset.as_ref(),
+                count.as_ref(),
+            ] {
+                validate_expression_effects(
+                    part,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+        HirExprKind::MemoryFill {
+            destination,
+            offset,
+            count,
+            value,
+            ..
+        } => {
+            for part in [
+                destination.as_ref(),
+                offset.as_ref(),
+                count.as_ref(),
+                value.as_ref(),
+            ] {
+                validate_expression_effects(
+                    part,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
         }
         HirExprKind::MemoryFree { pointer } => validate_expression_effects(
             pointer,

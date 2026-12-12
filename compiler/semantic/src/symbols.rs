@@ -57,6 +57,14 @@ pub enum SymbolKind {
     MemoryFree,
     /// Imported ELib reallocation function.
     MemoryReallocate,
+    /// Imported ELib allocation-size query.
+    MemorySize,
+    /// Imported ELib typed copy.
+    MemoryCopy,
+    /// Imported ELib overlapping typed move.
+    MemoryMove,
+    /// Imported ELib typed fill.
+    MemoryFill,
 }
 
 /// A declared symbol with its declaration provenance.

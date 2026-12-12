@@ -4326,3 +4326,104 @@ fn dynamic_array_mixed_language_types_share_canonical_identity() {
     );
     assert_clean(&output);
 }
+
+// --- DO017 Phase D: extended memory operations -----------------------------
+
+#[test]
+fn extended_memory_operations_type_check_and_lower() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function main() {\n\
+             define Pointer<integer> source = MemoryAllocate<integer>(4);\n\
+             if (source == null) { return 1; }\n\
+             define Pointer<integer> destination = MemoryAllocate<integer>(4);\n\
+             if (destination == null) { MemoryFree(source); return 1; }\n\
+             MemoryFill(source, 0, 4, 5);\n\
+             source[1] = 10;\n\
+             MemoryCopy(destination, 0, source, 0, 4);\n\
+             MemoryMove(destination, 1, destination, 0, 3);\n\
+             display MemorySize(destination);\n\
+             MemoryFree(destination);\n\
+             MemoryFree(source);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&output);
+    let main = find_function(&output, "main").expect("main");
+    assert!(main.body.statements.iter().any(|statement| matches!(
+        statement,
+        HirStmt::Expression(HirExpr {
+            kind: HirExprKind::MemoryCopy { .. },
+            ..
+        })
+    )));
+    assert!(main.body.statements.iter().any(|statement| matches!(
+        statement,
+        HirStmt::Expression(HirExpr {
+            kind: HirExprKind::MemoryMove { .. },
+            ..
+        })
+    )));
+}
+
+#[test]
+fn extended_memory_operations_reject_invalid_pointer_and_range_shapes() {
+    let mismatch = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); define Pointer<long> b = MemoryAllocate<long>(1); if (a == null || b == null) { return 1; } MemoryCopy(a, 0, b, 0, 1); return 0; }\n",
+    );
+    assert_has_code(&mismatch, "E-T0074");
+
+    let negative = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); if (a == null) { return 1; } MemoryFill(a, -1, 1, 0); return 0; }\n",
+    );
+    assert_has_code(&negative, "E-T0074");
+
+    let null_size = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { display MemorySize(null); return 0; }\n",
+    );
+    assert_has_code(&null_size, "E-T0074");
+
+    let pointer_struct = analyze_source(
+        "@lang en;\n#include<memory.eh>\nstruct Node { Pointer<integer> next; }\nfunction main() { define Pointer<Node> a = MemoryAllocate<Node>(1); if (a == null) { return 1; } define Node value = Node { next: null }; MemoryFill(a, 0, 1, value); return 0; }\n",
+    );
+    assert_has_code(&pointer_struct, "E-T0074");
+}
+
+#[test]
+fn extended_memory_supports_strings_and_pointer_free_structures() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         struct Pair { integer left; integer right; }\n\
+         function main() {\n\
+             define Pointer<string> words = MemoryAllocate<string>(2);\n\
+             if (words == null) { return 1; }\n\
+             MemoryFill(words, 0, 2, \"hello\");\n\
+             display words[0];\n\
+             MemoryFree(words);\n\
+             define Pointer<Pair> pairs = MemoryAllocate<Pair>(2);\n\
+             if (pairs == null) { return 2; }\n\
+             define Pair value = Pair { left: 1, right: 2 };\n\
+             MemoryFill(pairs, 0, 2, value);\n\
+             display pairs[1].left + pairs[1].right;\n\
+             MemoryFree(pairs);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn extended_memory_names_are_not_global_keywords() {
+    let source = ec_lexer::lex_str(
+        "@lang en;\nfunction integer MemorySize(integer value) { return value; }\n",
+    );
+    assert!(
+        source.tokens.iter().any(
+            |token| matches!(&token.kind, ec_lexer::TokenKind::Identifier)
+                && token.span.end - token.span.start == "MemorySize".len()
+        ),
+        "MemorySize must remain an ordinary identifier"
+    );
+}

@@ -29,7 +29,7 @@ use ec_semantic::{
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
-use runtime::{collection_runtime, memory_runtime, runtime_preamble};
+use runtime::{collection_runtime, extended_memory_runtime, memory_runtime, runtime_preamble};
 
 /// Conservative cumulative local/temporary storage per generated function.
 /// Windows' default 1 MiB stack remains the tightest supported target.
@@ -317,7 +317,7 @@ impl<'a> Generator<'a> {
         ] {
             dependencies.insert(dependency);
         }
-        if uses_collection {
+        if uses_memory || uses_collection {
             dependencies.insert("string.h");
         }
         Self {
@@ -403,6 +403,7 @@ impl<'a> Generator<'a> {
         out.push_str(&runtime_preamble(self.input.program.language))?;
         if self.uses_memory {
             out.push_str(&memory_runtime(self.input.program.language))?;
+            out.push_str(extended_memory_runtime())?;
         }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
@@ -1696,6 +1697,81 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 };
                 Ok(format!(
                     "ec_memory_free((void*)({pointer_value}), UINT64_C({tag}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::MemorySize {
+                element_ty,
+                pointer,
+            } => {
+                let pointer_value = self.lower_expr(pointer)?;
+                let tag = self.type_tag(*element_ty);
+                Ok(format!(
+                    "ec_memory_size((void*)({pointer_value}), UINT64_C({tag}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::MemoryCopy {
+                element_ty,
+                destination,
+                destination_offset,
+                source,
+                source_offset,
+                count,
+            }
+            | HirExprKind::MemoryMove {
+                element_ty,
+                destination,
+                destination_offset,
+                source,
+                source_offset,
+                count,
+            } => {
+                let destination_value = self.lower_expr(destination)?;
+                let destination_value = self.spill(destination_value, destination.ty)?;
+                let destination_offset_value = self.lower_expr(destination_offset)?;
+                let destination_offset_value =
+                    self.spill(destination_offset_value, destination_offset.ty)?;
+                let source_value = self.lower_expr(source)?;
+                let source_value = self.spill(source_value, source.ty)?;
+                let source_offset_value = self.lower_expr(source_offset)?;
+                let source_offset_value = self.spill(source_offset_value, source_offset.ty)?;
+                let count_value = self.lower_expr(count)?;
+                let count_value = self.spill(count_value, count.ty)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let helper = if matches!(expression.kind, HirExprKind::MemoryCopy { .. }) {
+                    "ec_memory_copy"
+                } else {
+                    "ec_memory_move"
+                };
+                Ok(format!(
+                    "{helper}((void*)({destination_value}), (int64_t)({destination_offset_value}), (void*)({source_value}), (int64_t)({source_offset_value}), (int64_t)({count_value}), {size}, {align}, UINT64_C({tag}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::MemoryFill {
+                element_ty,
+                destination,
+                offset,
+                count,
+                value,
+            } => {
+                let destination_value = self.lower_expr(destination)?;
+                let destination_value = self.spill(destination_value, destination.ty)?;
+                let offset_value = self.lower_expr(offset)?;
+                let offset_value = self.spill(offset_value, offset.ty)?;
+                let count_value = self.lower_expr(count)?;
+                let count_value = self.spill(count_value, count.ty)?;
+                let value_value = self.lower_expr(value)?;
+                let value_value = self.spill(value_value, *element_ty)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                Ok(format!(
+                    "ec_memory_fill((void*)({destination_value}), (int64_t)({offset_value}), (int64_t)({count_value}), (const void*)(&{value_value}), {size}, {align}, UINT64_C({tag}), {}, {})",
                     c_source_literal(self.source.name()),
                     self.source.line_col(expression.span.start).0
                 ))

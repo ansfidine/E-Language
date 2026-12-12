@@ -33,6 +33,10 @@ fn memory_module_metadata_matches_the_compiler_contract() {
                 ec_semantic::MemoryExport::Allocate => "allocate",
                 ec_semantic::MemoryExport::Free => "free",
                 ec_semantic::MemoryExport::Reallocate => "reallocate",
+                ec_semantic::MemoryExport::Size => "size",
+                ec_semantic::MemoryExport::Copy => "copy",
+                ec_semantic::MemoryExport::Move => "move",
+                ec_semantic::MemoryExport::Fill => "fill",
             }));
         }
     }
@@ -55,15 +59,25 @@ fn memory_module_metadata_matches_the_compiler_contract() {
     let specs = ec_semantic::MEMORY_EXPORT_SPECS;
     assert_eq!(specs.len(), 7, "all approved memory exports are declared");
     let implemented: Vec<_> = specs.iter().filter(|spec| spec.implemented).collect();
-    assert_eq!(implemented.len(), 3, "only three exports are implemented");
-    assert_eq!(
-        specs
-            .iter()
-            .filter(|spec| !spec.implemented)
-            .map(|spec| spec.english)
-            .collect::<Vec<_>>(),
-        vec!["MemorySize", "MemoryCopy", "MemoryMove", "MemoryFill"]
-    );
+    assert_eq!(implemented.len(), 7, "all approved exports are implemented");
+    assert!(specs.iter().all(|spec| spec.implemented));
+    let size = specs
+        .iter()
+        .find(|spec| spec.operation == "size")
+        .expect("size contract");
+    assert_eq!(size.english, "MemorySize");
+    assert_eq!(size.value_arguments, 1);
+    assert_eq!(size.return_contract, "long");
+    let copy = specs
+        .iter()
+        .find(|spec| spec.operation == "copy")
+        .expect("copy contract");
+    assert_eq!(copy.value_arguments, 5);
+    let fill = specs
+        .iter()
+        .find(|spec| spec.operation == "fill")
+        .expect("fill contract");
+    assert_eq!(fill.value_arguments, 4);
     let allocate = specs
         .iter()
         .find(|spec| spec.operation == "allocate")
@@ -84,10 +98,26 @@ fn bilingual_memory_headers_document_the_same_api_without_macros() {
     let english =
         fs::read_to_string(root.join("elib/memory/memory.eh")).expect("read English memory header");
 
-    for name in ["MemoireAllouer<T>", "MemoireLiberer", "MemoireReallouer<T>"] {
+    for name in [
+        "MemoireAllouer<T>",
+        "MemoireLiberer",
+        "MemoireReallouer<T>",
+        "MemoireTaille",
+        "MemoireCopier",
+        "MemoireDeplacer",
+        "MemoireRemplir",
+    ] {
         assert!(french.contains(name), "French header is missing {name}");
     }
-    for name in ["MemoryAllocate<T>", "MemoryFree", "MemoryReallocate<T>"] {
+    for name in [
+        "MemoryAllocate<T>",
+        "MemoryFree",
+        "MemoryReallocate<T>",
+        "MemorySize",
+        "MemoryCopy",
+        "MemoryMove",
+        "MemoryFill",
+    ] {
         assert!(english.contains(name), "English header is missing {name}");
     }
 

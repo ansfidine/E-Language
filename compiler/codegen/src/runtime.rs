@@ -35,6 +35,11 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "type ou disposition incompatible pour l'indexation de tas";
         case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "descripteur de tableau dynamique invalide ou corrompu";
         case EC_R_INVALID_COLLECTION_LENGTH: return "longueur de tableau dynamique invalide";
+        case EC_R_INVALID_MEMORY_QUERY: return "requête de taille mémoire invalide";
+        case EC_R_MEMORY_SIZE_RANGE: return "taille mémoire non représentable";
+        case EC_R_INVALID_MEMORY_RANGE: return "plage mémoire invalide";
+        case EC_R_OVERLAPPING_COPY: return "copie mémoire avec chevauchement interdite";
+        case EC_R_INVALID_MEMORY_OPERATION: return "opération mémoire étendue invalide";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -59,6 +64,11 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "heap indexing type or layout mismatch";
         case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "invalid or corrupted dynamic-array descriptor";
         case EC_R_INVALID_COLLECTION_LENGTH: return "invalid dynamic-array length";
+        case EC_R_INVALID_MEMORY_QUERY: return "invalid memory size query";
+        case EC_R_MEMORY_SIZE_RANGE: return "memory size is not representable";
+        case EC_R_INVALID_MEMORY_RANGE: return "invalid memory range";
+        case EC_R_OVERLAPPING_COPY: return "overlapping MemoryCopy is not allowed";
+        case EC_R_INVALID_MEMORY_OPERATION: return "invalid extended memory operation";
         default: return "unknown runtime error";
 "#
         }
@@ -171,7 +181,12 @@ enum {
     EC_R_INVALID_HEAP_INDEX_BASE,
     EC_R_HEAP_INDEX_TYPE_MISMATCH,
     EC_R_INVALID_COLLECTION_DESCRIPTOR,
-    EC_R_INVALID_COLLECTION_LENGTH
+    EC_R_INVALID_COLLECTION_LENGTH,
+    EC_R_INVALID_MEMORY_QUERY,
+    EC_R_MEMORY_SIZE_RANGE,
+    EC_R_INVALID_MEMORY_RANGE,
+    EC_R_OVERLAPPING_COPY,
+    EC_R_INVALID_MEMORY_OPERATION
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -196,6 +211,11 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "E-R0018";
         case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "E-R0019";
         case EC_R_INVALID_COLLECTION_LENGTH: return "E-R0020";
+        case EC_R_INVALID_MEMORY_QUERY: return "E-R0021";
+        case EC_R_MEMORY_SIZE_RANGE: return "E-R0022";
+        case EC_R_INVALID_MEMORY_RANGE: return "E-R0023";
+        case EC_R_OVERLAPPING_COPY: return "E-R0024";
+        case EC_R_INVALID_MEMORY_OPERATION: return "E-R0025";
         default: return "E-R9999";
     }
 }
@@ -696,6 +716,135 @@ EC_RUNTIME_FN void *ec_dyn_index(ec_dynarray *array, int64_t index,
     (void)ec_check_index(index, (size_t)array->length, file, line);
     return ec_memory_index(array->data, index, element_size, alignment,
                            type_identity, file, line);
+}
+"#
+}
+
+/// Extended typed memory operations over the shared allocation registry.
+pub(crate) fn extended_memory_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: extended typed memory operations --- */
+
+EC_RUNTIME_FN const ec_memory_record *ec_memory_checked_record(
+    void *base, uint64_t type_identity, size_t element_size, size_t alignment,
+    const char *file, int line) {
+    if (base == NULL) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_OPERATION, file, line);
+    }
+    size_t slot = ec_memory_find_slot(base);
+    if (slot == SIZE_MAX) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_OPERATION, file, line);
+    }
+    const ec_memory_record *record = &ec_memory_slots[slot].record;
+    if (record->type_identity != type_identity ||
+        record->element_size != element_size ||
+        record->alignment != alignment) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_OPERATION, file, line);
+    }
+    return record;
+}
+
+EC_RUNTIME_FN size_t ec_memory_range_start(const ec_memory_record *record,
+                                           int64_t offset, int64_t count,
+                                           const char *file, int line) {
+    if (offset < 0 || count < 0) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_RANGE, file, line);
+    }
+    uint64_t unsigned_offset = (uint64_t)offset;
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_offset > record->count ||
+        unsigned_count > record->count - unsigned_offset) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_RANGE, file, line);
+    }
+    return (size_t)unsigned_offset * record->element_size;
+}
+
+EC_RUNTIME_FN int64_t ec_memory_size(void *base, uint64_t type_identity,
+                                     const char *file, int line) {
+    if (base == NULL) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_QUERY, file, line);
+    }
+    size_t slot = ec_memory_find_slot(base);
+    if (slot == SIZE_MAX ||
+        ec_memory_slots[slot].record.type_identity != type_identity) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_QUERY, file, line);
+    }
+    size_t size = ec_memory_slots[slot].record.size;
+    if (size > (size_t)INT64_MAX) {
+        ec_runtime_fail(EC_R_MEMORY_SIZE_RANGE, file, line);
+    }
+    return (int64_t)size;
+}
+
+EC_RUNTIME_FN void ec_memory_copy(void *destination, int64_t destination_offset,
+                                  void *source, int64_t source_offset,
+                                  int64_t count, size_t element_size,
+                                  size_t alignment, uint64_t type_identity,
+                                  const char *file, int line) {
+    const ec_memory_record *destination_record =
+        ec_memory_checked_record(destination, type_identity, element_size,
+                                 alignment, file, line);
+    const ec_memory_record *source_record =
+        ec_memory_checked_record(source, type_identity, element_size,
+                                 alignment, file, line);
+    size_t destination_start = ec_memory_range_start(destination_record,
+                                                     destination_offset, count,
+                                                     file, line);
+    size_t source_start = ec_memory_range_start(source_record, source_offset,
+                                                count, file, line);
+    if (count > 0 && destination_record == source_record) {
+        size_t bytes = (size_t)count * element_size;
+        if (destination_start < source_start + bytes &&
+            source_start < destination_start + bytes) {
+            ec_runtime_fail(EC_R_OVERLAPPING_COPY, file, line);
+        }
+    }
+    if (count > 0) {
+        memcpy((unsigned char *)destination + destination_start,
+               (unsigned char *)source + source_start,
+               (size_t)count * element_size);
+    }
+}
+
+EC_RUNTIME_FN void ec_memory_move(void *destination, int64_t destination_offset,
+                                  void *source, int64_t source_offset,
+                                  int64_t count, size_t element_size,
+                                  size_t alignment, uint64_t type_identity,
+                                  const char *file, int line) {
+    const ec_memory_record *destination_record =
+        ec_memory_checked_record(destination, type_identity, element_size,
+                                 alignment, file, line);
+    const ec_memory_record *source_record =
+        ec_memory_checked_record(source, type_identity, element_size,
+                                 alignment, file, line);
+    size_t destination_start = ec_memory_range_start(destination_record,
+                                                     destination_offset, count,
+                                                     file, line);
+    size_t source_start = ec_memory_range_start(source_record, source_offset,
+                                                count, file, line);
+    if (count > 0) {
+        memmove((unsigned char *)destination + destination_start,
+                (unsigned char *)source + source_start,
+                (size_t)count * element_size);
+    }
+}
+
+EC_RUNTIME_FN void ec_memory_fill(void *destination, int64_t offset,
+                                  int64_t count, const void *value,
+                                  size_t element_size, size_t alignment,
+                                  uint64_t type_identity,
+                                  const char *file, int line) {
+    const ec_memory_record *record =
+        ec_memory_checked_record(destination, type_identity, element_size,
+                                 alignment, file, line);
+    size_t start = ec_memory_range_start(record, offset, count, file, line);
+    if (value == NULL) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_OPERATION, file, line);
+    }
+    for (int64_t index = 0; index < count; index++) {
+        memcpy((unsigned char *)destination + start + (size_t)index * element_size,
+               value, element_size);
+    }
 }
 "#
 }

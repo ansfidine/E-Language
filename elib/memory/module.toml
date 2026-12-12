@@ -49,8 +49,8 @@ french = "MemoireTaille"
 english = "MemorySize"
 type_arguments = 0
 value_arguments = 1
-return_contract = "deferred"
-status = "deferred"
+return_contract = "long"
+status = "implemented"
 
 [[exports]]
 operation = "copy"
@@ -58,9 +58,9 @@ canonical = "elib.memory.copy"
 french = "MemoireCopier"
 english = "MemoryCopy"
 type_arguments = 0
-value_arguments = 3
-return_contract = "deferred"
-status = "deferred"
+value_arguments = 5
+return_contract = "void"
+status = "implemented"
 
 [[exports]]
 operation = "move"
@@ -68,9 +68,9 @@ canonical = "elib.memory.move"
 french = "MemoireDeplacer"
 english = "MemoryMove"
 type_arguments = 0
-value_arguments = 3
-return_contract = "deferred"
-status = "deferred"
+value_arguments = 5
+return_contract = "void"
+status = "implemented"
 
 [[exports]]
 operation = "fill"
@@ -78,6 +78,6 @@ canonical = "elib.memory.fill"
 french = "MemoireRemplir"
 english = "MemoryFill"
 type_arguments = 0
-value_arguments = 3
-return_contract = "deferred"
-status = "deferred"
+value_arguments = 4
+return_contract = "void"
+status = "implemented"

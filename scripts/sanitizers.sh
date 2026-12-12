@@ -171,6 +171,14 @@ run_success tests/native/sanitizer_collection.e \
 0
 ' sanitizer-collection
 run_runtime_error tests/native/collection_oob.e E-R0010 sanitizer-collection-oob
+run_success tests/native/sanitizer_extended_memory.e \
+'32
+3
+3
+3
+' sanitizer-extended-memory
+run_runtime_error tests/native/extended_memory_overlap.e E-R0024 sanitizer-extended-memory-overlap
+run_runtime_error tests/native/extended_memory_range.e E-R0023 sanitizer-extended-memory-range
 
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"

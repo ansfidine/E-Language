@@ -27,6 +27,17 @@ pub(crate) enum LoopControl {
     Continue,
 }
 
+/// Specific invalid extended-memory operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MemoryProblem {
+    SizeRequiresTypedPointer,
+    PointerRequired,
+    NullQueryPending,
+    PointerMismatch,
+    UnsupportedElement,
+    NegativeRange,
+}
+
 /// Specific invalid dynamic-array operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CollectionProblem {
@@ -271,6 +282,9 @@ pub(crate) enum SemanticMessage {
     InvalidCollectionOperation {
         problem: CollectionProblem,
     },
+    InvalidMemoryOperation {
+        problem: MemoryProblem,
+    },
     DuplicateModule {
         module: String,
     },
@@ -392,6 +406,7 @@ impl SemanticMessage {
             Self::DynamicArrayNonZeroCapacity => "E-T0071",
             Self::UnsupportedDynamicArrayElement { .. } => "E-T0072",
             Self::DynamicArrayPointerMisuse => "E-T0073",
+            Self::InvalidMemoryOperation { .. } => "E-T0074",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -705,6 +720,29 @@ impl SemanticMessage {
                 "pointer access to a dynamic-array descriptor is restricted to the approved mutable collection operations"
                     .to_string()
             }
+            Self::InvalidMemoryOperation { problem } => match problem {
+                MemoryProblem::SizeRequiresTypedPointer => {
+                    "MemorySize requires a typed registered pointer".to_string()
+                }
+                MemoryProblem::PointerRequired => {
+                    "extended memory operations require typed pointer arguments".to_string()
+                }
+                MemoryProblem::NullQueryPending => {
+                    "MemorySize(null) behavior is pending; query a registered non-null allocation"
+                        .to_string()
+                }
+                MemoryProblem::PointerMismatch => {
+                    "MemoryCopy and MemoryMove require source and destination pointers of the same element type"
+                        .to_string()
+                }
+                MemoryProblem::UnsupportedElement => {
+                    "this element type is not supported by the extended memory operations"
+                        .to_string()
+                }
+                MemoryProblem::NegativeRange => {
+                    "memory offsets and counts must be non-negative".to_string()
+                }
+            },
             Self::InvalidCollectionOperation { problem } => match problem {
                 CollectionProblem::MissingElementType => {
                     "the dynamic-array type requires exactly one element type argument".to_string()
@@ -1055,6 +1093,29 @@ impl SemanticMessage {
                 "l'accès pointeur à un descripteur de tableau dynamique est limité aux opérations mutables approuvées de collection"
                     .to_string()
             }
+            Self::InvalidMemoryOperation { problem } => match problem {
+                MemoryProblem::SizeRequiresTypedPointer => {
+                    "MemoireTaille exige un pointeur typé enregistré".to_string()
+                }
+                MemoryProblem::PointerRequired => {
+                    "les opérations mémoire étendues exigent des arguments pointeurs typés".to_string()
+                }
+                MemoryProblem::NullQueryPending => {
+                    "le comportement de MemoireTaille(nul) est en attente ; interrogez une allocation non nulle enregistrée"
+                        .to_string()
+                }
+                MemoryProblem::PointerMismatch => {
+                    "MemoireCopier et MemoireDeplacer exigent des pointeurs source et destination du même type d'élément"
+                        .to_string()
+                }
+                MemoryProblem::UnsupportedElement => {
+                    "ce type d'élément n'est pas pris en charge par les opérations mémoire étendues"
+                        .to_string()
+                }
+                MemoryProblem::NegativeRange => {
+                    "les décalages et nombres mémoire doivent être non négatifs".to_string()
+                }
+            },
             Self::InvalidCollectionOperation { problem } => match problem {
                 CollectionProblem::MissingElementType => {
                     "le type tableau dynamique exige exactement un argument de type d'élément".to_string()
@@ -1147,6 +1208,10 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryAllocate => "memory allocation function",
         SymbolKind::MemoryFree => "memory release function",
         SymbolKind::MemoryReallocate => "memory reallocation function",
+        SymbolKind::MemorySize => "memory size function",
+        SymbolKind::MemoryCopy => "memory copy function",
+        SymbolKind::MemoryMove => "memory move function",
+        SymbolKind::MemoryFill => "memory fill function",
     }
 }
 
@@ -1160,6 +1225,10 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryAllocate => "fonction d'allocation mémoire",
         SymbolKind::MemoryFree => "fonction de libération mémoire",
         SymbolKind::MemoryReallocate => "fonction de réallocation mémoire",
+        SymbolKind::MemorySize => "fonction de taille mémoire",
+        SymbolKind::MemoryCopy => "fonction de copie mémoire",
+        SymbolKind::MemoryMove => "fonction de déplacement mémoire",
+        SymbolKind::MemoryFill => "fonction de remplissage mémoire",
     }
 }
 

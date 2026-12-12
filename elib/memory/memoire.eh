@@ -7,6 +7,10 @@
  *   MemoireAllouer<T>(nombre) -> Pointeur<T>
  *   MemoireLiberer(pointeur) -> vide
  *   MemoireReallouer<T>(pointeur, nombre) -> Pointeur<T>
+ *   MemoireTaille(pointeur) -> long
+ *   MemoireCopier(destination, decalageDestination, source, decalageSource, nombre) -> vide
+ *   MemoireDeplacer(destination, decalageDestination, source, decalageSource, nombre) -> vide
+ *   MemoireRemplir(destination, decalage, nombre, valeur) -> vide
  *
  * Ces noms sont des noms de bibliothèque, pas des mots-clés réservés.
  * L'alias anglais est memory.eh / MemoryAllocate / MemoryFree /

@@ -342,6 +342,37 @@ pub enum HirExprKind {
     MemoryFree {
         pointer: Box<HirExpr>,
     },
+    /// Registered allocation byte-size query.
+    MemorySize {
+        element_ty: TypeId,
+        pointer: Box<HirExpr>,
+    },
+    /// Typed non-overlapping range copy between registered allocations.
+    MemoryCopy {
+        element_ty: TypeId,
+        destination: Box<HirExpr>,
+        destination_offset: Box<HirExpr>,
+        source: Box<HirExpr>,
+        source_offset: Box<HirExpr>,
+        count: Box<HirExpr>,
+    },
+    /// Typed overlapping range move between registered allocations.
+    MemoryMove {
+        element_ty: TypeId,
+        destination: Box<HirExpr>,
+        destination_offset: Box<HirExpr>,
+        source: Box<HirExpr>,
+        source_offset: Box<HirExpr>,
+        count: Box<HirExpr>,
+    },
+    /// Typed value fill over a validated registered range.
+    MemoryFill {
+        element_ty: TypeId,
+        destination: Box<HirExpr>,
+        offset: Box<HirExpr>,
+        count: Box<HirExpr>,
+        value: Box<HirExpr>,
+    },
     /// Restricted dynamic-array creation with an approved zero capacity.
     DynamicArrayCreate {
         element_ty: TypeId,
