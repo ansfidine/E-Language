@@ -48,6 +48,11 @@ DO015 adds checked heap indexing and pointer-array examples:
 - `examples/{en,fr}/pointer_array_copy.e`
 - corresponding `examples/reference/c17/*.c` pedagogical files
 
+DO016 adds modular projects under `examples/modular/` and pedagogical C17
+multi-file equivalents under `examples/reference/c17/modular/`. Each E header
+declares typed functions and its sibling `.e` file implements them. Mixed
+projects keep user-defined French or English identifiers unchanged.
+
 The traditional C17 files use untyped `malloc`/`realloc`/`free`; the E examples
 use the canonical `elib.memory` module (`memory.eh` / `memoire.eh`). Generated
 C17 is a separate artifact produced by `ec translate --to c`.

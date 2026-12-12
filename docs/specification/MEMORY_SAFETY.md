@@ -90,6 +90,7 @@ release. Sanitizer success does not prove complete temporal memory safety.
 - Reallocation failure preserves the original allocation in the registry.
 - Reallocation validates canonical identity, element size and alignment before
   native reallocation or zero-count release.
+- Partial aggregate updates never erase an existing local-address summary.
 - The registry is active in debug and release.
 
 ## 4.1 Checked heap-pointer indexing
@@ -104,7 +105,9 @@ Indexing requires an explicit memory-module import. Fixed arrays retain their
 separate bounds path. An index expression that may release/reallocate the base is
 rejected with `E-T0063`; a reallocation count that may release/reallocate its
 pointer argument is rejected with `E-T0064`. Assignment through a heap index with
-a pointer/pointer-aggregate call RHS is rejected with `E-T0062`.
+a pointer/pointer-aggregate call RHS is rejected with `E-T0062`. These effect
+checks also apply to imported module functions and pointer-containing aggregate
+arguments.
 
 ## 4.2 Pointer-containing aggregates
 

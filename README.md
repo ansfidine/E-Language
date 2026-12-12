@@ -29,17 +29,47 @@ concepts to learn.
 > copies, fixed-size arrays of typed pointers, checked zero-based heap-pointer
 > indexing, checked simplified range iteration (`boucle`/`loop`), contextual null
 > pointers (`nul`/`null`) with mandatory dereference checks, explicit dynamic
-> memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate), and the
-> integer ELib Prelude.
+> memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate),
+> multi-file project modules with typed headers and mixed French/English sources,
+> and the integer ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
 > Switch statements, dynamic arrays, unions/enums, dynamic strings, file I/O,
-> general include/module resolution, floating-point ranges and unrestricted
-> pointer operations (arithmetic, ordering, subtraction, casts, array decay)
-> remain future milestones. The built-in `elib.memory` module
+> package management, floating-point ranges and unrestricted pointer operations
+> (arithmetic, ordering, subtraction, casts, array decay) remain future
+> milestones. Project-local and standard ELib module imports are implemented. The built-in `elib.memory` module
 > and its two headers are implemented.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
+
+## Modular programming
+
+A root `.e` file may import project-local `.eh` headers and standard ELib
+headers. Headers declare typed functions; sibling `.e` files provide their
+implementations.
+
+```c
+@lang en;
+
+// calculation.eh
+function integer square(integer value);
+
+// main.e
+#include "calculation.eh"
+function main() {
+    display square(5);
+    return 0;
+}
+```
+
+```bash
+ec run main.e
+```
+
+The implementation file `calculation.e` is discovered from the header stem.
+Duplicate imports are idempotent, unsupported cycles are diagnosed, and French
+and English modules can be mixed without translating user-defined identifiers.
+Complete projects live under `examples/modular/`.
 
 ## Philosophy
 
@@ -183,9 +213,11 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [DO013 technical report](docs/development/DO013_TECHNICAL_REPORT.md) | Dynamic memory, nullness hardening, registry, evidence and limitations |
 | [DO014 technical report](docs/development/DO014_TECHNICAL_REPORT.md) | Recursive structures, pointer fields, canonical identities, hash registry and evidence |
 | [DO015 technical report](docs/development/DO015_TECHNICAL_REPORT.md) | Registry corrections, checked heap indexing, pointer arrays and evidence |
+| [DO016 technical report](docs/development/DO016_TECHNICAL_REPORT.md) | Modular compilation, headers, cross-module identities, effects and evidence |
+| [Modular programming guide](docs/development/MODULAR_PROGRAMMING.md) | Creating headers, implementations, mixed-language projects and troubleshooting |
 | [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Original typed allocation, release and owner-gate proposal (historical) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…052; mixed accepted/pending status is recorded per ADR) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…060; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -261,12 +293,13 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, dynamic
-arrays/VLAs, unions/enums/aliases, dynamic strings, file I/O, general
-include/module resolution and packages, unrestricted pointer
+arrays/VLAs, unions/enums/aliases, dynamic strings, file I/O, package management
+and dependency downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general generics, debugger and package
-manager. Null pointers, mandatory null dereference checks, typed pointer fields,
+manager. Project-local `.eh` modules and standard ELib module resolution **are**
+implemented. Null pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**
 implemented. Direct and block-scoped local-address escapes are

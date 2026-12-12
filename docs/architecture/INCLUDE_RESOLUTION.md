@@ -1,8 +1,11 @@
 # Include and Module Resolution — Proposal
 
-**Status:** Partially implemented. Angle-include parsing and the built-in
-`elib.memory` module are implemented; general quoted includes, filesystem module
-roots, packages and cycles remain proposed. No textual preprocessor is planned.
+**Status:** Foundational modular resolution implemented in DO016. Quoted local
+`.eh` imports, typed header declarations, sibling implementation discovery,
+dependency deduplication, cycle diagnostics, standard ELib resolution and
+multi-file native compilation are implemented. Packages, manifests, remote
+imports and general search roots remain deferred. No textual preprocessor is
+planned.
 
 ## 1. Syntax under consideration
 
@@ -109,9 +112,11 @@ explicit standard library; basic programs and arithmetic do not require it.
 | Unresolved include handling | **Implemented as warning `E-S0005`**; `ec check` reports partial semantics |
 | Built-in `elib.memory` | **Implemented (DO014)**: exact `memoire.eh`/`memory.eh` imports resolve one canonical module; path-prefixed near-misses remain unresolved; language and duplicate diagnostics are implemented |
 | Native build handling for unresolved headers | **Rejected** with `E-C0001`; no header substitution or misleading executable |
-| Quoted include syntax | **Proposed** |
-| Search order | **Proposed** |
-| Module metadata/export validation | **Proposed** |
-| Circular/duplicate handling | **Proposed** |
-| Path-traversal protection | **Proposed**; required before implementation |
+| Quoted include syntax | **Implemented (DO016)** |
+| Semantic module resolution | **Implemented**: module IDs, dependency graph, dedup, cycles, header prototypes and implementation matching |
+| Multi-file native build | **Implemented**: one semantic project and one generated C17 translation unit |
+| Search order | **Implemented conservatively**: quoted paths resolve relative to importer, inside the root source directory; absolute/escaping paths rejected |
+| Module metadata/export validation | **Implemented for typed function headers**; public structs/constants/aliases remain pending |
+| Circular/duplicate handling | **Implemented**: duplicates idempotent, cycles `E-M0010` |
+| Path-traversal protection | **Implemented**: canonical containment within the project root (`E-M0012`) |
 | Package versioning | **Deferred** |

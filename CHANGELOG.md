@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 016 (modular compilation and memory correctness)
+
+### Added
+
+- Quoted project-local `.eh` imports with relative resolution, canonical path
+  deduplication, project-root containment and path-traversal rejection.
+- Typed header function declarations and automatic sibling `.eh` → `.e`
+  implementation discovery.
+- Semantic dependency graph resolution with duplicate-import idempotence,
+  deterministic dependency-first ordering and cycle diagnostics.
+- Project-wide declaration/definition matching, private implementation
+  functions, missing-definition diagnostics, ambiguous-name detection and
+  multiple entry-point rejection.
+- Module-aware canonical symbols/types, mixed French/English modules and
+  per-file C17 source mapping in one generated translation unit.
+- One shared native memory runtime across modules.
+- French, English, mixed-language and cross-module-memory reference projects
+  with traditional C17 equivalents.
+- Reusable standard-module registry with `elib.memory` as its first entry.
+
+### Fixed
+
+- Aggregate-containing pointer arguments now participate in heap-index
+  assignment invalidation.
+- Index expressions and reallocation count expressions that may invalidate a
+  captured pointer are rejected (`E-T0063`/`E-T0064`).
+- Partial aggregate updates no longer overwrite a whole aggregate provenance
+  summary.
+- Reallocation validates element size and alignment as well as canonical
+  identity, including zero-count release.
+- Same-address reallocation tests are documented as deterministic bookkeeping,
+  not native lifetime proof.
+
+### Verified
+
+- 513 tests pass, including 116 native execution tests; formatting, clippy,
+  workspace build, ASan/UBSan and modular reference projects pass locally.
+
 ## [Unreleased] — Development Order 015 (checked pointer indexing and pointer arrays)
 
 ### Added

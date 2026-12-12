@@ -124,8 +124,10 @@ Do **not** register library functions in the keyword registry.
 | `collection.eh` | `collection.eh` | Collections |
 | `lib.eh` | `lib.eh` | Optional umbrella header |
 
-Both language headers resolve to the same logical module. Exact APIs and
-umbrella contents are pending; no empty implementations are created.
+Both language headers resolve to the same logical module. DO016 registers
+standard modules through a reusable resolver; `elib.memory` is the first entry.
+The Prelude remains automatic and header-free. Package management, public
+re-exports and umbrella contents remain pending.
 
 ## 6. Custom libraries (illustrative, unapproved grammar)
 
