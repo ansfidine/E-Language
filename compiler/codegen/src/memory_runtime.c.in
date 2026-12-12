@@ -1,0 +1,556 @@
+
+/* --- EC memory module runtime (elib.memory) --- */
+#define EC_MEMORY_EMPTY 0u
+#define EC_MEMORY_OCCUPIED 1u
+#define EC_MEMORY_TOMBSTONE 2u
+
+#define EC_MEMORY_FAULT_REGISTRY 1
+#define EC_MEMORY_FAULT_USER_ALLOC 2
+#define EC_MEMORY_FAULT_USER_REALLOC 3
+
+#define EC_MEMORY_TEST_REALLOC_NORMAL 0
+#define EC_MEMORY_TEST_REALLOC_MOVE 1
+#define EC_MEMORY_TEST_REALLOC_SAME 2
+#define EC_MEMORY_TEST_REALLOC_FAIL 3
+
+typedef struct {
+    void *base;
+    size_t size;
+    size_t count;
+    size_t element_size;
+    size_t alignment;
+    uint64_t type_identity;
+    const char *type_name;
+    const char *file;
+    int line;
+} ec_memory_record;
+
+typedef struct {
+    ec_memory_record record;
+    unsigned char state;
+} ec_memory_slot;
+
+static ec_memory_slot *ec_memory_slots = NULL;
+static size_t ec_memory_capacity = 0;
+static size_t ec_memory_length = 0;
+static size_t ec_memory_tombstones = 0;
+#if defined(EC_DEBUG) && EC_DEBUG
+static int ec_memory_atexit_registered = 0;
+#endif
+
+#if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
+static int ec_memory_test_site = 0;
+static size_t ec_memory_test_remaining = 0;
+static int ec_memory_test_realloc_mode = EC_MEMORY_TEST_REALLOC_NORMAL;
+static size_t ec_memory_test_registry_allocations = 0;
+static int ec_memory_test_force_rehash = 0;
+static size_t ec_memory_test_force_rehash_capacity = 0;
+
+EC_RUNTIME_FN void ec_memory_test_fail_next(int site, size_t count) {
+    ec_memory_test_site = site;
+    ec_memory_test_remaining = count;
+}
+
+static int ec_memory_test_should_fail(int site) {
+    if (ec_memory_test_site != site || ec_memory_test_remaining == 0) return 0;
+    ec_memory_test_remaining--;
+    if (ec_memory_test_remaining == 0) ec_memory_test_site = 0;
+    return 1;
+}
+
+EC_RUNTIME_FN void ec_memory_test_set_realloc_mode(int mode) {
+    ec_memory_test_realloc_mode = mode;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_registry_allocation_count(void) {
+    return ec_memory_test_registry_allocations;
+}
+
+EC_RUNTIME_FN void ec_memory_test_force_rehash_next(size_t capacity) {
+    ec_memory_test_force_rehash = 1;
+    ec_memory_test_force_rehash_capacity = capacity;
+}
+#else
+#define ec_memory_test_should_fail(site) 0
+#define ec_memory_test_realloc_mode EC_MEMORY_TEST_REALLOC_NORMAL
+#endif
+
+_Static_assert(sizeof(uintptr_t) == sizeof(void *),
+               "EC memory registry requires uintptr_t to represent pointers");
+
+EC_RUNTIME_FN size_t ec_memory_hash(void *base) {
+    uintptr_t value = (uintptr_t)base;
+    value ^= value >> 33;
+    value *= UINT64_C(0xff51afd7ed558ccd);
+    value ^= value >> 33;
+    value *= UINT64_C(0xc4ceb9fe1a85ec53);
+    value ^= value >> 33;
+    return (size_t)value;
+}
+
+/* Maximum combined live+tombstone occupancy: 75% of power-of-two capacity. */
+EC_RUNTIME_FN size_t ec_memory_occupancy_limit(size_t capacity) {
+    return capacity - capacity / 4;
+}
+
+EC_RUNTIME_FN int ec_memory_capacity_ok(size_t capacity) {
+    return capacity >= 16 && (capacity & (capacity - 1)) == 0;
+}
+
+EC_RUNTIME_FN int ec_memory_combined_ok(size_t capacity, size_t live,
+                                        size_t tombstones) {
+    if (!ec_memory_capacity_ok(capacity)) return 0;
+    if (live > capacity || tombstones > capacity) return 0;
+    if (live > SIZE_MAX - tombstones) return 0;
+    return live + tombstones <= ec_memory_occupancy_limit(capacity);
+}
+
+/* Transactional rehash: the old table stays valid on any failure. */
+EC_RUNTIME_FN int ec_memory_rehash(size_t capacity) {
+    if (!ec_memory_capacity_ok(capacity)) return 0;
+    if (capacity < ec_memory_length) return 0;
+    if (ec_memory_length > ec_memory_occupancy_limit(capacity)) return 0;
+    if (capacity > SIZE_MAX / sizeof(ec_memory_slot)) return 0;
+    if (ec_memory_test_should_fail(EC_MEMORY_FAULT_REGISTRY)) return 0;
+#if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
+    ec_memory_test_registry_allocations++;
+#endif
+    ec_memory_slot *slots =
+        (ec_memory_slot *)calloc(capacity, sizeof(ec_memory_slot));
+    if (slots == NULL) return 0;
+    size_t mask = capacity - 1;
+    for (size_t index = 0; index < ec_memory_capacity; index++) {
+        if (ec_memory_slots[index].state != EC_MEMORY_OCCUPIED) continue;
+        size_t slot = ec_memory_hash(ec_memory_slots[index].record.base) & mask;
+        while (slots[slot].state == EC_MEMORY_OCCUPIED) {
+            slot = (slot + 1) & mask;
+        }
+        slots[slot] = ec_memory_slots[index];
+    }
+    free(ec_memory_slots);
+    ec_memory_slots = slots;
+    ec_memory_capacity = capacity;
+    ec_memory_tombstones = 0;
+    return 1;
+}
+
+/* Prepare enough combined capacity for `extra` additional live records.
+   This is the only ordinary registry operation allowed to allocate metadata. */
+EC_RUNTIME_FN int ec_memory_prepare_capacity(size_t extra) {
+#if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
+    if (ec_memory_test_force_rehash) {
+        ec_memory_test_force_rehash = 0;
+        return ec_memory_rehash(ec_memory_test_force_rehash_capacity);
+    }
+#endif
+    if (extra > SIZE_MAX - ec_memory_length) return 0;
+    size_t needed_live = ec_memory_length + extra;
+    size_t current = ec_memory_capacity;
+    size_t capacity = current == 0 ? 16 : current;
+
+    while (needed_live > ec_memory_occupancy_limit(capacity)) {
+        if (capacity > SIZE_MAX / 2) return 0;
+        capacity *= 2;
+    }
+    if (current == 0 || capacity != current) {
+        return ec_memory_rehash(capacity);
+    }
+
+    if (ec_memory_tombstones > SIZE_MAX - needed_live) return 0;
+    size_t combined = needed_live + ec_memory_tombstones;
+    if (combined > ec_memory_occupancy_limit(current)) {
+        /* Live entries still fit; compact tombstones at the same capacity. */
+        return ec_memory_rehash(current);
+    }
+    if (ec_memory_tombstones > current / 4) {
+        return ec_memory_rehash(current);
+    }
+    return 1;
+}
+
+EC_RUNTIME_FN size_t ec_memory_find_slot(void *base) {
+    if (ec_memory_capacity == 0) return SIZE_MAX;
+    size_t mask = ec_memory_capacity - 1;
+    size_t index = ec_memory_hash(base) & mask;
+    for (size_t probe = 0; probe < ec_memory_capacity; probe++) {
+        if (ec_memory_slots[index].state == EC_MEMORY_EMPTY) return SIZE_MAX;
+        if (ec_memory_slots[index].state == EC_MEMORY_OCCUPIED &&
+            ec_memory_slots[index].record.base == base) {
+            return index;
+        }
+        index = (index + 1) & mask;
+    }
+    return SIZE_MAX;
+}
+
+/* Insert using capacity already prepared by ec_memory_prepare_capacity.
+   This function performs no allocation, rehash or fallible metadata step. */
+EC_RUNTIME_FN int ec_memory_insert_reserved(const ec_memory_record *record) {
+    if (ec_memory_capacity == 0) return 0;
+    if (ec_memory_length >= ec_memory_capacity) return 0;
+    size_t mask = ec_memory_capacity - 1;
+    size_t index = ec_memory_hash(record->base) & mask;
+    size_t tombstone = SIZE_MAX;
+    for (size_t probe = 0; probe < ec_memory_capacity; probe++) {
+        unsigned char state = ec_memory_slots[index].state;
+        if (state == EC_MEMORY_OCCUPIED) {
+            if (ec_memory_slots[index].record.base == record->base) return 0;
+        } else if (state == EC_MEMORY_TOMBSTONE) {
+            if (tombstone == SIZE_MAX) tombstone = index;
+        } else {
+            if (tombstone != SIZE_MAX) index = tombstone;
+            ec_memory_slots[index].record = *record;
+            ec_memory_slots[index].state = EC_MEMORY_OCCUPIED;
+            ec_memory_length++;
+            if (tombstone != SIZE_MAX) ec_memory_tombstones--;
+            return 1;
+        }
+        index = (index + 1) & mask;
+    }
+    if (tombstone != SIZE_MAX) {
+        ec_memory_slots[tombstone].record = *record;
+        ec_memory_slots[tombstone].state = EC_MEMORY_OCCUPIED;
+        ec_memory_length++;
+        ec_memory_tombstones--;
+        return 1;
+    }
+    return 0;
+}
+
+/* Retire a record without evaluating or copying its expired pointer value. */
+EC_RUNTIME_FN void ec_memory_remove_slot(size_t index) {
+    ec_memory_slots[index].record.base = NULL;
+    ec_memory_slots[index].record.size = 0;
+    ec_memory_slots[index].record.count = 0;
+    ec_memory_slots[index].record.element_size = 0;
+    ec_memory_slots[index].record.alignment = 0;
+    ec_memory_slots[index].record.type_identity = UINT64_C(0);
+    ec_memory_slots[index].record.type_name = NULL;
+    ec_memory_slots[index].record.file = NULL;
+    ec_memory_slots[index].record.line = 0;
+    ec_memory_slots[index].state = EC_MEMORY_TOMBSTONE;
+    ec_memory_length--;
+    ec_memory_tombstones++;
+}
+
+EC_RUNTIME_FN int ec_memory_total_requested(size_t *total_out) {
+    size_t total = 0;
+    for (size_t index = 0; index < ec_memory_capacity; index++) {
+        if (ec_memory_slots[index].state != EC_MEMORY_OCCUPIED) continue;
+        size_t size = ec_memory_slots[index].record.size;
+        if (size > SIZE_MAX - total) return 0;
+        total += size;
+    }
+    *total_out = total;
+    return 1;
+}
+
+#if defined(EC_DEBUG) && EC_DEBUG
+EC_RUNTIME_FN void ec_memory_report_leaks(void) {
+    if (ec_memory_length == 0) return;
+    size_t total = 0;
+    if (!ec_memory_total_requested(&total)) {
+        fprintf(stderr, "@LEAK_OVERFLOW@\n");
+    } else {
+        fprintf(stderr, "@LEAK_HEADER@\n", ec_memory_length, total);
+    }
+    size_t shown = 0;
+    for (size_t index = 0; index < ec_memory_capacity && shown < 8; index++) {
+        if (ec_memory_slots[index].state != EC_MEMORY_OCCUPIED) continue;
+        const ec_memory_record *record = &ec_memory_slots[index].record;
+        fprintf(stderr, "EC: %s:%d: %s[%zu] (%zu @BYTE_UNIT@)\n",
+                record->file, record->line, record->type_name,
+                record->count, record->size);
+        shown++;
+    }
+    if (ec_memory_length > shown) {
+        fprintf(stderr, "@LEAK_MORE@\n", ec_memory_length - shown);
+    }
+}
+#endif
+
+/* Native reallocation abstraction. Test builds may force move/same/fail. */
+EC_RUNTIME_FN void *ec_memory_native_reallocate(void *base, size_t size,
+                                                size_t old_size) {
+#if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
+    if (ec_memory_test_should_fail(EC_MEMORY_FAULT_USER_REALLOC)) return NULL;
+    if (ec_memory_test_realloc_mode == EC_MEMORY_TEST_REALLOC_FAIL) return NULL;
+    if (ec_memory_test_realloc_mode == EC_MEMORY_TEST_REALLOC_SAME &&
+        size <= old_size) {
+        return base;
+    }
+    if (ec_memory_test_realloc_mode == EC_MEMORY_TEST_REALLOC_MOVE) {
+        void *resized = malloc(size);
+        if (resized == NULL) return NULL;
+        size_t copied = size < old_size ? size : old_size;
+        unsigned char *destination = (unsigned char *)resized;
+        unsigned char *source = (unsigned char *)base;
+        for (size_t index = 0; index < copied; index++) {
+            destination[index] = source[index];
+        }
+        free(base);
+        return resized;
+    }
+#endif
+    (void)old_size;
+    return realloc(base, size);
+}
+
+EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
+                                       size_t alignment, uint64_t type_identity,
+                                       const char *type_name,
+                                       const char *file, int line) {
+    if (count < 0 || element_size == 0 || alignment > 8) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }
+    if (count == 0) return NULL;
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }
+    size_t size = (size_t)unsigned_count * element_size;
+    if (!ec_memory_prepare_capacity(1)) {
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }
+    void *base = NULL;
+    if (!ec_memory_test_should_fail(EC_MEMORY_FAULT_USER_ALLOC)) {
+        base = malloc(size);
+    }
+    if (base == NULL) return NULL;
+#if defined(EC_DEBUG) && EC_DEBUG
+    if (!ec_memory_atexit_registered) {
+        if (atexit(ec_memory_report_leaks) == 0) ec_memory_atexit_registered = 1;
+    }
+#endif
+    ec_memory_record record;
+    record.base = base;
+    record.size = size;
+    record.count = (size_t)unsigned_count;
+    record.element_size = element_size;
+    record.alignment = alignment;
+    record.type_identity = type_identity;
+    record.type_name = type_name;
+    record.file = file;
+    record.line = line;
+    if (!ec_memory_insert_reserved(&record)) {
+        free(base);
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }
+    return base;
+}
+
+EC_RUNTIME_FN void ec_memory_free(void *base, uint64_t type_identity,
+                                  const char *file, int line) {
+    if (base == NULL) return;
+    size_t index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX ||
+        ec_memory_slots[index].record.type_identity != type_identity) {
+        ec_runtime_fail(EC_R_INVALID_MEMORY_RELEASE, file, line);
+    }
+    void *owned = ec_memory_slots[index].record.base;
+    ec_memory_remove_slot(index);
+    free(owned);
+}
+
+EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
+                                         size_t element_size,
+                                         size_t alignment, uint64_t type_identity,
+                                         const char *type_name,
+                                         const char *file, int line) {
+    if (base == NULL) {
+        return ec_memory_allocate(count, element_size, alignment, type_identity,
+                                  type_name, file, line);
+    }
+    if (count < 0 || element_size == 0 || alignment > 8) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }
+    size_t index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX ||
+        ec_memory_slots[index].record.type_identity != type_identity) {
+        ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
+    }
+    if (count == 0) {
+        ec_memory_free(base, type_identity, file, line);
+        return NULL;
+    }
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    }
+    size_t size = (size_t)unsigned_count * element_size;
+
+    /* Preparation may rehash and relocate the record. Do not retain the slot
+       index or a pointer into the table across this operation. */
+    if (!ec_memory_prepare_capacity(1)) {
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }
+    index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX ||
+        ec_memory_slots[index].record.type_identity != type_identity) {
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }
+
+    /* Snapshot only metadata that remains valid after the native operation.
+       The original base pointer itself is not copied into the new record. */
+    size_t old_size = ec_memory_slots[index].record.size;
+    ec_memory_record snapshot = ec_memory_slots[index].record;
+
+    void *resized = ec_memory_native_reallocate(base, size, old_size);
+    if (resized == NULL) return NULL;
+
+    /* The original pointer is expired now. Retire by slot index only, then
+       register the newly returned valid pointer. No metadata allocation is
+       permitted here. */
+    ec_memory_remove_slot(index);
+    snapshot.base = resized;
+    snapshot.size = size;
+    snapshot.count = (size_t)unsigned_count;
+    snapshot.element_size = element_size;
+    snapshot.alignment = alignment;
+    snapshot.type_identity = type_identity;
+    snapshot.type_name = type_name;
+    snapshot.file = file;
+    snapshot.line = line;
+    if (!ec_memory_insert_reserved(&snapshot)) {
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+    }
+    return resized;
+}
+
+#if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
+EC_RUNTIME_FN int ec_memory_test_rehash(size_t capacity) {
+    return ec_memory_rehash(capacity);
+}
+
+EC_RUNTIME_FN int ec_memory_test_reserve(size_t extra) {
+    return ec_memory_prepare_capacity(extra);
+}
+
+EC_RUNTIME_FN int ec_memory_test_insert_sized(void *base, size_t size,
+                                              uint64_t type_identity,
+                                              const char *type_name) {
+    if (!ec_memory_prepare_capacity(1)) return 0;
+    ec_memory_record record;
+    record.base = base;
+    record.size = size;
+    record.count = size;
+    record.element_size = 1;
+    record.alignment = 1;
+    record.type_identity = type_identity;
+    record.type_name = type_name;
+    record.file = "test";
+    record.line = 1;
+    return ec_memory_insert_reserved(&record);
+}
+
+EC_RUNTIME_FN int ec_memory_test_insert(void *base, uint64_t type_identity,
+                                        const char *type_name) {
+    return ec_memory_test_insert_sized(base, 1, type_identity, type_name);
+}
+
+EC_RUNTIME_FN int ec_memory_test_remove(void *base) {
+    size_t index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX) return 0;
+    ec_memory_remove_slot(index);
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_memory_test_lookup(void *base) {
+    return ec_memory_find_slot(base) != SIZE_MAX;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_length(void) {
+    return ec_memory_length;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_tombstones(void) {
+    return ec_memory_tombstones;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_capacity(void) {
+    return ec_memory_capacity;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_hash(void *base) {
+    return ec_memory_hash(base);
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_slot(void *base) {
+    return ec_memory_find_slot(base);
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_size(void *base) {
+    size_t index = ec_memory_find_slot(base);
+    return index == SIZE_MAX ? SIZE_MAX : ec_memory_slots[index].record.size;
+}
+
+EC_RUNTIME_FN size_t ec_memory_test_count(void *base) {
+    size_t index = ec_memory_find_slot(base);
+    return index == SIZE_MAX ? SIZE_MAX : ec_memory_slots[index].record.count;
+}
+
+EC_RUNTIME_FN uint64_t ec_memory_test_identity(void *base) {
+    size_t index = ec_memory_find_slot(base);
+    return index == SIZE_MAX ? UINT64_C(0) : ec_memory_slots[index].record.type_identity;
+}
+
+EC_RUNTIME_FN int ec_memory_test_total(size_t *total_out) {
+    return ec_memory_total_requested(total_out);
+}
+
+EC_RUNTIME_FN int ec_memory_test_consistency(void) {
+    if (ec_memory_capacity == 0) {
+        return ec_memory_length == 0 && ec_memory_tombstones == 0;
+    }
+    if (!ec_memory_capacity_ok(ec_memory_capacity)) {
+        fprintf(stderr, "consistency: bad capacity %zu\n", ec_memory_capacity);
+        return 0;
+    }
+    size_t live = 0;
+    size_t tombstones = 0;
+    for (size_t index = 0; index < ec_memory_capacity; index++) {
+        if (ec_memory_slots[index].state == EC_MEMORY_OCCUPIED) {
+            live++;
+            const ec_memory_record *record = &ec_memory_slots[index].record;
+            if (record->base == NULL || record->size == 0 || record->count == 0 ||
+                record->element_size == 0 || record->alignment == 0 ||
+                record->type_identity == UINT64_C(0)) {
+                fprintf(stderr, "consistency: bad record at %zu\n", index);
+                return 0;
+            }
+            if (ec_memory_find_slot(record->base) != index) {
+                fprintf(stderr, "consistency: lookup mismatch at %zu\n", index);
+                return 0;
+            }
+            for (size_t other = 0; other < index; other++) {
+                if (ec_memory_slots[other].state == EC_MEMORY_OCCUPIED &&
+                    ec_memory_slots[other].record.base == record->base) {
+                    fprintf(stderr, "consistency: duplicate base at %zu/%zu\n",
+                            other, index);
+                    return 0;
+                }
+            }
+        } else if (ec_memory_slots[index].state == EC_MEMORY_TOMBSTONE) {
+            tombstones++;
+            if (ec_memory_slots[index].record.base != NULL) {
+                fprintf(stderr, "consistency: tombstone retains base\n");
+                return 0;
+            }
+        } else if (ec_memory_slots[index].state != EC_MEMORY_EMPTY) {
+            fprintf(stderr, "consistency: bad state at %zu\n", index);
+            return 0;
+        }
+    }
+    if (live != ec_memory_length || tombstones != ec_memory_tombstones) {
+        fprintf(stderr, "consistency: counts live=%zu/%zu tomb=%zu/%zu\n",
+                live, ec_memory_length, tombstones, ec_memory_tombstones);
+        return 0;
+    }
+    if (!ec_memory_combined_ok(ec_memory_capacity, live, tombstones)) {
+        fprintf(stderr, "consistency: occupancy live=%zu tomb=%zu cap=%zu\n",
+                live, tombstones, ec_memory_capacity);
+        return 0;
+    }
+    return 1;
+}
+#endif

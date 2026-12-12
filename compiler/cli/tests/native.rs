@@ -2559,27 +2559,10 @@ function main() {
 }
 
 #[test]
-fn memory_invalid_release_and_double_free_are_runtime_errors() {
+fn memory_invalid_release_is_a_runtime_error_preserving_valid_guarantees() {
     if !ensure_native() {
         return;
     }
-    let double_free = run_source(
-        "memory-double-free",
-        r#"@lang en;
-#include<memory.eh>
-function main() {
-    define Pointer<integer> value = MemoryAllocate<integer>(1);
-    MemoryFree(value);
-    MemoryFree(value);
-    return 0;
-}
-"#,
-    );
-    assert_eq!(double_free.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&double_free.stderr);
-    assert!(stderr.contains("E-R0013"), "{stderr}");
-    assert!(stderr.contains("program.e:6"), "{stderr}");
-
     let automatic = run_source(
         "memory-automatic-free",
         r#"@lang en;
@@ -2615,26 +2598,6 @@ function main() {
     assert_eq!(interior.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&interior.stderr);
     assert!(stderr.contains("E-R0013"), "{stderr}");
-
-    let release = run_source_with_profile(
-        "memory-double-free-release",
-        r#"@lang en;
-#include<memory.eh>
-function main() {
-    define Pointer<integer> value = MemoryAllocate<integer>(1);
-    MemoryFree(value);
-    MemoryFree(value);
-    return 0;
-}
-"#,
-        "--release",
-    );
-    assert_eq!(release.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&release.stderr).contains("E-R0013"),
-        "{}",
-        String::from_utf8_lossy(&release.stderr)
-    );
 }
 
 #[test]

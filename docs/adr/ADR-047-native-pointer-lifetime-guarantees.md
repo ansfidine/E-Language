@@ -23,7 +23,7 @@ cannot be a portable, universally guaranteed diagnostic mechanism.
 | Reallocation failure | Original allocation remains valid |
 | Successful reallocation | Returned pointer is the valid allocation handle |
 | Evaluation of expired pointer | Invalid program operation |
-| Double release through expired pointer | Best-effort detection only |
+| Double release through expired pointer | Not a portable guarantee; best-effort observation only |
 | Use after release | Not universally detectable |
 | Stale pointer after address reuse | Not guaranteed detectable |
 | Pointer comparison involving expired storage | Invalid program operation |
@@ -34,6 +34,9 @@ cannot be a portable, universally guaranteed diagnostic mechanism.
   types, reference counting, GC or hidden release.
 - Keep mandatory null checks active in debug and release.
 - Keep registry validation active in debug and release.
+- Expired-pointer double-release and expired-pointer reallocation are not
+  mandatory portable diagnostics. They may be retained only as clearly marked
+  platform observations outside mandatory tests.
 - Never claim that ASan/UBSan success proves complete temporal memory safety.
 - Document address reuse, interior pointers, dangling pointers and pointers
   escaping to native C as limitations.

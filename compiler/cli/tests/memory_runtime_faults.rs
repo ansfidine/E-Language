@@ -221,24 +221,34 @@ int main(void) {
     assert(ec_memory_test_lookup(synthetic(0x4000u)) == 1);
     assert(ec_memory_test_remove(synthetic(0x4000u)) == 1);
 
-    /* Registry growth failure keeps existing records and capacity intact. */
-    for (uintptr_t value = 0x5000u; value < 0x5000u + 12u * 8u; value += 8u) {
+    /* Fill to the combined occupancy limit, then force growth failure. */
+    size_t growth_count = 0;
+    for (;;) {
+        size_t capacity = ec_memory_test_capacity();
+        size_t limit = capacity - capacity / 4;
+        if (ec_memory_test_length() >= limit) break;
+        uintptr_t value = UINT64_C(0x5000) + growth_count * 8u;
         assert(ec_memory_test_insert(synthetic(value), UINT64_C(20), "growth") == 1);
+        growth_count++;
     }
-    assert(ec_memory_test_length() == 12);
+    assert(growth_count > 0);
     size_t capacity_before = ec_memory_test_capacity();
+    size_t length_before = ec_memory_test_length();
     ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
     assert(ec_memory_test_reserve(1) == 0);
     assert(ec_memory_test_capacity() == capacity_before);
-    assert(ec_memory_test_length() == 12);
-    assert(ec_memory_test_lookup(synthetic(0x5000u)) == 1);
-    assert(ec_memory_test_insert(synthetic(0x6000u), UINT64_C(21), "growth-ok") == 1);
+    assert(ec_memory_test_length() == length_before);
+    assert(ec_memory_test_lookup(synthetic(UINT64_C(0x5000))) == 1);
+    assert(ec_memory_test_consistency() == 1);
+    assert(ec_memory_test_insert(synthetic(UINT64_C(0x6000)), UINT64_C(21), "growth-ok") == 1);
     assert(ec_memory_test_capacity() > capacity_before);
-    for (uintptr_t value = 0x5000u; value < 0x5000u + 12u * 8u; value += 8u) {
+    for (size_t index = 0; index < growth_count; index++) {
+        uintptr_t value = UINT64_C(0x5000) + index * 8u;
         assert(ec_memory_test_remove(synthetic(value)) == 1);
     }
-    assert(ec_memory_test_remove(synthetic(0x6000u)) == 1);
+    assert(ec_memory_test_remove(synthetic(UINT64_C(0x6000))) == 1);
     assert(ec_memory_test_length() == 0);
+    assert(ec_memory_test_consistency() == 1);
 
     /* User allocation failure: null, no live record. */
     ec_memory_test_fail_next(EC_MEMORY_FAULT_USER_ALLOC, 1);
@@ -265,10 +275,10 @@ int main(void) {
     assert(ec_memory_test_length() == 0);
 
     /* Successful reallocation that may move storage preserves contents. */
-    void *moved = ec_memory_allocate(1, 4, 4, UINT64_C(32), "integer", "test", 1);
-    assert(moved != NULL);
-    *(int32_t *)moved = 7;
-    void *grown = ec_memory_reallocate(moved, 4096, 4, 4, UINT64_C(32),
+    void *grown_block = ec_memory_allocate(1, 4, 4, UINT64_C(32), "integer", "test", 1);
+    assert(grown_block != NULL);
+    *(int32_t *)grown_block = 7;
+    void *grown = ec_memory_reallocate(grown_block, 4096, 4, 4, UINT64_C(32),
                                        "integer", "test", 1);
     assert(grown != NULL);
     assert(*(int32_t *)grown == 7);
@@ -278,6 +288,197 @@ int main(void) {
     assert(ec_memory_test_identity(grown) == UINT64_C(32));
     ec_memory_free(grown, UINT64_C(32), "test", 1);
     assert(ec_memory_test_length() == 0);
+
+
+    /* Deterministic moving reallocation. Snapshot the old address as an
+       integer before the call; never evaluate the expired pointer after it. */
+    void *moving = ec_memory_allocate(2, 4, 4, UINT64_C(50), "integer", "test", 1);
+    assert(moving != NULL);
+    ((int32_t *)moving)[0] = 11;
+    ((int32_t *)moving)[1] = 12;
+    uintptr_t moving_address = (uintptr_t)moving;
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_MOVE);
+    void *moved = ec_memory_reallocate(moving, 4, 4, 4, UINT64_C(50),
+                                       "integer", "test", 1);
+    assert(moved != NULL);
+    assert((uintptr_t)moved != moving_address);
+    assert(((int32_t *)moved)[0] == 11);
+    assert(((int32_t *)moved)[1] == 12);
+    assert(ec_memory_test_lookup(moved) == 1);
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_free(moved, UINT64_C(50), "test", 1);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+    assert(ec_memory_test_consistency() == 1);
+
+    /* Deterministic same-address reallocation (same size). */
+    void *same = ec_memory_allocate(2, 4, 4, UINT64_C(51), "integer", "test", 1);
+    assert(same != NULL);
+    ((int32_t *)same)[0] = 21;
+    ((int32_t *)same)[1] = 22;
+    uintptr_t same_address = (uintptr_t)same;
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_SAME);
+    void *resame = ec_memory_reallocate(same, 2, 4, 4, UINT64_C(51),
+                                        "integer", "test", 1);
+    assert(resame != NULL);
+    assert((uintptr_t)resame == same_address);
+    assert(((int32_t *)resame)[0] == 21);
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_free(resame, UINT64_C(51), "test", 1);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+
+    /* Forced native reallocation failure preserves the original record. */
+    void *failure = ec_memory_allocate(1, 4, 4, UINT64_C(52), "integer", "test", 1);
+    assert(failure != NULL);
+    *(int32_t *)failure = 31;
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_FAIL);
+    assert(ec_memory_reallocate(failure, 4, 4, 4, UINT64_C(52),
+                                "integer", "test", 1) == NULL);
+    assert(*(int32_t *)failure == 31);
+    assert(ec_memory_test_lookup(failure) == 1);
+    assert(ec_memory_test_size(failure) == 4);
+    assert(ec_memory_test_count(failure) == 1);
+    assert(ec_memory_test_identity(failure) == UINT64_C(52));
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_free(failure, UINT64_C(52), "test", 1);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+
+    /* Successful reallocation performs no registry metadata allocation when
+       capacity is already sufficient. */
+    void *stable = ec_memory_allocate(1, 4, 4, UINT64_C(53), "integer", "test", 1);
+    assert(stable != NULL);
+    *(int32_t *)stable = 41;
+    size_t registry_before = ec_memory_test_registry_allocation_count();
+    void *stable_grown = ec_memory_reallocate(stable, 4, 4, 4, UINT64_C(53),
+                                              "integer", "test", 1);
+    assert(stable_grown != NULL);
+    assert(ec_memory_test_registry_allocation_count() == registry_before);
+    assert(*(int32_t *)stable_grown == 41);
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_free(stable_grown, UINT64_C(53), "test", 1);
+
+    /* Force registry compaction during reallocation preparation. The record
+       may move to a different slot; the runtime must reacquire it and keep
+       unrelated records intact. */
+    assert(ec_memory_test_rehash(16) == 1);
+    void *relocated = ec_memory_allocate(1, 4, 4, UINT64_C(54), "integer", "test", 1);
+    assert(relocated != NULL);
+    *(int32_t *)relocated = 51;
+    size_t relocated_slot = ec_memory_test_slot(relocated);
+    assert(relocated_slot != SIZE_MAX);
+    for (uintptr_t value = 0x9000u; value < 0x9000u + 8u * 8u; value += 8u) {
+        assert(ec_memory_test_insert(synthetic(value), UINT64_C(55), "tombstone") == 1);
+    }
+    for (uintptr_t value = 0x9000u; value < 0x9000u + 8u * 8u; value += 8u) {
+        assert(ec_memory_test_remove(synthetic(value)) == 1);
+    }
+    assert(ec_memory_test_tombstones() > 0);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_SAME);
+    void *relocated_again = ec_memory_reallocate(relocated, 1, 4, 4, UINT64_C(54),
+                                                 "integer", "test", 1);
+    assert(relocated_again != NULL);
+    assert(*(int32_t *)relocated_again == 51);
+    assert(ec_memory_test_lookup(relocated_again) == 1);
+    assert(ec_memory_test_tombstones() == 0);
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_free(relocated_again, UINT64_C(54), "test", 1);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+
+
+    /* Deterministic registry-record relocation during reallocation
+       preparation. Choose a larger power-of-two capacity whose mask changes
+       this allocation's slot, then verify the runtime reacquired the record. */
+    assert(ec_memory_test_rehash(16) == 1);
+    void *target = ec_memory_allocate(1, 4, 4, UINT64_C(56),
+                                      "integer", "relocate", 0);
+    assert(target != NULL);
+    size_t target_hash = ec_memory_test_hash(target);
+    size_t target_slot = ec_memory_test_slot(target);
+    assert(target_slot == (target_hash & 15u));
+    size_t relocation_capacity = 32;
+    while (relocation_capacity <= ((size_t)UINT64_C(1) << 20) &&
+           (target_hash & (relocation_capacity - 1)) == target_slot) {
+        relocation_capacity <<= 1;
+    }
+    assert(relocation_capacity <= ((size_t)UINT64_C(1) << 20));
+    ec_memory_test_force_rehash_next(relocation_capacity);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_SAME);
+    void *target_after = ec_memory_reallocate(target, 1, 4, 4, UINT64_C(56),
+                                              "integer", "relocate", 1);
+    assert(target_after != NULL);
+    assert(ec_memory_test_slot(target_after) != target_slot);
+    assert(ec_memory_test_slot(target_after) ==
+           (ec_memory_test_hash(target_after) & (relocation_capacity - 1)));
+    assert(ec_memory_test_consistency() == 1);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+    ec_memory_free(target_after, UINT64_C(56), "relocate", 1);
+    assert(ec_memory_test_consistency() == 1);
+
+    /* Fixed-seed randomized model: allocate, release and reallocate against
+       an independent reference table, checking registry invariants after
+       every operation. */
+    {
+        enum { SLOTS = 512, OPS = 4000 };
+        struct reference_entry {
+            void *base;
+            size_t count;
+            uint64_t identity;
+        } model[SLOTS];
+        size_t model_length = 0;
+        uint64_t state = UINT64_C(0x9e3779b97f4a7c15);
+        for (size_t operation = 0; operation < OPS; operation++) {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            unsigned action = (unsigned)(state % 4u);
+            if (action == 0 && model_length < SLOTS) {
+                size_t count = (size_t)((state >> 8) % 8u) + 1u;
+                void *base = ec_memory_allocate((int64_t)count, 4, 4,
+                                                UINT64_C(60), "integer",
+                                                "random", operation);
+                assert(base != NULL);
+                model[model_length].base = base;
+                model[model_length].count = count;
+                model[model_length].identity = UINT64_C(60);
+                model_length++;
+            } else if (action == 1 && model_length > 0) {
+                size_t index = (size_t)((state >> 16) % model_length);
+                ec_memory_free(model[index].base, model[index].identity,
+                               "random", operation);
+                model[index] = model[model_length - 1];
+                model_length--;
+            } else if (action == 2 && model_length > 0) {
+                size_t index = (size_t)((state >> 24) % model_length);
+                size_t count = (size_t)((state >> 32) % 8u) + 1u;
+                unsigned mode = (unsigned)((state >> 40) % 3u);
+                ec_memory_test_set_realloc_mode((int)mode);
+                void *resized = ec_memory_reallocate(
+                    model[index].base, (int64_t)count, 4, 4,
+                    model[index].identity, "integer", "random", operation);
+                ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+                if (resized != NULL) {
+                    model[index].base = resized;
+                    model[index].count = count;
+                }
+            } else if (model_length > 0) {
+                size_t index = (size_t)((state >> 48) % model_length);
+                assert(ec_memory_test_lookup(model[index].base) == 1);
+                assert(ec_memory_test_count(model[index].base) ==
+                       model[index].count);
+                assert(ec_memory_test_size(model[index].base) ==
+                       model[index].count * 4u);
+                assert(ec_memory_test_identity(model[index].base) ==
+                       model[index].identity);
+            }
+            assert(ec_memory_test_length() == model_length);
+            assert(ec_memory_test_consistency() == 1);
+        }
+        for (size_t index = 0; index < model_length; index++) {
+            ec_memory_free(model[index].base, model[index].identity,
+                           "random", 0);
+        }
+        assert(ec_memory_test_length() == 0);
+        assert(ec_memory_test_consistency() == 1);
+    }
 
     /* Thousands of live allocations exercise growth, collisions and removal. */
     enum { COUNT = 5000 };

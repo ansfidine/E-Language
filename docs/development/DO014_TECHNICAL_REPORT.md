@@ -305,7 +305,11 @@ Phase A local gates passed before Phase B implementation: formatting, clippy,
 ## 24. Phase A quality and CI results
 
 Phase A commit `a5b3239` passed the local acceptance gate: formatting, clippy,
-469 tests, workspace build and sanitizers. The final tri-platform run
+469 tests, workspace build and sanitizers. **The mandatory independent Phase A
+CI gate was not completed before subsequent DO014 implementation.** GitHub
+connectivity prevented the Phase-A-only run from being queued at that time; this
+is recorded as a process deviation, not hidden by later evidence. The final
+tri-platform run
 [`48822609713`](https://github.com/ansfidine/E-Language/actions/runs/48822609713)
 covers the same Phase A commits as ancestors of `d1f6516`. An independent
 Phase-A-only CI run could not be queued because GitHub connectivity failed at
@@ -598,7 +602,7 @@ created.
 ## 53. Exact final branch HEAD
 
 Final report head: `c6795e9` (DO014 technical report). The preceding
-implementation head is `d1f6516818a1bb5d3f42fdb04a8d7bbcdd5d0f76`
+implementation head is `d1f651645c4b774cae28fb1428961f7c78700f25`
 (`d1f6516`). A documentation-only evidence update follows this report and is
 verified by the latest branch run.
 

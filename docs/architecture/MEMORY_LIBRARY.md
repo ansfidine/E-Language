@@ -94,8 +94,10 @@ allocation, the programmer must update them explicitly.
 ## 6. Live-allocation registry
 
 The registry is an open-addressing hash table keyed by live base address. It is
-active in **debug and release** builds. Collisions use linear probing, deletion
-uses tombstones, and growth/compaction uses transactional rehashing. It stores:
+active in **debug and release** builds. Combined live-records plus tombstones are
+kept at or below 75% of a power-of-two capacity. Collisions use bounded linear
+probing, deletion uses tombstones, and growth/compaction uses transactional
+rehashing. Reserved insertion never allocates metadata. It stores:
 
 - base address;
 - requested byte size;
@@ -110,9 +112,11 @@ count limit is introduced. The registry is raw-address bookkeeping, not a
 complete temporal-safety system.
 
 Metadata preparation required before reallocation happens before the native
-`realloc`; a successful reallocation therefore updates the table without a new
-fallible metadata allocation after the old allocation has ceased to exist.
-Failed native reallocation leaves the original record untouched.
+`realloc`; the record is reacquired after any rehash, and all potentially
+fallible metadata work completes before the native operation. A successful
+reallocation retires the old slot by index without evaluating the expired
+pointer, then inserts the newly returned valid pointer without allocation.
+Failed native reallocation leaves the original record and contents untouched.
 
 Test-only generated-C fault injection (`EC_MEMORY_TEST_FAULTS`) deterministically
 exercises registry growth, rehash, user allocation and user reallocation

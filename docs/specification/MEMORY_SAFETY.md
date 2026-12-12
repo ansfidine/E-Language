@@ -65,7 +65,7 @@ instrumentation**, not a portable temporal-safety guarantee.
 | Reallocation failure | Original allocation remains valid |
 | Successful reallocation | Returned pointer is the valid handle |
 | Evaluation of an expired pointer | Invalid program operation |
-| Double release through expired pointer | Best-effort detection only |
+| Double release through expired pointer | Not a portable guarantee; best-effort observation only |
 | Use after release | Not universally detectable |
 | Stale pointer after address reuse | Not guaranteed detectable |
 | Pointer comparison with expired storage | Invalid program operation |
@@ -81,8 +81,12 @@ release. Sanitizer success does not prove complete temporal memory safety.
   errors, never wrapped into a smaller allocation.
 - Allocation failure returns null; storage is uninitialized.
 - `MemoryFree(null)` is a no-op.
-- Double free, interior release and release of automatic storage are rejected
-  by the registry or at compile time.
+- Interior release and release of automatic storage are rejected by the
+  registry or at compile time while the underlying pointer is still valid.
+  Double release through an expired pointer is **not** a portable guarantee.
+- The registry enforces combined live+tombstone occupancy at or below 75% of
+  power-of-two capacity and performs reallocation metadata preparation before
+  native `realloc`.
 - Reallocation failure preserves the original allocation in the registry.
 - The registry is active in debug and release.
 
