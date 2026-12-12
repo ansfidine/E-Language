@@ -2,7 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.6 — DO012 contextual null pointers and mandatory runtime checks implemented (pre-alpha).
+**Status:** Draft v0.7 — DO017 modular structures, restricted dynamic arrays and
+extended typed memory implemented (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -521,3 +522,56 @@ references them where behavior is not frozen. No implementation may resolve an
   and the tests — in the same change.
 - Approved decisions are recorded as ADRs (`docs/adr/`).
 - Rejected designs are documented in the ADR that supersedes them.
+
+
+## DO017 additions — modules, public structures, dynamic arrays and memory
+
+### Project-local modules
+
+Quoted imports (`#inclure "x.eh"` / `#include "x.eh"`) load semantic module
+contracts. Every source is canonicalized, contained in the root source
+directory and classified before loading. Automatic sibling `.eh` → `.e`
+discovery is approved. Headers declare typed functions and public nominal
+structures; implementation-only functions and structures remain private.
+
+Dependencies are deduplicated, cycle-checked, depth-checked and processed
+dependency-first. Header dependencies and implementation-only dependencies are
+tracked separately; implementation imports do not silently satisfy public
+header contracts.
+
+### Public structures
+
+```c
+@lang fr;
+structure Point { entier x; entier y; }
+fonction Point creerPoint(entier x, entier y);
+```
+
+```c
+@lang en;
+struct Point { integer x; integer y; }
+function Point createPoint(integer x, integer y);
+```
+
+The defining module owns the nominal identity. Importers reuse the exact
+`TypeId`; same-name structures in different modules remain distinct. Recursive
+relationships through typed pointers are supported. Duplicate definitions,
+ambiguous imported type names, inaccessible public types and recursive by-value
+layouts are rejected. Header constants, aliases, re-exports and cross-module
+forward declarations remain pending.
+
+### Dynamic arrays
+
+`DynamicArray<T>` / `TableauDynamique<T>` is a restricted ELib collection
+abstraction imported through `collection.eh`. It is not a general user generic.
+The approved operations are create, append, length, capacity, resize and free.
+See `DYNAMIC_ARRAYS.md` for the complete contract, descriptor restrictions,
+bounds, growth and pending decisions.
+
+### Extended memory operations
+
+`elib.memory` adds typed `MemorySize`, `MemoryCopy`, `MemoryMove` and
+`MemoryFill`. They operate on exact registered allocation bases with typed
+element offsets/counts, checked ranges and controlled diagnostics. Null and
+zero-count behavior, return conventions and pointer-containing element support
+remain pending. See `MEMORY_SAFETY.md` and `MEMORY_LIBRARY.md`.

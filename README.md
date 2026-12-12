@@ -30,8 +30,9 @@ concepts to learn.
 > indexing, checked simplified range iteration (`boucle`/`loop`), contextual null
 > pointers (`nul`/`null`) with mandatory dereference checks, explicit dynamic
 > memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate),
-> multi-file project modules with typed headers and mixed French/English sources,
-> and the integer ELib Prelude.
+> multi-file project modules with typed headers and public nominal structures,
+> restricted dynamic arrays via `collection.eh`, typed extended memory operations,
+> mixed French/English sources, and the integer ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
 > Switch statements, dynamic arrays, unions/enums, dynamic strings, file I/O,
@@ -70,6 +71,93 @@ The implementation file `calculation.e` is discovered from the header stem.
 Duplicate imports are idempotent, unsupported cycles are diagnosed, and French
 and English modules can be mixed without translating user-defined identifiers.
 Complete projects live under `examples/modular/`.
+
+### Public structures
+
+```c
+@lang fr;
+structure Point { entier x; entier y; }
+fonction Point creerPoint(entier x, entier y);
+```
+
+```c
+@lang en;
+struct Point { integer x; integer y; }
+function Point createPoint(integer x, integer y);
+```
+
+```c
+typedef struct Point { int32_t x; int32_t y; } Point;
+Point createPoint(int32_t x, int32_t y);
+```
+
+The defining module owns the nominal type identity. Importers share it, while
+same-name structures in different modules remain distinct.
+
+### Dynamic arrays
+
+```c
+@lang fr;
+#inclure<collection.eh>
+fonction principal() {
+    definir TableauDynamique<entier> nombres = TableauCreer<entier>(0);
+    si (non TableauAjouter(PointeurAdresse(nombres), 10)) {
+        TableauLiberer(PointeurAdresse(nombres));
+        returner 1;
+    }
+    afficher nombres[0];
+    TableauLiberer(PointeurAdresse(nombres));
+    returner 0;
+}
+```
+
+```c
+@lang en;
+#include<collection.eh>
+function main() {
+    define DynamicArray<integer> numbers = ArrayCreate<integer>(0);
+    if (not ArrayAppend(PointerAddress(numbers), 10)) {
+        ArrayFree(PointerAddress(numbers));
+        return 1;
+    }
+    display numbers[0];
+    ArrayFree(PointerAddress(numbers));
+    return 0;
+}
+```
+
+```c
+DynamicArray numbers = {0};
+if (!array_append(&numbers, 10)) {
+    array_free(&numbers);
+    return 1;
+}
+printf("%" PRId32 "\n", numbers.data[0]);
+array_free(&numbers);
+```
+
+Descriptors use logical length versus capacity, checked growth, explicit
+release and logical bounds checks. Descriptor copying is rejected. Full rules:
+[dynamic arrays](docs/specification/DYNAMIC_ARRAYS.md).
+
+### Extended memory
+
+```c
+MemoryFill(buffer, 0, count, 5);
+MemoryCopy(destination, 0, source, 0, count);
+MemoryMove(destination, 1, destination, 0, count - 1);
+display MemorySize(destination);
+```
+
+```c
+MemoireRemplir(tampon, 0, nombre, 5);
+MemoireCopier(destination, 0, source, 0, nombre);
+MemoireDeplacer(destination, 1, destination, 0, nombre - 1);
+afficher MemoireTaille(destination);
+```
+
+Typed size/copy/move/fill require explicit `memory.eh`/`memoire.eh` and use
+registered allocation bases, checked ranges and controlled runtime diagnostics.
 
 ## Philosophy
 
@@ -214,10 +302,12 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [DO014 technical report](docs/development/DO014_TECHNICAL_REPORT.md) | Recursive structures, pointer fields, canonical identities, hash registry and evidence |
 | [DO015 technical report](docs/development/DO015_TECHNICAL_REPORT.md) | Registry corrections, checked heap indexing, pointer arrays and evidence |
 | [DO016 technical report](docs/development/DO016_TECHNICAL_REPORT.md) | Modular compilation, headers, cross-module identities, effects and evidence |
+| [DO017 technical report](docs/development/DO017_TECHNICAL_REPORT.md) | Audit corrections, public structures, dynamic arrays, extended memory and evidence |
+| [Dynamic array and memory guide](docs/specification/DYNAMIC_ARRAYS.md) | Collection contract, descriptor rules, bounds, growth and extended memory |
 | [Modular programming guide](docs/development/MODULAR_PROGRAMMING.md) | Creating headers, implementations, mixed-language projects and troubleshooting |
 | [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Original typed allocation, release and owner-gate proposal (historical) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…060; mixed accepted/pending status is recorded per ADR) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…067; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -292,14 +382,15 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 ## Current limitations
 
-Not yet implemented: switch statements, bitwise/shift operators, dynamic
-arrays/VLAs, unions/enums/aliases, dynamic strings, file I/O, package management
-and dependency downloading, unrestricted pointer
+Not yet implemented: switch statements, bitwise/shift operators, VLAs,
+unions/enums/aliases, dynamic strings, file I/O, package management and
+dependency downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
-pointer-lifetime analysis, overloads, general generics, debugger and package
-manager. Project-local `.eh` modules and standard ELib module resolution **are**
-implemented. Null pointers, mandatory null dereference checks, typed pointer fields,
+pointer-lifetime analysis, overloads, general user generics, debugger and
+package manager. Project-local `.eh` modules, public header structures,
+restricted `DynamicArray<T>` collections and extended typed memory operations
+**are** implemented. Null pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**
 implemented. Direct and block-scoped local-address escapes are

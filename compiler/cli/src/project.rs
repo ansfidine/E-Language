@@ -1090,6 +1090,30 @@ mod audit_tests {
     }
 
     #[test]
+    fn cached_dependencies_cannot_hide_an_excessively_deep_path() {
+        let project = TestProject::new("cached-depth");
+        project.write(
+            "main.e",
+            "@lang en;\n#include \"a.eh\"\n#include \"b.eh\"\nfunction main() { return 0; }\n",
+        );
+        project.write("a.eh", "@lang en;\n#include \"c.eh\"\n");
+        project.write("b.eh", "@lang en;\n#include \"d.eh\"\n");
+        project.write("c.eh", "@lang en;\n#include \"f.eh\"\n");
+        project.write("d.eh", "@lang en;\n#include \"e.eh\"\n");
+        project.write("e.eh", "@lang en;\n#include \"c.eh\"\n");
+        project.write("f.eh", "@lang en;\n#include \"g.eh\"\n");
+        project.write("g.eh", "@lang en;\n");
+        // The shallow A path reaches G at depth 4. The B -> D -> E -> C path
+        // is still valid at depth 4, but C -> F -> G would reach depth 6 when
+        // the previously cached subgraph is accounted for.
+        let rejected = ProjectLimits {
+            import_depth: 5,
+            ..limits()
+        };
+        assert_eq!(load_code(&project, rejected), Some("E-M0017"));
+    }
+
+    #[test]
     fn project_resource_limits_are_enforced_with_checked_codes() {
         let project = TestProject::new("limits");
         project.write("main.e", "@lang en;\nfunction main() { return 0; }\n");

@@ -53,7 +53,7 @@ path_char           = ? any character except ">" and newline, non-empty after tr
 
 (* ------------------------------ Types -------------------------------- *)
 
-type                = primitive_type | pointer_type | named_type ;
+type                = primitive_type | pointer_type | generic_type | named_type ;
 
 primitive_type      = "entier"    | "integer"
                     | "decimal"   | "double"
@@ -66,6 +66,8 @@ primitive_type      = "entier"    | "integer"
                     | "long" ;                                (* APPROVED names *)
 
 pointer_type        = ( "Pointeur" | "Pointer" ), "<", type, ">" ;
+generic_type        = identifier, "<", [ type, { ",", type } ], ">" ;
+   (* DO017: only TableauDynamique/DynamicArray is semantically accepted. *)
                                                               (* APPROVED *)
 
 named_type          = identifier ;                            (* M07: structure name *)
@@ -273,3 +275,12 @@ line_comment         = "//", { ? any character except newline ? } ;
 block_comment        = "/*", { ? any character ? }, "*/" ;    (* PROPOSED; ADR-009 *)
 
 (* `block_comment` does not nest; an unterminated block comment is an error. *)
+
+
+(* DO017 extended memory calls use ordinary call syntax:
+     MemoireTaille(pointeur)
+     MemoireCopier(destination, decalageDestination, source, decalageSource, nombre)
+     MemoireDeplacer(destination, decalageDestination, source, decalageSource, nombre)
+     MemoireRemplir(destination, decalage, nombre, valeur)
+   The English spellings are MemorySize, MemoryCopy, MemoryMove, MemoryFill.
+   These are ELib API names, not keywords. *)

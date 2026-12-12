@@ -1,4 +1,4 @@
-# E Language Memory Model — Implemented through DO013
+# E Language Memory Model — Implemented through DO017
 
 **Status:** Owner-approved direction. Automatic storage, aggregate values,
 ordinary pointers, null-pointer semantics, explicit dynamic allocation,
@@ -112,7 +112,8 @@ and inequality, arguments and returns:
 - pointer fields are implemented with explicit initialization; implicit
   pointer-field defaults remain rejected.
 - fixed-size pointer arrays are implemented with explicit initialization and
-  shallow copies; dynamic arrays remain deferred.
+  shallow copies; restricted dynamic arrays are implemented with explicit
+  release and no descriptor copying.
 
 ## 7. Failure and diagnostics
 
@@ -146,8 +147,20 @@ not a C language guarantee; pointers escaping to C may bypass its visibility.
 No tracing GC, no automatic heap allocation, no implicit deep copy, no
 unchecked allocation arithmetic, no silent ownership transfer, and no promise
 of complete invalid-access detection with ordinary native pointers.
-Unrestricted pointer arithmetic, pointer ordering, subtraction, dynamic arrays,
-array decay, general interior-pointer indexing, general pointer equality,
-generics, ownership/borrowing types,
-`MemorySize/Copy/Move/Fill`, FFI, packages, file I/O, OOP and E Studio remain
-deferred.
+Unrestricted pointer arithmetic, pointer ordering, subtraction, array decay,
+general interior-pointer indexing, general pointer equality, general user
+generics, ownership/borrowing types, pointer-valued collection elements, FFI,
+packages, file I/O, OOP and E Studio remain deferred. Restricted dynamic arrays
+and typed size/copy/move/fill are implemented in DO017.
+
+
+## DO017 collection descriptors
+
+A dynamic-array descriptor is a restricted native value containing a typed data
+pointer, logical length and allocated capacity. It is not an ordinary structure:
+fields are inaccessible, copying is rejected, mutation uses explicit typed
+pointer access and release is explicit. Backing storage is registered through
+the same memory runtime with the canonical element identity, so allocation,
+indexing, reallocation, size queries, copy/move/fill and release share one
+registry. Growth and failure-atomic descriptor updates are documented in
+ADR-066 and `docs/specification/DYNAMIC_ARRAYS.md`.

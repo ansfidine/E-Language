@@ -58,7 +58,8 @@ adjusted through project governance.
 | DO013 | Nullness hardening, typed `elib.memory` allocation/release/reallocation, live registry and debug leak reporting | **Implemented and locally verified**; tri-platform CI green (`48760684468`); independent review pending (Development Order 013) |
 | DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48824524957`); independent review pending (Development Order 014) |
 | DO015 | Registry transaction corrections, checked heap-pointer indexing, fixed pointer arrays and reference programs | **Implemented and locally verified**; Phase A CI green (`48919780139`); feature CI green (`48921159921`) and report CI green (`48921256725`); independent review pending (Development Order 015) |
-| DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; Phase A CI green (`48925398241`); feature CI green (`48930054032`); report CI green (`48930355570`); final evidence CI green (`48930846432`); independent review pending (Development Order 016) |
+| DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; Phase A CI green (`48925398241`); feature CI green (`48930054032`); report CI green (`48930355570`); final evidence CI green (`48930846432`); independently accepted with findings (Development Order 016) |
+| DO017 | Seven DO016 audit corrections, public modular structures, restricted bilingual dynamic arrays, extended typed memory operations and reference projects | **Implemented and locally verified**; Phase A, Gate B, Gate C and Gate D CI green; final integration/report CI pending; independent review pending (Development Order 017) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -160,10 +161,12 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Independent review of DO016 aggregate invalidation, modular resolution,
-   canonical identities, cross-module effects and native output.
-2. Push `feature/do016-modular-compilation` and verify tri-platform CI on the
-   final commit; no merge without explicit authorization.
+1. Independently review DO017 audit corrections, public structure identity,
+   collection descriptor restrictions and extended memory contracts.
+2. Approve or revise pending contracts: nonzero capacity creation, exact
+   collection/memory signatures, descriptor pointer policies, pointer-valued
+   collection elements, stable element addresses, zero/null memory behavior and
+   initialization guarantees.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
-4. Resolve pending public module policies: header structures/constants/aliases,
-   visibility/re-export, package metadata and separate `.eo` compilation.
+4. Keep general user generics, header constants/aliases, package metadata,
+   cross-module forward declarations and separate `.eo` compilation deferred.

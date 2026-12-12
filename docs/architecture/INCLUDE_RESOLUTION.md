@@ -1,6 +1,6 @@
 # Include and Module Resolution — Proposal
 
-**Status:** Foundational modular resolution implemented in DO016. Quoted local
+**Status:** Modular resolution hardened in DO017. Quoted local
 `.eh` imports, typed header declarations, sibling implementation discovery,
 dependency deduplication, cycle diagnostics, standard ELib resolution and
 multi-file native compilation are implemented. Packages, manifests, remote
@@ -120,3 +120,21 @@ explicit standard library; basic programs and arithmetic do not require it.
 | Circular/duplicate handling | **Implemented**: duplicates idempotent, cycles `E-M0010` |
 | Path-traversal protection | **Implemented**: canonical containment within the project root (`E-M0012`) |
 | Package versioning | **Deferred** |
+
+
+## DO017 hardening
+
+Every loaded source now passes centralized canonical containment and extension
+classification, including automatic root headers and sibling implementations.
+Dependency traversal uses unvisited/visiting/completed states and keeps the real
+chain for diagnostics. Cycles are rejected during traversal and independently
+by topological sorting. Valid diamonds remain accepted.
+
+Depth is the number of dependency edges from the root; cached dependencies are
+included in a reverse-topological longest-path validation, so a short-path load
+cannot hide a deeper alternate path. The internal default is 64 edges.
+
+Cumulative limits cover files, source bytes, tokens, declarations, import edges,
+loader diagnostics, semantic function declarations, nominal structures and
+generated C. Header and implementation dependency lists are tracked separately;
+implementation-only imports never satisfy public header contracts.

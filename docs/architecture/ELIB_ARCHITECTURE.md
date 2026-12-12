@@ -235,3 +235,13 @@ are added progressively; no empty placeholder implementations.
 | Custom library build selection | **Proposed** |
 | Native dependency resolution | **Implemented** (M05) |
 | Prelude bootstrap | **Implemented** (M05; metadata validation + typed HIR lowering) |
+
+
+## DO017 standard modules
+
+`elib.memory` now implements seven exports: allocate, free, reallocate, size,
+copy, move and fill. `elib.collection` is the second registered standard module.
+Both are compiler-assisted native modules with one bilingual contract, one
+canonical identity and one shared runtime. Collection names remain ordinary
+library identifiers; there is no global collection keyword and no general
+user-defined generic registry.

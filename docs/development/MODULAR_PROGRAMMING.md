@@ -20,8 +20,9 @@ fonction entier carre(entier valeur);
 fonction entier cube(entier valeur);
 ```
 
-Headers contain typed function declarations and imports. Function bodies and
-public structure declarations in headers are rejected in DO016.
+Headers contain typed function declarations, public nominal structures and
+imports. Function bodies are rejected. Header dependencies must be declared by
+the header itself; implementation-only imports do not satisfy public contracts.
 
 ## 2. Implement the functions
 
@@ -176,3 +177,41 @@ manifest policies require owner approval.
 - `examples/modular/en/project/` (three modules, shared dependencies, private
   helper, duplicate imports)
 - `examples/reference/c17/modular/`
+
+
+## Public structures
+
+```c
+@lang fr;
+structure Point { entier x; entier y; }
+fonction Point creerPoint(entier x, entier y);
+```
+
+```c
+@lang en;
+struct Point { integer x; integer y; }
+function Point createPoint(integer x, integer y);
+```
+
+The defining module owns the nominal identity. Importers share the same
+canonical type; same-name structures in different modules remain distinct.
+Implementation structures stay private.
+
+## Collection descriptors across modules
+
+A descriptor cannot be passed by value. Use the approved mutable-reference form:
+
+```c
+function boolean appendValue(Pointer<DynamicArray<integer>> values, integer value) {
+    return ArrayAppend(values, value);
+}
+```
+
+```c
+fonction booleen ajouterValeur(Pointeur<TableauDynamique<entier>> valeurs, entier valeur) {
+    returner TableauAjouter(valeurs, valeur);
+}
+```
+
+`PointerAddress(descriptor)` may be passed to such a parameter. Descriptor
+copying, by-value signatures, fields and fixed arrays remain rejected.

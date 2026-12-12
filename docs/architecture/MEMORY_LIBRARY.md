@@ -1,8 +1,9 @@
-# ELib Memory Library — `elib.memory` (DO013)
+# ELib Memory Library — `elib.memory` (DO017)
 
-**Status:** Implemented in DO013 for the approved subset. The public names are
-ELib library exports, **not** lexer keywords. French `memoire.eh` and English
-`memory.eh` resolve to one canonical module and one shared native runtime.
+**Status:** Implemented through DO017 for the approved subset. The public names
+are ELib library exports, **not** lexer keywords. French `memoire.eh` and
+English `memory.eh` resolve to one canonical module and one shared native
+runtime.
 
 ## 1. Canonical module and headers
 
@@ -177,10 +178,11 @@ The registry does **not** guarantee complete detection of:
 - data races or thread safety;
 - ownership correctness.
 
-Pointer fields, pointer arrays, pointer arithmetic/indexing, dynamic arrays,
-array decay, implicit pointer initialization, general pointer equality,
-generics, ownership/borrowing types, GC, `MemorySize/Copy/Move/Fill`, FFI,
-packages, file I/O, OOP and E Studio remain deferred.
+Pointer fields, pointer arrays, pointer arithmetic/indexing, array decay,
+implicit pointer initialization, general pointer equality, general user
+generics, ownership/borrowing types, GC, pointer-containing extended-memory
+elements, FFI, packages, file I/O, OOP and E Studio remain deferred. Restricted
+dynamic arrays and `MemorySize/Copy/Move/Fill` are implemented in DO017.
 
 ## 11. Examples
 
@@ -190,3 +192,17 @@ packages, file I/O, OOP and E Studio remain deferred.
   hand-written documentation, not generated C17)
 
 Generated C17 is obtained with `ec translate --to c` and is a separate artifact.
+
+
+## DO017 extended operations
+
+The authoritative contract is `elib/memory/module.toml`. The added exports are
+`MemoireTaille`/`MemorySize`, `MemoireCopier`/`MemoryCopy`,
+`MemoireDeplacer`/`MemoryMove` and `MemoireRemplir`/`MemoryFill`.
+
+They use exact registered allocation bases, canonical element identity,
+element size and alignment. Offsets and counts are signed 64-bit element units.
+Validation precedes destination modification; copy rejects overlap, move
+permits it, and fill performs typed assignment. The shared runtime reports
+`E-R0021`–`E-R0025` for invalid queries, unrepresentable sizes, invalid ranges,
+overlap and base/type/layout mismatches.

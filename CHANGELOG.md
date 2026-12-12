@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 017 (modular stabilization, dynamic arrays and extended memory)
+
+### Added
+
+- Public nominal structures in project headers with canonical cross-module type
+  identity, private implementation structures and header dependency isolation.
+- `elib.collection` with bilingual `TableauDynamique`/`DynamicArray` and the
+  approved create/append/length/capacity/resize/free operations.
+- Checked geometric growth, logical-length bounds, failure-atomic descriptor
+  updates, explicit descriptor-pointer mutation and descriptor-copy rejection.
+- `elib.memory` `MemorySize`, `MemoryCopy`, `MemoryMove` and `MemoryFill` with
+  typed registered bases, checked ranges, overlap rules and typed fill.
+- French, English and mixed-language public-structure and dynamic-array
+  reference projects with traditional C17 equivalents.
+- Deterministic collection and extended-memory runtime harnesses and ASan/UBSan
+  coverage.
+
+### Fixed
+
+- Canonical containment now validates automatic root headers and sibling
+  implementations, including symbolic-link targets.
+- Module cycles use explicit visiting/completed states; topological sorting
+  independently rejects cyclic graphs.
+- Module diagnostics `E-M0010`–`E-M0025` are bilingual and follow the root
+  language.
+- Import depth counts one edge per dependency and validates cached subgraphs.
+- Header and implementation dependency graphs are tracked separately.
+- Project-wide token, declaration, edge, diagnostic, semantic and generated-C
+  limits use checked arithmetic.
+- Transitive function effects cover recursion, imports and argument-order
+  invalidation (`E-T0065`).
+
+### Verified
+
+- 575 tests pass, including 130 native execution tests; formatting, clippy,
+  workspace build, sanitizers and all reference projects pass locally.
+- Phase A/Gate B/Gate C/Gate D tri-platform CI green.
+
 ## [Unreleased] — Development Order 016 (modular compilation and memory correctness)
 
 ### Added

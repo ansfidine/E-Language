@@ -211,3 +211,13 @@ C FFI boundary.
 | Pointer arithmetic, ordering, casts, general pointer equality, dynamic allocation | Not implemented |
 | Array element/field address-of, pointer arithmetic over aggregates | Deferred (M07) |
 | Branch-sensitive/arbitrary indirect escape, general lifetime safety | Not proven; no safety claim |
+
+
+## DO017 typed descriptor pointers
+
+`Pointer<DynamicArray<T>>` / `Pointeur<TableauDynamique<T>>` is the restricted
+mutable-reference form for collection operations. It may be a function
+parameter or local pointer, but descriptors themselves cannot be passed or
+returned by value. `PointerAddress(descriptor)` is permitted only for approved
+mutable collection operations or initialization/passing of a descriptor
+pointer. Persistent addresses of dynamic-array elements are rejected.

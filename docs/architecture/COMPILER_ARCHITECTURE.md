@@ -1,9 +1,11 @@
-# Compiler Architecture — v0.1
+# Compiler Architecture — v0.2
 
-**Status:** Describes the implemented compiler through M06 for the approved
-pre-alpha subset: front end, typed HIR (including structured control flow),
-deterministic C17 backend, checked runtime, native toolchain invocation and
-native tests. Arrays/structures/dynamic strings/file I/O remain deferred.
+**Status:** Describes the implemented compiler through DO017: modular loader,
+bilingual front end, typed HIR (including public structures, restricted dynamic
+arrays and extended memory), conservative function effects, deterministic C17
+backend, checked runtime, native toolchain invocation and native tests. General
+user generics, dynamic strings, file I/O, packages and separate object
+compilation remain deferred.
 
 ## 1. Principles
 
@@ -410,3 +412,15 @@ plus expected diagnostics (Master Specification §17).
 - Generated identifiers are sanitized and symbol-ID-suffixed to avoid C
   keywords, library symbols and runtime-helper collisions.
 - No credentials in the repository; CI has no secrets for this stage.
+
+
+## DO017 pipeline extensions
+
+The pipeline remains one semantic project and one C17 translation unit. New
+stages include centralized project-source validation, explicit module cycle and
+depth states, separate header/implementation dependency graphs, public header
+structure linking, restricted collection typing, extended memory operations and
+a conservative transitive function-effect fixed point. The effect pass runs on
+typed HIR after all function bodies and rechecks invalidation-sensitive
+evaluation positions. Collection descriptors use per-element canonical
+`DynamicArray<T>` type IDs but one native descriptor/runtime representation.

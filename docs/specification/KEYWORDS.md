@@ -219,10 +219,10 @@ them. They are excluded from capitalization suggestions.
 | `MemoireAllouer` | `MemoryAllocate` | library API: memory allocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
 | `MemoireReallouer` | `MemoryReallocate` | library API: memory reallocate | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
 | `MemoireLiberer` | `MemoryFree` | library API: memory free | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; imported by the implemented `elib.memory` module. |
-| `MemoireTaille` | `MemorySize` | library API: memory size | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
-| `MemoireCopier` | `MemoryCopy` | library API: memory copy | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
-| `MemoireDeplacer` | `MemoryMove` | library API: memory move | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
-| `MemoireRemplir` | `MemoryFill` | library API: memory fill | approved ELib API | future | proposed keyword | DO013 | Not a language keyword; ordinary identifier; deferred, not exported by the DO013 `elib.memory` subset. |
+| `MemoireTaille` | `MemorySize` | library API: memory size | approved ELib API | implemented | ELib API | DO017 | Not a language keyword; ordinary identifier exported by `elib.memory`. |
+| `MemoireCopier` | `MemoryCopy` | library API: memory copy | approved ELib API | implemented | ELib API | DO017 | Not a language keyword; ordinary identifier exported by `elib.memory`. |
+| `MemoireDeplacer` | `MemoryMove` | library API: memory move | approved ELib API | implemented | ELib API | DO017 | Not a language keyword; ordinary identifier exported by `elib.memory`. |
+| `MemoireRemplir` | `MemoryFill` | library API: memory fill | approved ELib API | implemented | ELib API | DO017 | Not a language keyword; ordinary identifier exported by `elib.memory`. |
 
 ## 10. Directives — approved syntax, not keyword tokens
 
@@ -247,3 +247,14 @@ them. They are excluded from capitalization suggestions.
    explicit owner approval and an ADR.
 7. Adding a globally reserved keyword requires owner approval and a grammar
    update; contextual words must not silently become global keywords.
+
+
+## DO017 collection vocabulary
+
+`TableauDynamique`/`DynamicArray` and `TableauCreer`/`ArrayCreate`,
+`TableauAjouter`/`ArrayAppend`, `TableauTaille`/`ArrayLength`,
+`TableauCapacite`/`ArrayCapacity`, `TableauRedimensionner`/`ArrayResize` and
+`TableauLiberer`/`ArrayFree` are ELib collection API names, not lexer keywords.
+They require an explicit `collection.eh` import. `DynamicArray<T>` /
+`TableauDynamique<T>` is the only accepted restricted generic type; other
+generic applications are rejected.

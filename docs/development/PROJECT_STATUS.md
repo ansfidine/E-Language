@@ -1,10 +1,10 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/do016-modular-compilation` from
-`6e73084` (DO015 implementation; DO014 implementation; DO013 implementation;
-DO012 implementation `1a0dc24`; DO011 `7dd91df`; DO010 `12a8af1`; DO009
-`537296a`; M07 `931157f`; M06 corrections `74b4d96`)
+**Branch of record for this work:** `feature/do017-dynamic-arrays` from
+`5747e92` (DO016 implementation; DO015 implementation; DO014 implementation;
+DO013 implementation; DO012 implementation `1a0dc24`; DO011 `7dd91df`; DO010
+`12a8af1`; DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -26,7 +26,9 @@ deterministic fault injection, exact imports, recursive structures, pointer
 fields, aggregate provenance and linked-list examples) + DO015 (registry
 transaction corrections, checked heap-pointer indexing, pointer arrays and
 reference programs) + DO016 (aggregate invalidation, modular compilation, typed
-headers, cross-module identities and mixed-language projects).
+headers, cross-module identities and mixed-language projects) + DO017 (DO016
+audit corrections, public header structures, restricted dynamic arrays and
+extended typed memory operations).
 
 ## 1. Snapshot
 
@@ -38,14 +40,14 @@ headers, cross-module identities and mixed-language projects).
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 12 unit tests |
-| Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 79 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
+| Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 80 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 3 unit + 116 native + 2 module-contract + 1 memory-fault + 1 list-fault tests |
-| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016) | **Implemented** | `ec-ast` + `ec-parser`; 49 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (145 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays and multi-module declarations |
-| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
-| Native execution | **Implemented and tested locally** | 116 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, modular French/English/mixed projects and cross-module memory |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 130 native + 8 modular-audit + 1 C17-reference + 2 module-contract + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault tests |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017) | **Implemented** | `ec-ast` + `ec-parser`; 49 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (174 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory and transitive effects |
+| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
+| Native execution | **Implemented and tested locally** | 130 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, modular French/English/mixed projects and cross-module runtime checks |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
@@ -62,15 +64,16 @@ Quality gates — all passing locally at the DO013 implementation head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  513 tests PASS
+cargo test --workspace                                  575 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
-Test detail: 38 CLI integration, 3 CLI unit, 2 memory-module contract,
-1 memory-runtime fault, 1 linked-list fault, 116 native execution, 42 codegen
-unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser unit,
-9 parser bilingual parity, 145 semantic unit, 10 type-table unit.
+Test detail: 38 CLI integration, 11 CLI unit, 8 modular-audit, 1 C17
+reference, 1 collection fault, 1 extended-memory fault, 2 memory-module
+contract, 1 memory-runtime fault, 1 linked-list fault, 130 native execution,
+42 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser
+unit, 9 parser bilingual parity, 174 semantic unit, 10 type-table unit.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -193,6 +196,31 @@ unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser unit,
   at `2e24dee` run `48925398241`; Gate B green at `1b01828` run `48930054032`;
   report head green at `5c2d765` run `48930355570`; final evidence head green at
   `13dae62` run `48930846432`.
+
+### DO017 — Modular stabilization, dynamic arrays and extended memory (2026-12-12)
+
+- Corrected all seven DO016 audit findings: canonical containment, complete
+  cycle detection, bilingual module diagnostics, single-edge import-depth
+  accounting, header/implementation dependency isolation, cumulative resource
+  limits and transitive function effects.
+- Added conservative release/reallocation/write effects with a fixed-point call
+  graph and post-HIR invalidation validation (`E-T0062`–`E-T0065`).
+- Added public nominal structures in headers with canonical cross-module
+  identity, header-only public visibility, private implementation structures,
+  mixed-language signatures, recursive pointer layouts and native layout
+  assertions.
+- Added the restricted `elib.collection` module and bilingual dynamic arrays:
+  zero-capacity creation, checked append/resize/free, logical bounds, geometric
+  growth, failure atomicity and explicit descriptor-pointer mutation.
+- Added typed `MemorySize`, `MemoryCopy`, `MemoryMove` and `MemoryFill` with
+  registered bases, checked ranges, overlap rules, typed fill and controlled
+  runtime diagnostics.
+- Added French, English and mixed-language reference projects plus traditional
+  C17 equivalents and deterministic allocator/runtime fault tests.
+- Gates: 575 tests, fmt, clippy, build and sanitizers locally. Phase A CI green
+  at `896cedf` run `48932902454`; Gate B green at `0f4fd99` run `48933742048`;
+  Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
+  `48939040350`.
 
 ## 2. Delivered in this cycle
 

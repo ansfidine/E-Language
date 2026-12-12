@@ -1,4 +1,4 @@
-# Memory Safety Policy — Dynamic memory implemented (DO013)
+# Memory Safety Policy — Extended typed memory and collections (DO017)
 
 **Status:** Approved policy and implemented subset. Compile-time type/lifetime
 checks, mandatory null-dereference guards, checked arithmetic, bounds, loop
@@ -163,3 +163,52 @@ Any future C interop must mark ownership transfer and validity requirements.
 The compiler must not infer ownership from C signatures or silently insert
 frees. FFI remains outside DO013; pointers escaping to native C code may bypass
 the registry's visibility.
+
+
+## DO017 extended memory and collection rules
+
+### Runtime diagnostics
+
+| Code | Meaning |
+|---|---|
+| `E-R0019` | Invalid/corrupted dynamic-array descriptor |
+| `E-R0020` | Invalid dynamic-array length |
+| `E-R0021` | Invalid memory-size query (null, interior, unregistered or type mismatch) |
+| `E-R0022` | Registered allocation size not representable by public `long` |
+| `E-R0023` | Invalid memory range (negative/out-of-range offset or count) |
+| `E-R0024` | Overlapping `MemoryCopy` |
+| `E-R0025` | Invalid extended memory operation (base/type/size/alignment mismatch) |
+
+Checks are emitted in debug and release builds.
+
+### Extended memory operations
+
+`MemorySize` returns registered bytes for an exact base; it is not collection
+length, capacity or `sizeof`. `MemoryCopy` rejects overlap; `MemoryMove` uses
+overlapping-safe semantics; `MemoryFill` performs typed value assignment. Range
+validation subtracts offset from allocation count instead of computing an
+overflowing sum. Validation completes before destination modification.
+
+Null `MemorySize` queries, negative ranges, interior pointers, unregistered
+bases, type/layout mismatches and unrepresentable sizes are controlled errors.
+Zero-count operations validate their ranges and perform no modification.
+Pointer-containing aggregate copy/fill elements and dynamic-array descriptors
+are rejected initially.
+
+### Dynamic-array descriptors
+
+A descriptor is not an ordinary aggregate. Copying, by-value signatures,
+aggregate fields, fixed arrays, indirect `PointerValue` assignment and
+allocation/copy operations are rejected. Mutation requires explicit
+`PointerAddress(descriptor)` or an approved typed descriptor pointer. Append and
+resize grow with checked arithmetic and preserve the complete descriptor on
+failure; resize initializes newly exposed elements. Element access checks
+logical length, not capacity. Release resets the descriptor and does not release
+element targets recursively.
+
+### Initialization
+
+`MemoryAllocate` still returns uninitialized storage. `MemoryFill`,
+`MemoryCopy` and `MemoryMove` do not introduce a general initialization tracker.
+Reading an element without prior initialization remains the programmer's
+responsibility. Sanitizer success is not proof of complete memory safety.

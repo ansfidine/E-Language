@@ -56,3 +56,20 @@ projects keep user-defined French or English identifiers unchanged.
 The traditional C17 files use untyped `malloc`/`realloc`/`free`; the E examples
 use the canonical `elib.memory` module (`memory.eh` / `memoire.eh`). Generated
 C17 is a separate artifact produced by `ec translate --to c`.
+
+
+## DO017 references
+
+DO017 adds:
+
+- `examples/reference/c17/dynamic_array.c` — traditional single-file dynamic
+  array.
+- `examples/reference/c17/extended_memory.c` — traditional typed fill/copy/move
+  and explicit byte size.
+- `examples/reference/c17/modular/dynamic_array/` — multi-file C17 array module
+  and entry point.
+
+The matching E reference programs/projects live under `examples/en`,
+`examples/fr`, `examples/modular/en/dynamic_array`,
+`examples/modular/fr/dynamic_array` and `examples/modular/mixed/`.
+All C17 files are pedagogical equivalents, not compiler output.

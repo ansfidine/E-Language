@@ -1,11 +1,10 @@
-# E Language Type System — v0.7 (DO012 null pointers and native ABI)
+# E Language Type System — v0.8 (DO017 public structures, dynamic arrays and extended memory)
 
-**Status:** Primitive, pointer, fixed-array and nominal-structure types,
-literal typing, checked constant/runtime arithmetic, conversions, calls,
-checked indexing, aggregate initialization and native C17 execution are
-implemented for the supported subset. Dynamic string ownership, dynamic arrays,
-unions/enums, pointer arithmetic, general pointer comparisons and pointer
-fields remain pending. ADR-009…044; see `docs/adr/`.
+**Status:** Primitive, pointer, fixed-array, nominal-structure and restricted
+dynamic-array types are implemented for the supported subset, including public
+header structures with canonical cross-module identity. General user generics,
+dynamic string ownership, unions/enums, pointer arithmetic and general pointer
+comparisons remain pending. ADR-009…067; see `docs/adr/`.
 
 ## 1. Primitive types
 
@@ -320,3 +319,31 @@ distinguished.
 - Complete conversion matrices for pending types.
 - Bitwise operators and `switch`.
 - General pointer lifetime/escape analysis beyond the direct local-return check.
+
+
+## DO017 type additions
+
+### Public nominal structures
+
+Structure declarations may appear in project-local headers. The defining
+module plus the canonical declaration identify the nominal type. Imported
+references, pointers and arrays use the same `TypeId`; equal field layouts do
+not create type equality. Implementation structures remain private.
+
+### Restricted dynamic arrays
+
+`DynamicArray<T>` / `TableauDynamique<T>` is interned per canonical element
+type. It is available only after `collection.eh` is imported. The descriptor is
+a distinct restricted value type with a 24-byte native representation; its
+fields are not source-accessible.
+
+The initial element matrix is: byte, short, integer, long, decimal, double,
+boolean, character, immutable string and nominal structures containing no
+pointers or dynamic arrays. Pointer elements, pointer-containing structures and
+nested dynamic arrays are rejected. Descriptors cannot be copied, passed or
+returned by value, embedded in fields/fixed arrays, or used as allocation/copy
+elements. Typed pointers to descriptors are allowed only as the restricted
+mutable-reference mechanism for approved collection operations.
+
+Element addresses are not approved and are rejected. General user generics,
+unions/enums, dynamic strings and pointer arithmetic remain pending.
