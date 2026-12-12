@@ -4618,7 +4618,9 @@ fn extended_memory_arity_null_and_type_contracts_are_stable() {
 
 fn metadata_source(relative: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"))
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {path:?}: {error}"))
+        .replace("\r\n", "\n")
 }
 
 #[test]
