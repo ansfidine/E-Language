@@ -42,6 +42,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 - Phase A commit `5a523f0` passed independent tri-platform CI run `48919780139`.
 - Feature commit `2698ad2` passed tri-platform CI run `48921159921`.
+- Report commit `f3ade55` passed tri-platform CI run `48921256725`.
 - 498 tests pass, including 110 native execution tests; fmt, clippy, workspace
   build and ASan/UBSan pass locally.
 

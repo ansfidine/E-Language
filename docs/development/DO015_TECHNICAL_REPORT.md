@@ -524,9 +524,12 @@ arithmetic, bounds, loop, conversion, aggregate and null cases remain green.
 
 Phase A: run `48919780139` at `5a523f0` — success.
 
-Final feature run: `48921159921` at `2698ad2` — success on Ubuntu, macOS and
-Windows. The report/evidence commit is documentation-only and is verified by a
-subsequent run recorded in the project status and final response.
+Feature run: [`48921159921`](https://github.com/ansfidine/E-Language/actions/runs/48921159921)
+at `2698ad2` — success on Ubuntu, macOS and Windows.
+
+Final report run: [`48921256725`](https://github.com/ansfidine/E-Language/actions/runs/48921256725) at `f3ade55` — success on Ubuntu, macOS and
+Windows. A documentation-only evidence update follows this report and is verified
+by the latest branch run.
 
 ## 46. Updated architecture decisions
 
@@ -590,9 +593,9 @@ The branch base is `9e1953f`.
 
 ## 52. Exact final commit SHA
 
-Feature/documentation head before this report:
-`2698ad2`. The report commit is documentation-only; the exact final branch SHA is
-recorded in the project status and final response. No merge or tag was created.
+Final report head: `f3ade55`. The preceding feature/documentation head is
+`2698ad2`. A documentation-only evidence update follows; its HEAD is recorded in
+the project status and final response. No merge or tag was created.
 
 ## 53. Final CI evidence
 
@@ -600,7 +603,7 @@ recorded in the project status and final response. No merge or tag was created.
 |---|---|---|
 | Phase A gate | `5a523f0` | [`48919780139`](https://github.com/ansfidine/E-Language/actions/runs/48919780139) success |
 | Feature head | `2698ad2` | [`48921159921`](https://github.com/ansfidine/E-Language/actions/runs/48921159921) success |
-| Report head | separate run | recorded in project status/final response |
+| Report head | `f3ade55` | [`48921256725`](https://github.com/ansfidine/E-Language/actions/runs/48921256725) success |
 
 All three platforms ran formatting, clippy, workspace tests and build; Ubuntu and
 macOS ran ASan/UBSan. Windows MSVC sanitizer coverage remains a documented

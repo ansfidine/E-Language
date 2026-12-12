@@ -166,8 +166,8 @@ unit, 12 diagnostics unit, 79 lexer unit, 5 lexer parity, 48 parser unit,
 - Bilingual heap-array, pointer-array, indexed-address and copy examples added
   with traditional C17 pedagogical equivalents.
 - Gates: 498 tests, fmt, clippy, build and sanitizers locally; Phase A CI green
-  at `5a523f0` run `48919780139`; feature CI [`48921159921`](https://github.com/ansfidine/E-Language/actions/runs/48921159921) is green at
-  `2698ad2`.
+  at `5a523f0` run `48919780139`; feature CI [`48921159921`](https://github.com/ansfidine/E-Language/actions/runs/48921159921)
+  is green at `2698ad2`; report CI [`48921256725`](https://github.com/ansfidine/E-Language/actions/runs/48921256725) is green at `f3ade55`.
 
 ## 2. Delivered in this cycle
 
