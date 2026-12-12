@@ -189,7 +189,9 @@ unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser unit,
 - Added one shared memory runtime across modules and per-file C17 source maps.
 - Added French, English, mixed-language and cross-module-memory reference
   projects with traditional C17 equivalents.
-- Gates: 513 tests, fmt, clippy, build and sanitizers locally.
+- Gates: 513 tests, fmt, clippy, build and sanitizers locally. Phase A CI green
+  at `2e24dee` run `48925398241`; Gate B green at `1b01828` run `48930054032`;
+  report head green at `5c2d765` run `48930355570`.
 
 ## 2. Delivered in this cycle
 

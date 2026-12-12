@@ -505,7 +505,7 @@ and a fixed-seed 4,000-operation reference model.
 |---|---|---|---|
 | A | `2e24dee` | `48925398241` | success |
 | B | `1b01828` | `48930054032` | success |
-| Final report head | documentation commit | final run | success recorded in status/final response |
+| Final report head | `5c2d765` | [`48930355570`](https://github.com/ansfidine/E-Language/actions/runs/48930355570) | success |
 
 All platforms ran formatting, clippy, tests and build; Ubuntu/macOS ran
 sanitizers. Windows MSVC sanitizer coverage remains a documented limitation.
