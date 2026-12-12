@@ -1,4 +1,4 @@
-# E Language Memory Model — Implemented through DO017
+# E Language Memory Model — Implemented through DO018
 
 **Status:** Owner-approved direction. Automatic storage, aggregate values,
 ordinary pointers, null-pointer semantics, explicit dynamic allocation,

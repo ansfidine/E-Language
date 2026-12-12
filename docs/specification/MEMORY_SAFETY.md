@@ -1,4 +1,4 @@
-# Memory Safety Policy — Extended typed memory and collections (DO017)
+# Memory Safety Policy — Stabilized collections and extended memory (DO018)
 
 **Status:** Approved policy and implemented subset. Compile-time type/lifetime
 checks, mandatory null-dereference guards, checked arithmetic, bounds, loop

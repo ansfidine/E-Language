@@ -414,6 +414,16 @@ plus expected diagnostics (Master Specification §17).
 - No credentials in the repository; CI has no secrets for this stage.
 
 
+## DO018 reliability and metadata extensions
+
+Collection allocation/reallocation now use recoverable internal cores with
+failure classification; public memory wrappers retain their fatal registry
+contracts. A transitive logical-range mutation effect extends the HIR validator
+for indexed collection assignment. Memory and collection contracts are loaded
+from validated `elib/*/module.toml` metadata at build time, and standard-module
+resolution, bilingual names, descriptor type names and runtime capability
+selection derive from the generated registry. See ADR-068–070.
+
 ## DO017 pipeline extensions
 
 The pipeline remains one semantic project and one C17 translation unit. New

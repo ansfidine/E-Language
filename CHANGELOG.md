@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 018 (ELib stabilization and reliability foundation)
+
+### Added
+
+- Unified validated ELib metadata for `elib.memory` and `elib.collection`, with
+  generated bilingual names, canonical exports, arity/return contracts,
+  implementation classifications and runtime capabilities.
+- Executable documentation manifest and test runner covering French, English,
+  mixed, reverse and C17 collection/memory references.
+- Native C interoperability and `elib.file` architecture proposals.
+- Bounded heap-initialization investigation with static/bitmap/range/hybrid/
+  debug-only analysis and an isolated benchmark prototype.
+
+### Fixed
+
+- Collection append/resize now recover from registry metadata, user allocation,
+  native reallocation and range failures without changing descriptor state.
+- Public allocation wrappers retain their established fatal registry behavior.
+- Dynamic-array logical-range invalidation now propagates through recursive and
+  cross-module effects (`E-T0075`).
+- Documentation dynamic-array example narrowing was corrected and is executed
+  in both modes.
+- Windows metadata-fixture line-ending and C17 CRLF comparisons are normalized.
+
+### Verified
+
+- 589 tests pass, including 134 native execution tests; formatting, clippy,
+  workspace build, sanitizers and all reference projects pass locally.
+- Gates A–F tri-platform CI green.
+
 ## [Unreleased] — Development Order 017 (modular stabilization, dynamic arrays and extended memory)
 
 ### Added

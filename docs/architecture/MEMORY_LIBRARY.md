@@ -1,6 +1,6 @@
-# ELib Memory Library — `elib.memory` (DO017)
+# ELib Memory Library — `elib.memory` (DO018)
 
-**Status:** Implemented through DO017 for the approved subset. The public names
+**Status:** Implemented through DO018 for the approved subset. The public names
 are ELib library exports, **not** lexer keywords. French `memoire.eh` and
 English `memory.eh` resolve to one canonical module and one shared native
 runtime.
@@ -212,3 +212,9 @@ are controlled diagnostics; zero-count operations validate identity/type/layout
 and range before performing no modification. The shared runtime reports
 `E-R0021`–`E-R0025` for invalid queries, unrepresentable sizes, invalid ranges,
 overlap and base/type/layout mismatches.
+
+DO018 separates recoverable allocation/reallocation cores from the public fatal
+wrappers. Collection operations use the cores and return `false` for user,
+registry-metadata, native or range failures; invalid descriptor/type/layout
+states remain controlled runtime diagnostics. Public `MemoryAllocate` and
+`MemoryReallocate` preserve their established behavior.

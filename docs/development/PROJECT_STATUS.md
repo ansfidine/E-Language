@@ -1,10 +1,11 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-12
-**Branch of record for this work:** `feature/do017-dynamic-arrays` from
-`5747e92` (DO016 implementation; DO015 implementation; DO014 implementation;
-DO013 implementation; DO012 implementation `1a0dc24`; DO011 `7dd91df`; DO010
-`12a8af1`; DO009 `537296a`; M07 `931157f`; M06 corrections `74b4d96`)
+**Branch of record for this work:** `feature/do018-elib-stabilization` from
+`77f2dc4` (DO017 implementation; DO016 implementation; DO015 implementation;
+DO014 implementation; DO013 implementation; DO012 implementation `1a0dc24`;
+DO011 `7dd91df`; DO010 `12a8af1`; DO009 `537296a`; M07 `931157f`; M06
+corrections `74b4d96`)
 **Reporting cycle:** M00 + M01 + M02 foundation + Order 002 corrections + M03
 (parser/AST) + M03.1 (display/file-write separation, identity, math naming) +
 M04.1 (semantic infrastructure, ELib/ADR-018) + M04.2 (types, arithmetic,
@@ -28,7 +29,9 @@ transaction corrections, checked heap-pointer indexing, pointer arrays and
 reference programs) + DO016 (aggregate invalidation, modular compilation, typed
 headers, cross-module identities and mixed-language projects) + DO017 (DO016
 audit corrections, public header structures, restricted dynamic arrays and
-extended typed memory operations).
+extended typed memory operations) + DO018 (recoverable collection failures,
+stable contracts, unified ELib metadata, initialization investigation,
+executable documentation and interoperability/file proposals).
 
 ## 1. Snapshot
 
@@ -45,9 +48,9 @@ extended typed memory operations).
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
 | CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 130 native + 8 modular-audit + 1 C17-reference + 2 module-contract + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault tests |
 | Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017) | **Implemented** | `ec-ast` + `ec-parser`; 49 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (174 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory and transitive effects |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (182 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects and validated ELib metadata |
 | C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
-| Native execution | **Implemented and tested locally** | 130 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, modular French/English/mixed projects and cross-module runtime checks |
+| Native execution | **Implemented and tested locally** | 134 native tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, modular French/English/mixed projects and cross-module runtime checks |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
@@ -64,16 +67,17 @@ Quality gates — all passing locally at the DO013 implementation head:
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  575 tests PASS
+cargo test --workspace                                  589 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
-Test detail: 38 CLI integration, 11 CLI unit, 8 modular-audit, 1 C17
-reference, 1 collection fault, 1 extended-memory fault, 2 memory-module
-contract, 1 memory-runtime fault, 1 linked-list fault, 130 native execution,
-42 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser
-unit, 9 parser bilingual parity, 174 semantic unit, 10 type-table unit.
+Test detail: 38 CLI integration, 11 CLI unit, 8 modular audit, 1 C17
+reference, 1 documentation, 1 ELib runtime, 1 collection fault, 1 extended-memory
+fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
+134 native execution, 42 codegen unit, 12 diagnostics unit, 80 lexer unit,
+5 lexer parity, 49 parser unit, 9 parser bilingual parity, 182 semantic unit,
+10 type-table unit.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -222,6 +226,29 @@ unit, 9 parser bilingual parity, 174 semantic unit, 10 type-table unit.
   Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
+
+### DO018 — ELib stabilization and reliability foundation (2026-12-12)
+
+- Made collection allocation/reallocation metadata failures recoverable while
+  preserving the established fatal public memory wrappers.
+- Stabilized collection and extended-memory contracts, including repeated
+  release, exactly-once resize fill, null free, zero-count validation and
+  maximum-count range behavior.
+- Unified memory and collection metadata into one validated ELib schema with
+  generated module identities, bilingual exports, arity/return contracts,
+  implementation classifications and runtime capabilities.
+- Added transitive collection logical-range effects (`E-T0075`) and descriptor
+  lifetime/aliasing restrictions.
+- Investigated bounded heap initialization tracking with static/bitmap/range/
+  hybrid/debug-only models, an isolated benchmark and no production policy.
+- Added executable bilingual documentation verification and stabilized French/
+  English/mixed/reverse modular collection references plus C17 equivalents.
+- Added native C interoperability and file-library architecture proposals.
+- Gates: 589 tests, fmt, clippy, build and sanitizers locally. Audit CI green at
+  `ff69a9e` run `48946631933`; contract CI green at `e47b8b4` run `48946933352`;
+  metadata CI green at `8037567` run `48948716408`; initialization CI green at
+  `330fc90` run `48949138853`; documentation CI green at `96cc4e0` run
+  `48949623703`; interoperability/file CI green at `1b95d37` run `48949895742`.
 
 ## 2. Delivered in this cycle
 

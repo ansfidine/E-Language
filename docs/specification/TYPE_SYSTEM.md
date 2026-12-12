@@ -1,4 +1,4 @@
-# E Language Type System — v0.8 (DO017 public structures, dynamic arrays and extended memory)
+# E Language Type System — v0.9 (DO018 stabilized collections and metadata)
 
 **Status:** Primitive, pointer, fixed-array, nominal-structure and restricted
 dynamic-array types are implemented for the supported subset, including public

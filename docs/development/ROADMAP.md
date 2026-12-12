@@ -59,7 +59,8 @@ adjusted through project governance.
 | DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48824524957`); independent review pending (Development Order 014) |
 | DO015 | Registry transaction corrections, checked heap-pointer indexing, fixed pointer arrays and reference programs | **Implemented and locally verified**; Phase A CI green (`48919780139`); feature CI green (`48921159921`) and report CI green (`48921256725`); independent review pending (Development Order 015) |
 | DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; Phase A CI green (`48925398241`); feature CI green (`48930054032`); report CI green (`48930355570`); final evidence CI green (`48930846432`); independently accepted with findings (Development Order 016) |
-| DO017 | Seven DO016 audit corrections, public modular structures, restricted bilingual dynamic arrays, extended typed memory operations and reference projects | **Implemented and locally verified**; Phase A, Gate B, Gate C and Gate D CI green; report CI green (`48940907217`); final evidence CI green (`48941104572`); independent review pending (Development Order 017) |
+| DO017 | Seven DO016 audit corrections, public modular structures, restricted bilingual dynamic arrays, extended typed memory operations and reference projects | **Implemented and locally verified**; Phase A, Gate B, Gate C and Gate D CI green; report CI green (`48940907217`); final evidence CI green (`48941104572`); independently accepted with findings (Development Order 017) |
+| DO018 | Six DO017 audit corrections, stable collection/memory contracts, unified ELib metadata, heap-initialization investigation, executable documentation and native/file architecture proposals | **Implemented and locally verified**; Gates A–F CI green; final integration/report CI pending; independent review pending (Development Order 018) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -161,12 +162,11 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Independently review DO017 audit corrections, public structure identity,
-   collection descriptor restrictions and extended memory contracts.
-2. Approve or revise pending contracts: nonzero capacity creation, exact
-   collection/memory signatures, descriptor pointer policies, pointer-valued
-   collection elements, stable element addresses, zero/null memory behavior and
-   initialization guarantees.
-3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
-4. Keep general user generics, header constants/aliases, package metadata,
-   cross-module forward declarations and separate `.eo` compilation deferred.
+1. Independently review DO018 recoverable allocation, stable contracts,
+   unified metadata, initialization investigation and documentation verification.
+2. Approve or reject the native C interoperability and file-library proposals.
+3. Decide heap initialization policy, descriptor element expansions and other
+   pending contracts before DO019 implementation.
+4. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
+5. Keep general user generics, package metadata, cross-module forward
+   declarations and separate `.eo` compilation deferred.

@@ -137,8 +137,9 @@ array_free(&numbers);
 ```
 
 Descriptors use logical length versus capacity, checked growth, explicit
-release and logical bounds checks. Descriptor copying is rejected. Full rules:
-[dynamic arrays](docs/specification/DYNAMIC_ARRAYS.md).
+release and logical bounds checks. Descriptor copying is rejected. Recoverable
+allocation/metadata failures return `false` without changing descriptor state.
+Full rules: [dynamic arrays](docs/specification/DYNAMIC_ARRAYS.md).
 
 ### Extended memory
 
@@ -158,6 +159,8 @@ afficher MemoireTaille(destination);
 
 Typed size/copy/move/fill require explicit `memory.eh`/`memoire.eh` and use
 registered allocation bases, checked ranges and controlled runtime diagnostics.
+`MemoryFree(null)` is a no-op; null size/copy/move/fill and zero-count ranges
+follow the stable DO018 contracts.
 
 ## Philosophy
 
@@ -303,11 +306,14 @@ and UTF-8 strings with explicit byte lengths, including embedded NUL.
 | [DO015 technical report](docs/development/DO015_TECHNICAL_REPORT.md) | Registry corrections, checked heap indexing, pointer arrays and evidence |
 | [DO016 technical report](docs/development/DO016_TECHNICAL_REPORT.md) | Modular compilation, headers, cross-module identities, effects and evidence |
 | [DO017 technical report](docs/development/DO017_TECHNICAL_REPORT.md) | Audit corrections, public structures, dynamic arrays, extended memory and evidence |
+| [DO018 technical report](docs/development/DO018_TECHNICAL_REPORT.md) | Recoverable collections, stable contracts, ELib metadata, initialization research and evidence |
 | [Dynamic array and memory guide](docs/specification/DYNAMIC_ARRAYS.md) | Collection contract, descriptor rules, bounds, growth and extended memory |
+| [ELib module metadata](docs/architecture/ELIB_MODULE_METADATA.md) | Authoritative schema, validation and runtime capability selection |
+| [Executable documentation](docs/development/EXECUTABLE_DOCUMENTATION.md) | Verification manifest and example classifications |
 | [Modular programming guide](docs/development/MODULAR_PROGRAMMING.md) | Creating headers, implementations, mixed-language projects and troubleshooting |
 | [DO013 allocation proposal](docs/development/DO013_ALLOCATION_PROPOSAL.md) | Original typed allocation, release and owner-gate proposal (historical) |
 | [ADR approval package](docs/adr/APPROVAL_PACKAGE_009_015.md) | Resolution record for ADR-009 through ADR-015 |
-| [ADRs](docs/adr/) | Architecture decision records (ADR-001…067; mixed accepted/pending status is recorded per ADR) |
+| [ADRs](docs/adr/) | Architecture decision records (ADR-001…073; mixed accepted/pending status is recorded per ADR) |
 | [Release notes v0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md) | Prepared release scope, prerequisites and limitations |
 
 ## Repository layout
@@ -389,8 +395,9 @@ arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
-restricted `DynamicArray<T>` collections and extended typed memory operations
-**are** implemented. Null pointers, mandatory null dereference checks, typed pointer fields,
+restricted `DynamicArray<T>` collections, extended typed memory operations and
+validated ELib module metadata **are** implemented. Native C interoperability
+and file operations remain proposed designs, not available syntax. Null pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**
 implemented. Direct and block-scoped local-address escapes are

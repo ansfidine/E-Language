@@ -2,8 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.7 — DO017 modular structures, restricted dynamic arrays and
-extended typed memory implemented (pre-alpha).
+**Status:** Draft v0.8 — DO018 stabilized collections/memory, validated ELib
+metadata and executable documentation (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be

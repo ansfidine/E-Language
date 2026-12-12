@@ -73,3 +73,13 @@ The matching E reference programs/projects live under `examples/en`,
 `examples/fr`, `examples/modular/en/dynamic_array`,
 `examples/modular/fr/dynamic_array` and `examples/modular/mixed/`.
 All C17 files are pedagogical equivalents, not compiler output.
+
+
+## DO018 references
+
+- `examples/reference/c17/stabilized_collection.c`
+- `examples/reference/c17/stabilized_memory.c`
+- `examples/reference/c17/modular/stabilized_collection/`
+
+The matching E programs are listed in
+`tests/documentation/examples.tsv` and executed by the documentation test.
