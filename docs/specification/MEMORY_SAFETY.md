@@ -217,3 +217,14 @@ element targets recursively.
 `MemoryCopy` and `MemoryMove` do not introduce a general initialization tracker.
 Reading an element without prior initialization remains the programmer's
 responsibility. Sanitizer success is not proof of complete memory safety.
+
+
+## DO018 heap initialization investigation
+
+DO018 does not introduce mandatory initialization checking. `MemoryAllocate`
+and reallocation still expose uninitialized storage; direct reads remain the
+programmer's responsibility. `MemoryFill` initializes its validated range,
+while copy/move preserve source representations and do not turn an initialized
+bit into a semantic value. The bounded design investigation, prototype results
+and proposed future policy are in
+`docs/architecture/HEAP_INITIALIZATION_TRACKING.md`.
