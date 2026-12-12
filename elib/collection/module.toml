@@ -1,0 +1,97 @@
+# Authoritative declaration of the restricted elib.collection module.
+# Parsed and validated at compiler build time; never read from user directories.
+
+[module]
+schema = 1
+canonical = "elib.collection"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "collection.eh"
+english = "collection.eh"
+
+[types]
+french = "TableauDynamique"
+english = "DynamicArray"
+canonical = "elib.collection.dynamic-array"
+
+[[exports]]
+operation = "create"
+canonical = "elib.collection.create"
+french = "TableauCreer"
+english = "ArrayCreate"
+type_arguments = 1
+value_arguments = 1
+return_contract = "DynamicArray<T>"
+category = "collection"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["memory", "collection"]
+
+[[exports]]
+operation = "append"
+canonical = "elib.collection.append"
+french = "TableauAjouter"
+english = "ArrayAppend"
+type_arguments = 0
+value_arguments = 2
+return_contract = "boolean"
+category = "collection"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["memory", "collection"]
+
+[[exports]]
+operation = "length"
+canonical = "elib.collection.length"
+french = "TableauTaille"
+english = "ArrayLength"
+type_arguments = 0
+value_arguments = 1
+return_contract = "long"
+category = "query"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["collection"]
+
+[[exports]]
+operation = "capacity"
+canonical = "elib.collection.capacity"
+french = "TableauCapacite"
+english = "ArrayCapacity"
+type_arguments = 0
+value_arguments = 1
+return_contract = "long"
+category = "query"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["collection"]
+
+[[exports]]
+operation = "resize"
+canonical = "elib.collection.resize"
+french = "TableauRedimensionner"
+english = "ArrayResize"
+type_arguments = 0
+value_arguments = 3
+return_contract = "boolean"
+category = "collection"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["memory", "collection"]
+
+[[exports]]
+operation = "free"
+canonical = "elib.collection.free"
+french = "TableauLiberer"
+english = "ArrayFree"
+type_arguments = 0
+value_arguments = 1
+return_contract = "void"
+category = "release"
+implementation = "compiler-assisted"
+status = "implemented"
+runtime = ["memory", "collection"]

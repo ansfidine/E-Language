@@ -2,6 +2,7 @@
 # The compiler embeds this file at build time; the file is not read at runtime.
 
 [module]
+schema = 1
 canonical = "elib.memory"
 version = "0.1.0-draft"
 kind = "specialized-native"
@@ -20,7 +21,10 @@ english = "MemoryAllocate"
 type_arguments = 1
 value_arguments = 1
 return_contract = "Pointer<T>"
+category = "allocation"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "reallocate"
@@ -30,7 +34,10 @@ english = "MemoryReallocate"
 type_arguments = 1
 value_arguments = 2
 return_contract = "Pointer<T>"
+category = "reallocation"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "free"
@@ -40,7 +47,10 @@ english = "MemoryFree"
 type_arguments = 0
 value_arguments = 1
 return_contract = "void"
+category = "release"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "size"
@@ -50,7 +60,10 @@ english = "MemorySize"
 type_arguments = 0
 value_arguments = 1
 return_contract = "long"
+category = "query"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "copy"
@@ -60,7 +73,10 @@ english = "MemoryCopy"
 type_arguments = 0
 value_arguments = 5
 return_contract = "void"
+category = "copy"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "move"
@@ -70,7 +86,10 @@ english = "MemoryMove"
 type_arguments = 0
 value_arguments = 5
 return_contract = "void"
+category = "move"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]
 
 [[exports]]
 operation = "fill"
@@ -80,4 +99,7 @@ english = "MemoryFill"
 type_arguments = 0
 value_arguments = 4
 return_contract = "void"
+category = "fill"
+implementation = "compiler-runtime"
 status = "implemented"
+runtime = ["memory"]

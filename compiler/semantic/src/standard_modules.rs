@@ -1,11 +1,7 @@
-//! Reusable standard-library module registry.
-//!
-//! DO016 includes one specialized standard module (`elib.memory`). Future
-//! mathematics, string, file, time, random, collection and system modules can
-//! register here without redesigning header resolution.
+//! Reusable standard-library module resolution derived from authoritative ELib
+//! metadata. The compiler embeds validated module contracts at build time.
 
-use crate::collection::{COLLECTION_HEADER, COLLECTION_MODULE_CANONICAL};
-use crate::memory::{MEMORY_HEADER_ENGLISH, MEMORY_HEADER_FRENCH, MEMORY_MODULE_CANONICAL};
+use crate::memory::{ElibModuleSpec, ELIB_MODULES};
 
 /// A resolved built-in standard-library module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,36 +11,41 @@ pub enum StandardModule {
 }
 
 impl StandardModule {
+    fn spec(self) -> &'static ElibModuleSpec {
+        let canonical = match self {
+            Self::Memory => "elib.memory",
+            Self::Collection => "elib.collection",
+        };
+        ELIB_MODULES
+            .iter()
+            .find(|module| module.canonical == canonical)
+            .expect("standard module metadata")
+    }
+
     /// Canonical module identity.
-    pub const fn canonical(self) -> &'static str {
-        match self {
-            Self::Memory => MEMORY_MODULE_CANONICAL,
-            Self::Collection => COLLECTION_MODULE_CANONICAL,
-        }
+    pub fn canonical(self) -> &'static str {
+        self.spec().canonical
     }
 
     /// French public header.
-    pub const fn french_header(self) -> &'static str {
-        match self {
-            Self::Memory => MEMORY_HEADER_FRENCH,
-            Self::Collection => COLLECTION_HEADER,
-        }
+    pub fn french_header(self) -> &'static str {
+        self.spec().french_header
     }
 
     /// English public header.
-    pub const fn english_header(self) -> &'static str {
-        match self {
-            Self::Memory => MEMORY_HEADER_ENGLISH,
-            Self::Collection => COLLECTION_HEADER,
-        }
+    pub fn english_header(self) -> &'static str {
+        self.spec().english_header
     }
 }
 
 /// Resolve an exact angle-bracket standard header path.
 pub fn resolve(path: &str) -> Option<StandardModule> {
-    match path {
-        MEMORY_HEADER_FRENCH | MEMORY_HEADER_ENGLISH => Some(StandardModule::Memory),
-        COLLECTION_HEADER => Some(StandardModule::Collection),
+    let module = ELIB_MODULES
+        .iter()
+        .find(|module| module.french_header == path || module.english_header == path)?;
+    match module.canonical {
+        "elib.memory" => Some(StandardModule::Memory),
+        "elib.collection" => Some(StandardModule::Collection),
         _ => None,
     }
 }

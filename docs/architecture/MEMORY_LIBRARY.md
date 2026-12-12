@@ -196,7 +196,8 @@ Generated C17 is obtained with `ec translate --to c` and is a separate artifact.
 
 ## DO017 extended operations
 
-The authoritative contract is `elib/memory/module.toml`. The added exports are
+The authoritative contract is `elib/memory/module.toml`, validated through the
+shared DO018 ELib metadata registry. The added exports are
 `MemoireTaille`/`MemorySize`, `MemoireCopier`/`MemoryCopy`,
 `MemoireDeplacer`/`MemoryMove` and `MemoireRemplir`/`MemoryFill`.
 

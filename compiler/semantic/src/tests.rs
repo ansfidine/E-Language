@@ -4613,3 +4613,162 @@ fn extended_memory_arity_null_and_type_contracts_are_stable() {
     );
     assert_has_code(&wrong_size, "E-T0074");
 }
+
+// --- DO018 Phase C: unified ELib metadata --------------------------------
+
+fn metadata_source(relative: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"))
+}
+
+#[test]
+fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
+    let memory =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/memory/module.toml"))
+            .expect("memory metadata");
+    let collection =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/collection/module.toml"))
+            .expect("collection metadata");
+    crate::elib_metadata::validate_modules(&[memory.clone(), collection.clone()])
+        .expect("module registry");
+
+    assert_eq!(crate::ELIB_MODULES.len(), 2);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 13);
+    assert_eq!(memory.exports.len(), 7);
+    assert_eq!(collection.exports.len(), 6);
+    assert_eq!(
+        crate::collection::COLLECTION_MODULE_CANONICAL,
+        collection.canonical
+    );
+    assert_eq!(crate::memory::MEMORY_MODULE_CANONICAL, memory.canonical);
+    for export in &collection.exports {
+        assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
+            generated.canonical == export.canonical
+                && generated.french == export.french
+                && generated.english == export.english
+                && generated.implemented
+                && generated.runtime == export.runtime.as_slice()
+        }));
+    }
+    for (name, _) in crate::memory_exports(ec_lexer::LanguageMode::English) {
+        assert!(crate::ELIB_EXPORTS
+            .iter()
+            .any(|generated| generated.english == name));
+    }
+    for language in [Locale::French, Locale::English] {
+        for operation in crate::collection::COLLECTION_OPERATIONS {
+            assert!(!operation
+                .spelling(match language {
+                    Locale::French => ec_lexer::LanguageMode::French,
+                    Locale::English => ec_lexer::LanguageMode::English,
+                })
+                .is_empty());
+        }
+    }
+    assert_eq!(
+        crate::resolve_standard_module("memory.eh").map(|module| module.canonical()),
+        Some("elib.memory")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("collection.eh").map(|module| module.canonical()),
+        Some("elib.collection")
+    );
+}
+
+#[test]
+fn malformed_elib_metadata_is_rejected() {
+    let valid = metadata_source("../../elib/memory/module.toml");
+    let cases = [
+        (valid.replace("schema = 1", "schema = 99"), "schema"),
+        (valid.replace("english = \"MemoryAllocate\"", ""), "English"),
+        (
+            valid.replace(
+                "canonical = \"elib.memory.allocate\"",
+                "canonical = \"wrong\"",
+            ),
+            "belong",
+        ),
+        (
+            valid.replace("status = \"implemented\"", "status = \"maybe\""),
+            "status",
+        ),
+        (
+            valid.replace("kind = \"specialized-native\"", "kind = \"magic\""),
+            "kind",
+        ),
+        (
+            valid.replace("category = \"allocation\"", "category = \"magic\""),
+            "category",
+        ),
+        (
+            valid.replace(
+                "implementation = \"compiler-runtime\"",
+                "implementation = \"magic\"",
+            ),
+            "implementation",
+        ),
+        (
+            valid.replace("runtime = [\"memory\"]", "runtime = [\"magic\"]"),
+            "runtime",
+        ),
+        (format!("{valid}\nunknown = 1\n"), ""),
+        (
+            valid.replace("return_contract = \"Pointer<T>\"", ""),
+            "return contract",
+        ),
+        (
+            valid.replace(
+                "french = \"MemoireReallouer\"",
+                "french = \"MemoireAllouer\"",
+            ),
+            "duplicate French",
+        ),
+    ];
+    for (index, (source, expected)) in cases.into_iter().enumerate() {
+        let error = crate::elib_metadata::parse_module(&source)
+            .expect_err(&format!("malformed metadata case {index} must fail"));
+        if !expected.is_empty() {
+            assert!(
+                error.to_lowercase().contains(&expected.to_lowercase()),
+                "case {index}: expected `{expected}`, got `{error}`"
+            );
+        }
+    }
+
+    let memory =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/memory/module.toml"))
+            .expect("memory metadata");
+    let collection =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/collection/module.toml"))
+            .expect("collection metadata");
+    let duplicate = memory.clone();
+    let error = crate::elib_metadata::validate_modules(&[memory.clone(), duplicate])
+        .expect_err("duplicate module canonical must fail");
+    assert!(error.contains("duplicate module canonical"), "{error}");
+
+    let mut duplicate_export = collection.clone();
+    duplicate_export.exports[1].canonical = duplicate_export.exports[0].canonical.clone();
+    let error = crate::elib_metadata::validate_module(&duplicate_export)
+        .expect_err("duplicate export canonical must fail");
+    assert!(error.contains("duplicate export canonical"), "{error}");
+
+    let mut conflict = collection.clone();
+    conflict.french_header = memory.french_header.clone();
+    let error = crate::elib_metadata::validate_modules(&[memory.clone(), conflict])
+        .expect_err("conflicting header alias must fail");
+    assert!(error.contains("conflicting module header"), "{error}");
+
+    let missing_kind = crate::elib_metadata::parse_module(
+        &metadata_source("../../elib/memory/module.toml")
+            .replace("kind = \"specialized-native\"\n", ""),
+    )
+    .expect_err("missing kind must fail");
+    assert!(missing_kind.contains("kind"), "{missing_kind}");
+
+    let malformed_number = crate::elib_metadata::parse_module(
+        &metadata_source("../../elib/memory/module.toml")
+            .replace("type_arguments = 1", "type_arguments = nope"),
+    )
+    .expect_err("malformed integer must fail");
+    assert!(malformed_number.contains("integer"), "{malformed_number}");
+}

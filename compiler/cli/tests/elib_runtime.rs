@@ -1,0 +1,92 @@
+//! ELib metadata-driven runtime dependency selection tests.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "ec-elib-runtime-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn translate(label: &str, source: &str) -> String {
+    let temp = TempDir::new(label);
+    let path = temp.path.join("main.e");
+    fs::write(&path, source).expect("write source");
+    let output = Command::new(env!("CARGO_BIN_EXE_ec"))
+        .arg("translate")
+        .arg(&path)
+        .arg("--to")
+        .arg("c")
+        .output()
+        .expect("translate");
+    assert!(
+        output.status.success(),
+        "translate failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn runtime_capabilities_follow_imported_modules() {
+    let neither = translate(
+        "neither",
+        "@lang en;\nfunction main() { display 1; return 0; }\n",
+    );
+    assert!(!neither.contains("ec_dynarray"));
+    assert!(!neither.contains("ec_memory_allocate_core"));
+
+    let memory = translate(
+        "memory",
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFill(p, 0, 1, 5); MemoryFree(p); return 0; }\n",
+    );
+    assert!(memory.contains("ec_memory_allocate_core"));
+    assert!(memory.contains("ec_memory_fill"));
+    assert!(!memory.contains("ec_dynarray"));
+
+    let collection = translate(
+        "collection",
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayAppend(PointerAddress(a), 1)) { return 1; } ArrayFree(PointerAddress(a)); return 0; }\n",
+    );
+    assert!(collection.contains("ec_dynarray"));
+    assert!(collection.contains("ec_dyn_append"));
+    assert!(collection.contains("ec_memory_allocate_core"));
+    assert_eq!(collection.matches("ec_dynarray ec_dyn_create").count(), 1);
+    assert_eq!(
+        collection
+            .matches("typedef struct {\n    void *data;")
+            .count(),
+        1
+    );
+
+    let both = translate(
+        "both",
+        "@lang en;\n#include<collection.eh>\n#include<memory.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFill(p, 0, 1, 5); ArrayFree(PointerAddress(a)); MemoryFree(p); return 0; }\n",
+    );
+    assert!(both.contains("ec_dyn_append"));
+    assert!(both.contains("ec_memory_fill"));
+    assert_eq!(both.matches("void ec_init_runtime").count(), 1);
+    assert_eq!(both.matches("typedef struct {\n    void *data;").count(), 1);
+}

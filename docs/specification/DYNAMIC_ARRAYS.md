@@ -16,8 +16,9 @@ Dynamic arrays require an explicit standard import:
 #include<collection.eh>
 ```
 
-Canonical module identity: `elib.collection`. The collection names are library
-API names, never lexer keywords.
+Canonical module identity: `elib.collection`. The collection names and
+descriptor type spellings are generated from `elib/collection/module.toml` and
+remain library API names, never lexer keywords.
 
 | French | English |
 |---|---|

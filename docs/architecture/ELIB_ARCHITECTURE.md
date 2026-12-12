@@ -237,6 +237,16 @@ are added progressively; no empty placeholder implementations.
 | Prelude bootstrap | **Implemented** (M05; metadata validation + typed HIR lowering) |
 
 
+## DO018 unified metadata
+
+`elib/memory/module.toml` and `elib/collection/module.toml` now share one
+validated schema and one build-time parser/validator. Generated metadata drives
+standard-module header resolution, bilingual operation names, descriptor type
+names, arity/return contracts, implementation classification, status and runtime
+capabilities. The Prelude remains E-authored and automatic. See ADR-070 and
+`ELIB_MODULE_METADATA.md`. Internal collection capability includes the memory
+runtime but never exposes memory source names without an explicit import.
+
 ## DO017 standard modules
 
 `elib.memory` now implements seven exports: allocate, free, reallocate, size,

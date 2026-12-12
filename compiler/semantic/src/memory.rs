@@ -11,7 +11,7 @@
 
 use ec_lexer::LanguageMode;
 
-include!(concat!(env!("OUT_DIR"), "/memory_contract.rs"));
+include!(concat!(env!("OUT_DIR"), "/elib_contract.rs"));
 
 /// Implemented export names, derived from the authoritative declaration order.
 pub const MEMORY_ALLOCATE_FRENCH: &str = MEMORY_EXPORT_SPECS[0].french;
