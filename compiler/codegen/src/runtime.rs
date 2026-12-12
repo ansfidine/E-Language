@@ -84,11 +84,13 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
 #if defined(__GNUC__) || defined(__clang__)
 #define EC_UNUSED __attribute__((unused))
 #define EC_RUNTIME_FN static inline EC_UNUSED
+#define EC_NORETURN __attribute__((noreturn))
 #else
 #define EC_UNUSED
 /* MSVC warns about unreferenced static helpers; external linkage avoids C4505
    while the ec_ prefix keeps runtime symbols out of the user namespace. */
 #define EC_RUNTIME_FN
+#define EC_NORETURN __declspec(noreturn)
 #endif
 
 /* Native target validation. The backend refuses to silently change EC type
@@ -225,7 +227,8 @@ EC_RUNTIME_FN const char *ec_runtime_message(int code) {
 /*@MESSAGES@*/    }
 }
 
-EC_RUNTIME_FN void ec_runtime_fail(int code, const char *file, int line) {
+EC_RUNTIME_FN EC_NORETURN void ec_runtime_fail(int code, const char *file,
+                                               int line) {
     fprintf(stderr, "%s:%d: runtime error[%s]: %s\n",
             file, line, ec_runtime_code(code), ec_runtime_message(code));
     exit(1);

@@ -352,7 +352,6 @@ EC_RUNTIME_FN int ec_memory_allocate_core(int64_t count, size_t element_size,
     if (!ec_memory_insert_reserved(&record)) {
         free(base);
         ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
     }
     *out = base;
     return EC_MEMORY_RESULT_OK;
@@ -426,7 +425,6 @@ EC_RUNTIME_FN int ec_memory_reallocate_core(void *base, int64_t count,
     snapshot.line = line;
     if (!ec_memory_insert_reserved(&snapshot)) {
         ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
     }
     *out = resized;
     return EC_MEMORY_RESULT_OK;
@@ -440,20 +438,13 @@ EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
     int result = ec_memory_allocate_core(count, element_size, alignment,
                                          type_identity, type_name, file, line,
                                          &base);
-    switch (result) {
-        case EC_MEMORY_RESULT_OK:
-            return base;
-        case EC_MEMORY_RESULT_USER_FAILURE:
-            return NULL;
-        case EC_MEMORY_RESULT_INVALID_ARGUMENT:
-        case EC_MEMORY_RESULT_RANGE_FAILURE:
-            ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
-            break;
-        default:
-            ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-            break;
+    if (result == EC_MEMORY_RESULT_OK) return base;
+    if (result == EC_MEMORY_RESULT_USER_FAILURE) return NULL;
+    if (result == EC_MEMORY_RESULT_INVALID_ARGUMENT ||
+        result == EC_MEMORY_RESULT_RANGE_FAILURE) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
     }
-    return NULL;
+    ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
 }
 
 EC_RUNTIME_FN void ec_memory_free(void *base, uint64_t type_identity,
@@ -482,23 +473,16 @@ EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
     int result = ec_memory_reallocate_core(base, count, element_size, alignment,
                                            type_identity, type_name, file, line,
                                            &resized);
-    switch (result) {
-        case EC_MEMORY_RESULT_OK:
-            return resized;
-        case EC_MEMORY_RESULT_USER_FAILURE:
-            return NULL;
-        case EC_MEMORY_RESULT_INVALID_ARGUMENT:
-        case EC_MEMORY_RESULT_RANGE_FAILURE:
-            ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
-            break;
-        case EC_MEMORY_RESULT_INVALID_ALLOCATION:
-            ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
-            break;
-        default:
-            ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-            break;
+    if (result == EC_MEMORY_RESULT_OK) return resized;
+    if (result == EC_MEMORY_RESULT_USER_FAILURE) return NULL;
+    if (result == EC_MEMORY_RESULT_INVALID_ARGUMENT ||
+        result == EC_MEMORY_RESULT_RANGE_FAILURE) {
+        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
     }
-    return NULL;
+    if (result == EC_MEMORY_RESULT_INVALID_ALLOCATION) {
+        ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
+    }
+    ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
 }
 
 /* Checked indexing through an exact live registered allocation base. */
