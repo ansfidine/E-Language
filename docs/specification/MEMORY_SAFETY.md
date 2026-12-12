@@ -228,3 +228,12 @@ while copy/move preserve source representations and do not turn an initialized
 bit into a semantic value. The bounded design investigation, prototype results
 and proposed future policy are in
 `docs/architecture/HEAP_INITIALIZATION_TRACKING.md`.
+
+
+### DO018 complete memory references
+
+Tested source files: `examples/fr/memoire_stabilisee.e`,
+`examples/en/stabilized_memory.e` and
+`examples/reference/c17/stabilized_memory.c`. They exercise typed fill, copy,
+overlap move, size, zero-count validation, explicit release and `MemoryFree(null)`.
+Expected numeric output is `20`, `99`, `10`, `10`, `50`, `10`.

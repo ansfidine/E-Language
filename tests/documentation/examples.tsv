@@ -1,0 +1,10 @@
+# Internal executable-documentation manifest (tab-separated).
+# id	documentation	classification	mode	root	expected_stdout	expected_error	c17_reference	profiles
+dyn-fr	docs/specification/DYNAMIC_ARRAYS.md	runnable	fr	examples/fr/collection_stabilisee.e	Taille initiale :\n5\n10\n20\n35\n40\n50\n100\n100\n100\nSomme :\n455\nTaille finale :\n0\n		examples/reference/c17/stabilized_collection.c	debug,release
+dyn-en	docs/specification/DYNAMIC_ARRAYS.md	runnable	en	examples/en/stabilized_collection.e	Initial length:\n5\n10\n20\n35\n40\n50\n100\n100\n100\nSum:\n455\nFinal length:\n0\n		examples/reference/c17/stabilized_collection.c	debug,release
+mem-fr	docs/specification/MEMORY_SAFETY.md	runnable	fr	examples/fr/memoire_stabilisee.e	20\n99\n10\n10\n50\n10\n		examples/reference/c17/stabilized_memory.c	debug,release
+mem-en	docs/specification/MEMORY_SAFETY.md	runnable	en	examples/en/stabilized_memory.e	20\n99\n10\n10\n50\n10\n		examples/reference/c17/stabilized_memory.c	debug,release
+mod-fr	docs/development/MODULAR_PROGRAMMING.md	multi-file	fr	examples/modular/fr/collection_stabilisee/principal.e	100\n		examples/reference/c17/modular/stabilized_collection/main.c	debug
+mod-en	docs/development/MODULAR_PROGRAMMING.md	multi-file	en	examples/modular/en/stabilized_collection/main.e	100\n		examples/reference/c17/modular/stabilized_collection/main.c	debug
+mod-mixed	docs/development/MODULAR_PROGRAMMING.md	multi-file	en	examples/modular/mixed/stabilized_collection/main.e	100\n		examples/reference/c17/modular/stabilized_collection/main.c	debug
+mod-reverse	docs/development/MODULAR_PROGRAMMING.md	multi-file	fr	examples/modular/mixed/stabilized_collection_reverse/principal.e	100\n		examples/reference/c17/modular/stabilized_collection/main.c	debug

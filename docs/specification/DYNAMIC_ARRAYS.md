@@ -100,109 +100,35 @@ exactly once. Writing beyond logical length does not implicitly append.
 Growth or release during evaluation is covered by the conservative effect
 analysis. Persistent element addresses are not promised.
 
-## 7. Example
+## 7. Complete tested example
 
-French:
+The complete runnable reference programs are maintained as tested source files:
 
-```c
-@lang fr;
-#inclure<collection.eh>
+- French: `examples/fr/collection_stabilisee.e`
+- English: `examples/en/stabilized_collection.e`
+- Traditional C17: `examples/reference/c17/stabilized_collection.c`
 
-fonction principal() {
-    definir TableauDynamique<entier> nombres = TableauCreer<entier>(0);
-    definir entier i = 0;
-    tantque (i < 3) {
-        si (non TableauAjouter(PointeurAdresse(nombres), i * 10)) {
-            TableauLiberer(PointeurAdresse(nombres));
-            returner 1;
-        }
-        i = i + 1;
-    }
-    definir long position = 0;
-    tantque (position < TableauTaille(nombres)) {
-        afficher nombres[position];
-        position = position + 1;
-    }
-    TableauLiberer(PointeurAdresse(nombres));
-    returner 0;
-}
-```
-
-English:
-
-```c
-@lang en;
-#include<collection.eh>
-
-function main() {
-    define DynamicArray<integer> numbers = ArrayCreate<integer>(0);
-    define integer i = 0;
-    while (i < 3) {
-        if (not ArrayAppend(PointerAddress(numbers), i * 10)) {
-            ArrayFree(PointerAddress(numbers));
-            return 1;
-        }
-        i = i + 1;
-    }
-    define long position = 0;
-    while (position < ArrayLength(numbers)) {
-        display numbers[position];
-        position = position + 1;
-    }
-    ArrayFree(PointerAddress(numbers));
-    return 0;
-}
-```
-
-Traditional C17 equivalent (pedagogical, not generated code):
-
-```c
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-typedef struct {
-    int32_t *data;
-    size_t length;
-    size_t capacity;
-} DynamicArray;
-
-static bool array_append(DynamicArray *array, int32_t value) {
-    if (array->length == array->capacity) {
-        size_t capacity = array->capacity == 0 ? 1 : array->capacity * 2;
-        int32_t *data = realloc(array->data, capacity * sizeof(int32_t));
-        if (data == NULL) return false;
-        array->data = data;
-        array->capacity = capacity;
-    }
-    array->data[array->length++] = value;
-    return true;
-}
-
-int main(void) {
-    DynamicArray numbers = {0};
-    for (int32_t i = 0; i < 3; i++) {
-        if (!array_append(&numbers, i * 10)) {
-            free(numbers.data);
-            return 1;
-        }
-    }
-    for (size_t i = 0; i < numbers.length; i++) {
-        printf("%d\n", numbers.data[i]);
-    }
-    free(numbers.data);
-    return 0;
-}
-```
-
-Expected output:
+They create an empty array, append five values, resize to eight elements with
+fill value 100, replace one element, traverse with logical bounds, release twice
+and verify the final empty length. Numeric output is identical in both E modes;
+labels are localized.
 
 ```text
-0
+5
 10
 20
+35
+40
+50
+100
+100
+100
+455
+0
 ```
+
+Traditional C17 is a pedagogical equivalent and does not implement E's
+allocation registry or checked indexing.
 
 ## 8. Extended memory operations
 

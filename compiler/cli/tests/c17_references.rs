@@ -176,6 +176,27 @@ fn traditional_c17_references_compile_and_execute() {
     );
     run_case(
         &compiler,
+        "stabilized-collection",
+        &["examples/reference/c17/stabilized_collection.c"],
+        "Initial length:\n5\n10\n20\n35\n40\n50\n100\n100\n100\nSum:\n455\nFinal length:\n0\n",
+    );
+    run_case(
+        &compiler,
+        "stabilized-memory",
+        &["examples/reference/c17/stabilized_memory.c"],
+        "20\n99\n10\n10\n50\n10\n",
+    );
+    run_case(
+        &compiler,
+        "modular-stabilized-collection",
+        &[
+            "examples/reference/c17/modular/stabilized_collection/statistics.c",
+            "examples/reference/c17/modular/stabilized_collection/main.c",
+        ],
+        "100\n",
+    );
+    run_case(
+        &compiler,
         "modular-dynamic-array",
         &[
             "examples/reference/c17/modular/dynamic_array/array_ops.c",

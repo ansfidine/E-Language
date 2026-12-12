@@ -215,3 +215,14 @@ fonction booleen ajouterValeur(Pointeur<TableauDynamique<entier>> valeurs, entie
 
 `PointerAddress(descriptor)` may be passed to such a parameter. Descriptor
 copying, by-value signatures, fields and fixed arrays remain rejected.
+
+
+## DO018 executable modular references
+
+- `examples/modular/fr/collection_stabilisee/`
+- `examples/modular/en/stabilized_collection/`
+- `examples/modular/mixed/stabilized_collection/` (English consumer of French module)
+- `examples/modular/mixed/stabilized_collection_reverse/` (French consumer of English module)
+- `examples/reference/c17/modular/stabilized_collection/`
+
+All variants output `100` and use the same canonical collection element type.
