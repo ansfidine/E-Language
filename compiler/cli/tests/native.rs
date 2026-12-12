@@ -3880,3 +3880,157 @@ fn modular_public_structures_support_arrays_and_typed_reallocation() {
     );
     assert_stdout(&output, "7\n16\n");
 }
+
+#[test]
+fn dynamic_array_reference_programs_execute() {
+    if !ensure_native() {
+        return;
+    }
+    for relative in ["examples/en/dynamic_array.e", "examples/fr/dynamic_array.e"] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run dynamic-array reference");
+        assert_stdout(&output, "10\n20\n30\n");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn modular_dynamic_array_reference_projects_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        (
+            "examples/modular/en/dynamic_array/main.e",
+            "3\n4\n60\n5\n7\n74\n",
+        ),
+        (
+            "examples/modular/fr/dynamic_array/principal.e",
+            "3\n4\n60\n5\n7\n74\n",
+        ),
+        (
+            "examples/modular/mixed/french_dynamic_array/main.e",
+            "2\n30\n",
+        ),
+        (
+            "examples/modular/mixed/english_dynamic_array/principal.e",
+            "2\n30\n",
+        ),
+    ];
+    for (relative, expected) in cases {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run modular dynamic-array project");
+        assert_stdout(&output, expected);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn dynamic_array_growth_across_many_capacity_boundaries() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "dynamic-array-growth",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> values = ArrayCreate<integer>(0);\n define integer i = 0;\n while (i < 1000) {\n  if (not ArrayAppend(PointerAddress(values), i)) { ArrayFree(PointerAddress(values)); return 1; }\n  i = i + 1;\n }\n display ArrayLength(values);\n display values[0];\n display values[999];\n define integer total = 0;\n define long j = 0;\n while (j < ArrayLength(values)) { total = total + values[j]; j = j + 1; }\n display total;\n ArrayFree(PointerAddress(values));\n return 0;\n}\n",
+        )],
+    );
+    assert_stdout(&output, "1000\n0\n999\n499500\n");
+}
+
+#[test]
+fn dynamic_array_runtime_bounds_are_mandatory() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "dynamic-array-bounds",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> values = ArrayCreate<integer>(0);\n if (not ArrayAppend(PointerAddress(values), 1)) { return 1; }\n display values[1];\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("E-R0010"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn dynamic_array_struct_and_string_elements_execute() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "dynamic-array-elements",
+        "main.e",
+        &[
+            (
+                "types.eh",
+                "@lang en;\nstruct Pair { integer left; integer right; }\n",
+            ),
+            (
+                "main.e",
+                "@lang en;\n#include \"types.eh\"\n#include<collection.eh>\nfunction main() {\n define DynamicArray<string> words = ArrayCreate<string>(0);\n if (not ArrayAppend(PointerAddress(words), \"hello\")) { return 1; }\n display words[0];\n ArrayFree(PointerAddress(words));\n define DynamicArray<Pair> pairs = ArrayCreate<Pair>(0);\n if (not ArrayAppend(PointerAddress(pairs), Pair { left: 1, right: 2 })) { return 2; }\n pairs[0].left = 10;\n display pairs[0].left + pairs[0].right;\n ArrayFree(PointerAddress(pairs));\n return 0;\n}\n",
+            ),
+        ],
+    );
+    assert_stdout(&output, "hello\n12\n");
+}
+
+#[test]
+fn dynamic_array_debug_and_release_profiles_match() {
+    if !ensure_native() {
+        return;
+    }
+    for profile in ["--debug", "--release"] {
+        let output = ec()
+            .arg("run")
+            .arg(fixture("examples/modular/en/dynamic_array/main.e"))
+            .arg(profile)
+            .output()
+            .expect("run dynamic-array profile");
+        assert_stdout(&output, "3\n4\n60\n5\n7\n74\n");
+    }
+}
+
+#[test]
+fn dynamic_array_negative_indices_are_bounds_checked() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "dynamic-array-negative",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> values = ArrayCreate<integer>(0);\n if (not ArrayAppend(PointerAddress(values), 1)) { return 1; }\n display values[-1];\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("E-R0010"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

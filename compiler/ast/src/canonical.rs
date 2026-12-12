@@ -119,6 +119,14 @@ fn type_ref(ty: &TypeRef) -> String {
         TypeKind::Short => "short".to_string(),
         TypeKind::Long => "long".to_string(),
         TypeKind::Pointer(inner) => format!("(pointer {})", type_ref(inner)),
+        TypeKind::Generic { name, arguments } => {
+            let arguments = arguments.iter().map(type_ref).collect::<Vec<_>>().join(" ");
+            format!(
+                "(generic {name}{}{})",
+                if arguments.is_empty() { "" } else { " " },
+                arguments
+            )
+        }
         TypeKind::Named(name) => format!("(named {name})"),
     }
 }

@@ -4119,3 +4119,210 @@ fn mixed_language_public_structures_keep_user_names() {
     );
     assert_clean(&output);
 }
+
+// --- DO017 Phase C: dynamic arrays -----------------------------------------
+
+#[test]
+fn dynamic_array_program_has_restricted_typed_hir() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function main() {\n\
+             define DynamicArray<integer> values = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(values), 10)) { return 1; }\n\
+             display ArrayLength(values);\n\
+             display ArrayCapacity(values);\n\
+             values[0] = 20;\n\
+             display values[0];\n\
+             if (not ArrayResize(PointerAddress(values), 3, 7)) { return 2; }\n\
+             ArrayFree(PointerAddress(values));\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&output);
+    let function = find_function(&output, "main").expect("main");
+    let define = find_define(&function.body, "values").expect("values definition");
+    assert_eq!(
+        output.types.kind(define.ty),
+        Some(TypeKind::DynamicArray(
+            output.types.primitive(Primitive::Integer)
+        ))
+    );
+    assert!(output
+        .program
+        .modules
+        .iter()
+        .any(|module| module.canonical == crate::collection::COLLECTION_MODULE_CANONICAL));
+}
+
+#[test]
+fn dynamic_array_requires_an_explicit_collection_import() {
+    let missing_type = analyze_source(
+        "@lang en;\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); return 0; }\n",
+    );
+    assert_has_code(&missing_type, "E-T0066");
+
+    let missing_operation = analyze_source(
+        "@lang en;\nfunction main() { define integer a = ArrayLength(1); return 0; }\n",
+    );
+    assert_has_code(&missing_operation, "E-T0066");
+}
+
+#[test]
+fn dynamic_array_rejects_generic_non_collection_types() {
+    let output = analyze_source(
+        "@lang en;\nfunction main() { define Box<integer> value = null; return 0; }\n",
+    );
+    assert_has_code(&output, "E-T0067");
+}
+
+#[test]
+fn dynamic_array_rejects_nonzero_initial_capacity() {
+    let constant = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(4); return 0; }\n",
+    );
+    assert_has_code(&constant, "E-T0071");
+
+    let variable = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define integer count = 0; define DynamicArray<integer> a = ArrayCreate<integer>(count); return 0; }\n",
+    );
+    assert_has_code(&variable, "E-T0071");
+}
+
+#[test]
+fn dynamic_array_rejects_descriptor_copies_and_by_value_signatures() {
+    let copy = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define DynamicArray<integer> b = a; return 0; }\n",
+    );
+    assert_has_code(&copy, "E-T0068");
+
+    let assignment = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define DynamicArray<integer> b = ArrayCreate<integer>(0); b = a; return 0; }\n",
+    );
+    assert_has_code(&assignment, "E-T0068");
+
+    let parameter = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction integer size(DynamicArray<integer> values) { return 0; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&parameter, "E-T0069");
+
+    let returns = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction DynamicArray<integer> make() { return ArrayCreate<integer>(0); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&returns, "E-T0069");
+
+    let field = analyze_source(
+        "@lang en;\n#include<collection.eh>\nstruct Holder { DynamicArray<integer> values; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&field, "E-T0069");
+
+    let fixed = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> values[2]; return 0; }\n",
+    );
+    assert_has_code(&fixed, "E-T0069");
+
+    let indirect = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define DynamicArray<integer> b = ArrayCreate<integer>(0); define Pointer<DynamicArray<integer>> p = PointerAddress(a); PointerValue(p) = b; return 0; }\n",
+    );
+    assert_has_code(&indirect, "E-T0068");
+}
+
+#[test]
+fn dynamic_array_rejects_unsafe_element_types_and_element_addresses() {
+    let pointer_element = analyze_source(
+        "@lang en;\n#include<collection.eh>\n#include<memory.eh>\nfunction main() { define DynamicArray<Pointer<integer>> a = ArrayCreate<Pointer<integer>>(0); return 0; }\n",
+    );
+    assert_has_code(&pointer_element, "E-T0072");
+
+    let pointer_struct = analyze_source(
+        "@lang en;\n#include<collection.eh>\nstruct Node { Pointer<integer> next; }\nfunction main() { define DynamicArray<Node> a = ArrayCreate<Node>(0); return 0; }\n",
+    );
+    assert_has_code(&pointer_struct, "E-T0072");
+
+    let address = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayAppend(PointerAddress(a), 1)) { return 1; } define Pointer<integer> p = PointerAddress(a[0]); return 0; }\n",
+    );
+    assert_has_code(&address, "E-T0073");
+}
+
+#[test]
+fn dynamic_array_operations_require_mutable_descriptor_access() {
+    let append = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayAppend(a, 1)) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&append, "E-T0070");
+
+    let length = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { display ArrayLength(ArrayCreate<integer>(0)); return 0; }\n",
+    );
+    assert_has_code(&length, "E-T0070");
+
+    let negative = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayResize(PointerAddress(a), -1, 0)) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&negative, "E-T0070");
+}
+
+#[test]
+fn dynamic_arrays_support_supported_struct_and_string_elements() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         struct Pair { integer left; integer right; }\n\
+         function main() {\n\
+             define DynamicArray<string> words = ArrayCreate<string>(0);\n\
+             if (not ArrayAppend(PointerAddress(words), \"hello\")) { return 1; }\n\
+             ArrayFree(PointerAddress(words));\n\
+             define DynamicArray<Pair> pairs = ArrayCreate<Pair>(0);\n\
+             if (not ArrayAppend(PointerAddress(pairs), Pair { left: 1, right: 2 })) { return 2; }\n\
+             display pairs[0].left;\n\
+             ArrayFree(PointerAddress(pairs));\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn dynamic_array_descriptor_pointers_cross_module_boundaries() {
+    let header = parse_program(
+        "@lang en;\n#include<collection.eh>\nfunction boolean addValue(Pointer<DynamicArray<integer>> values, integer value);\n",
+    );
+    let implementation = parse_program(
+        "@lang en;\n#include<collection.eh>\nfunction boolean addValue(Pointer<DynamicArray<integer>> values, integer value) { return ArrayAppend(values, value); }\n",
+    );
+    let main = parse_program(
+        "@lang en;\n#include \"lib.eh\"\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> values = ArrayCreate<integer>(0);\n if (not addValue(PointerAddress(values), 10)) { return 1; }\n display ArrayLength(values);\n ArrayFree(PointerAddress(values));\n return 0;\n}\n",
+    );
+    let output = analyze_project(
+        &[
+            module("lib", Some(&header), Some(&implementation), &[], &[], false),
+            module("main", None, Some(&main), &["lib"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn dynamic_array_mixed_language_types_share_canonical_identity() {
+    let header = parse_program(
+        "@lang fr;\n#inclure<collection.eh>\nfonction booleen ajouter(Pointeur<TableauDynamique<entier>> valeurs, entier valeur);\n",
+    );
+    let implementation = parse_program(
+        "@lang fr;\n#inclure<collection.eh>\nfonction booleen ajouter(Pointeur<TableauDynamique<entier>> valeurs, entier valeur) { returner TableauAjouter(valeurs, valeur); }\n",
+    );
+    let main = parse_program(
+        "@lang en;\n#include \"lib.eh\"\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> values = ArrayCreate<integer>(0);\n if (not ajouter(PointerAddress(values), 10)) { return 1; }\n display values[0];\n ArrayFree(PointerAddress(values));\n return 0;\n}\n",
+    );
+    let output = analyze_project(
+        &[
+            module("lib", Some(&header), Some(&implementation), &[], &[], false),
+            module("main", None, Some(&main), &["lib"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_clean(&output);
+}

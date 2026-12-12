@@ -9,6 +9,7 @@
 //! deferred as documented.
 
 mod analyzer;
+pub mod collection;
 mod flow;
 mod hir;
 mod memory;

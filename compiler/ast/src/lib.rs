@@ -142,6 +142,12 @@ pub enum TypeKind {
     Short,
     Long,
     Pointer(Box<TypeRef>),
+    /// Restricted generic application. DO017 recognizes only the approved
+    /// dynamic-array type; other names are diagnosed by semantic analysis.
+    Generic {
+        name: String,
+        arguments: Vec<TypeRef>,
+    },
     /// Named structure type resolved during semantic analysis.
     Named(String),
 }

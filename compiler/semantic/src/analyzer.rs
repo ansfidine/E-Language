@@ -19,6 +19,7 @@ use ec_types::{
     FunctionSignature, Primitive, StructField, TypeId, TypeKind, TypeTable, MAX_AGGREGATE_BYTES,
 };
 
+use crate::collection;
 use crate::flow::{block_can_complete, block_guarantees_return, statement_can_complete};
 use crate::hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
@@ -29,7 +30,9 @@ use crate::memory::{
     self, MEMORY_ALLOCATE_ENGLISH, MEMORY_ALLOCATE_FRENCH, MEMORY_FREE_ENGLISH, MEMORY_FREE_FRENCH,
     MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
 };
-use crate::messages::{LoopControl, PointerProblem, SemanticMessage, TypeContext};
+use crate::messages::{
+    CollectionProblem, LoopControl, PointerProblem, SemanticMessage, TypeContext,
+};
 use crate::prelude::PRELUDE_EXPORTS;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
 
@@ -248,6 +251,7 @@ struct Analyzer {
     suppress_nullness: usize,
     modules: Vec<crate::hir::HirModule>,
     memory_module: bool,
+    collection_module: bool,
 }
 
 impl Analyzer {
@@ -297,6 +301,7 @@ impl Analyzer {
             suppress_nullness: 0,
             modules: Vec::new(),
             memory_module: false,
+            collection_module: false,
         }
     }
 
@@ -450,6 +455,7 @@ impl Analyzer {
         self.module_scope = module_scope;
         self.module_scopes.insert(module.id.clone(), module_scope);
         self.memory_module = false;
+        self.collection_module = false;
         self.header_declaration_context = false;
         self.prepare_structure_imports(module);
 
@@ -516,6 +522,9 @@ impl Analyzer {
                     crate::standard_modules::StandardModule::Memory => {
                         self.process_memory_include(include, standard);
                     }
+                    crate::standard_modules::StandardModule::Collection => {
+                        self.process_collection_include(include, standard);
+                    }
                 }
             } else {
                 self.includes.push(HirInclude {
@@ -529,6 +538,27 @@ impl Analyzer {
                     include.span,
                 );
             }
+        }
+    }
+
+    fn process_collection_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        if self.collection_module {
+            return;
+        }
+        self.collection_module = true;
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
         }
     }
 
@@ -709,8 +739,24 @@ impl Analyzer {
                 param_types.push(self.types.error());
                 continue;
             }
+            if self.types.contains_dynamic_array(ty) {
+                let pointer_to_descriptor = self
+                    .types
+                    .pointer_target(ty)
+                    .map(|target| self.types.is_dynamic_array(target))
+                    .unwrap_or(false);
+                if !pointer_to_descriptor {
+                    self.report(
+                        SemanticMessage::DynamicArrayDescriptorPosition,
+                        param.ty.span,
+                    );
+                    param_types.push(self.types.error());
+                    continue;
+                }
+            }
             param_types.push(ty);
         }
+        let return_type_span = return_type.map(|syntax| syntax.span);
         let return_type = if is_entry_point {
             self.types.primitive(Primitive::Integer)
         } else {
@@ -719,6 +765,12 @@ impl Analyzer {
                 .unwrap_or_else(|| self.types.error());
             self.apply_array_dimensions(base, return_array_dimensions)
         };
+        if self.types.contains_dynamic_array(return_type) {
+            self.report(
+                SemanticMessage::DynamicArrayDescriptorPosition,
+                return_type_span,
+            );
+        }
         if is_entry_point {
             self.validate_entry_point_parts(name_span, params, &param_types);
         }
@@ -1175,6 +1227,14 @@ impl Analyzer {
                 invalid = true;
                 continue;
             }
+            if self.types.contains_dynamic_array(ty) {
+                self.report(
+                    SemanticMessage::DynamicArrayDescriptorPosition,
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
             if self
                 .types
                 .pointer_target(ty)
@@ -1371,6 +1431,13 @@ impl Analyzer {
                 return self.types.error();
             }
             let length = length as usize;
+            if self.types.contains_dynamic_array(base) {
+                self.report(
+                    SemanticMessage::DynamicArrayDescriptorPosition,
+                    dimension.span,
+                );
+                return self.types.error();
+            }
             base = self.types.array(base, length);
             if self
                 .types
@@ -1492,6 +1559,24 @@ impl Analyzer {
         }
     }
 
+    fn collection_element_supported(&self, ty: TypeId) -> bool {
+        match self.types.kind(ty) {
+            Some(TypeKind::Byte)
+            | Some(TypeKind::Short)
+            | Some(TypeKind::Integer)
+            | Some(TypeKind::Long)
+            | Some(TypeKind::Decimal)
+            | Some(TypeKind::Double)
+            | Some(TypeKind::Boolean)
+            | Some(TypeKind::Character)
+            | Some(TypeKind::String) => true,
+            Some(TypeKind::Struct(_)) => {
+                !self.types.contains_pointer(ty) && !self.types.contains_dynamic_array(ty)
+            }
+            _ => false,
+        }
+    }
+
     fn resolve_structure_name(&mut self, name: &str, span: Span) -> Option<TypeId> {
         if let Some(ty) = self
             .structures
@@ -1561,10 +1646,61 @@ impl Analyzer {
                 let target = self.lower_type(inner);
                 self.types.pointer(target)
             }
-            ast::TypeKind::Named(name) => match self.resolve_structure_name(name, syntax.span) {
-                Some(ty) => ty,
-                None => self.types.error(),
-            },
+            ast::TypeKind::Generic { name, arguments } => {
+                if name != collection::type_name(self.language()) {
+                    self.report(
+                        SemanticMessage::UnsupportedGenericType { name: name.clone() },
+                        syntax.span,
+                    );
+                    return self.types.error();
+                }
+                if !self.collection_module {
+                    self.report(SemanticMessage::DynamicArrayRequiresModule, syntax.span);
+                    return self.types.error();
+                }
+                if arguments.len() != 1 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::MissingElementType,
+                        },
+                        syntax.span,
+                    );
+                    return self.types.error();
+                }
+                let element = self.lower_type(&arguments[0]);
+                if self.types.is_error(element) {
+                    return self.types.error();
+                }
+                if !self.collection_element_supported(element) {
+                    self.report(
+                        SemanticMessage::UnsupportedDynamicArrayElement {
+                            found: self.type_name(element),
+                        },
+                        arguments[0].span,
+                    );
+                    return self.types.error();
+                }
+                self.types.dynamic_array(element)
+            }
+            ast::TypeKind::Named(name) => {
+                if name == collection::type_name(self.language()) {
+                    if !self.collection_module {
+                        self.report(SemanticMessage::DynamicArrayRequiresModule, syntax.span);
+                    } else {
+                        self.report(
+                            SemanticMessage::InvalidCollectionOperation {
+                                problem: CollectionProblem::MissingElementType,
+                            },
+                            syntax.span,
+                        );
+                    }
+                    return self.types.error();
+                }
+                match self.resolve_structure_name(name, syntax.span) {
+                    Some(ty) => ty,
+                    None => self.types.error(),
+                }
+            }
         }
     }
 
@@ -1730,6 +1866,21 @@ impl Analyzer {
         let declared = self.lower_type(&define.ty);
         let declared = self.apply_array_dimensions(declared, &define.array_dimensions);
         let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+        if self.types.is_dynamic_array(ty) {
+            let creation = match define.value.as_ref() {
+                Some(ast::Expr::Call { callee, .. }) => {
+                    collection::operation(callee, self.language())
+                        == Some(collection::CollectionOperation::Create)
+                }
+                _ => false,
+            };
+            if !creation {
+                self.report(
+                    SemanticMessage::DynamicArrayDescriptorCopy,
+                    define.name_span,
+                );
+            }
+        }
         if define.value.is_none() && self.types.is_aggregate(ty) && self.types.contains_pointer(ty)
         {
             self.report(
@@ -1910,6 +2061,9 @@ impl Analyzer {
 
     fn analyze_assign(&mut self, assign: &ast::AssignStmt, scope: ScopeId) -> HirAssign {
         let (target, target_ty) = self.check_assign_target(&assign.target, scope);
+        if self.types.is_dynamic_array(target_ty) {
+            self.report(SemanticMessage::DynamicArrayDescriptorCopy, assign.span);
+        }
         let value = self.check_expr(&assign.value, scope, Some(target_ty));
         let value = self.coerce(
             value,
@@ -2414,6 +2568,17 @@ impl Analyzer {
             );
             return self.types.error();
         }
+        if self.types.contains_dynamic_array(ty) && !self.types.is_dynamic_array(ty) {
+            let pointer_to_descriptor = self
+                .types
+                .pointer_target(ty)
+                .map(|target| self.types.is_dynamic_array(target))
+                .unwrap_or(false);
+            if !pointer_to_descriptor {
+                self.report(SemanticMessage::DynamicArrayDescriptorPosition, ty_span);
+                return self.types.error();
+            }
+        }
         if let Some(target) = self.types.pointer_target(ty) {
             if self.types.is_void(target) {
                 self.report(
@@ -2621,7 +2786,7 @@ impl Analyzer {
                 self.check_conversion(ty, value, *span, scope)
             }
             ast::Expr::PointerAddress { operand, span } => {
-                self.check_address(operand, *span, scope)
+                self.check_address(operand, *span, scope, expected)
             }
             ast::Expr::PointerValue { operand, span } => self.check_deref(operand, *span, scope),
             ast::Expr::Index { base, index, span } => {
@@ -2640,6 +2805,30 @@ impl Analyzer {
                     let found = self.type_name(index_expr.ty);
                     self.report(SemanticMessage::InvalidIndexType { found }, index_expr.span);
                     return self.error_expr(*span);
+                }
+
+                if let Some(element) = self.types.dynamic_array_element(base.ty) {
+                    if !matches!(
+                        base.kind,
+                        HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. }
+                    ) {
+                        self.report(
+                            SemanticMessage::InvalidCollectionOperation {
+                                problem: CollectionProblem::IndexBase,
+                            },
+                            base.span,
+                        );
+                        return self.error_expr(*span);
+                    }
+                    return HirExpr {
+                        kind: HirExprKind::DynamicArrayIndex {
+                            array: Box::new(base),
+                            index: Box::new(index_expr),
+                            element_ty: element,
+                        },
+                        ty: element,
+                        span: *span,
+                    };
                 }
 
                 if let Some((element, length)) = self.types.array_info(base.ty) {
@@ -3399,6 +3588,9 @@ impl Analyzer {
         span: Span,
         scope: ScopeId,
     ) -> HirExpr {
+        if let Some(operation) = collection::operation(callee, self.language()) {
+            return self.check_collection_call(operation, type_arguments, args, span, scope);
+        }
         let Some(symbol) = self.resolve(scope, callee, callee_span) else {
             for argument in args {
                 let _ = self.check_expr(argument, scope, None);
@@ -3619,6 +3811,335 @@ impl Analyzer {
         }
     }
 
+    fn check_collection_call(
+        &mut self,
+        operation: collection::CollectionOperation,
+        type_arguments: &[ast::TypeRef],
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if !self.collection_module {
+            self.report(SemanticMessage::DynamicArrayRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        match operation {
+            collection::CollectionOperation::Create => {
+                let element = if type_arguments.len() == 1 {
+                    self.lower_type(&type_arguments[0])
+                } else {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::CreateSignature,
+                        },
+                        span,
+                    );
+                    self.types.error()
+                };
+                if args.len() != 1 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::CreateSignature,
+                        },
+                        span,
+                    );
+                    for argument in args {
+                        let _ = self.check_expr(argument, scope, None);
+                    }
+                    return self.error_expr(span);
+                }
+                let long = self.types.primitive(Primitive::Long);
+                let capacity = self.check_expr(&args[0], scope, Some(long));
+                let capacity = self.coerce(capacity, long, TypeContext::Argument, args[0].span());
+                if !self.types.is_error(capacity.ty)
+                    && !matches!(self.const_value(&capacity), Some(ConstValue::Int(0)))
+                {
+                    self.report(SemanticMessage::DynamicArrayNonZeroCapacity, args[0].span());
+                    return self.error_expr(span);
+                }
+                if self.types.is_error(element) || self.types.is_error(capacity.ty) {
+                    return self.error_expr(span);
+                }
+                if !self.collection_element_supported(element) {
+                    self.report(
+                        SemanticMessage::UnsupportedDynamicArrayElement {
+                            found: self.type_name(element),
+                        },
+                        type_arguments[0].span,
+                    );
+                    return self.error_expr(span);
+                }
+                let array = self.types.dynamic_array(element);
+                HirExpr {
+                    kind: HirExprKind::DynamicArrayCreate {
+                        element_ty: element,
+                        capacity: Box::new(capacity),
+                    },
+                    ty: array,
+                    span,
+                }
+            }
+            collection::CollectionOperation::Append => {
+                if args.len() != 2 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::AppendSignature,
+                        },
+                        span,
+                    );
+                    for argument in args {
+                        let _ = self.check_expr(argument, scope, None);
+                    }
+                    return self.error_expr(span);
+                }
+                let Some((array, element)) =
+                    self.check_mutable_descriptor_argument(&args[0], scope)
+                else {
+                    let _ = self.check_expr(&args[1], scope, None);
+                    return self.error_expr(span);
+                };
+                let value = self.check_expr(&args[1], scope, Some(element));
+                let value = self.coerce(value, element, TypeContext::Argument, args[1].span());
+                if self.types.is_error(value.ty) {
+                    return self.error_expr(span);
+                }
+                let boolean = self.types.primitive(Primitive::Boolean);
+                HirExpr {
+                    kind: HirExprKind::DynamicArrayAppend {
+                        array: Box::new(array),
+                        value: Box::new(value),
+                        element_ty: element,
+                    },
+                    ty: boolean,
+                    span,
+                }
+            }
+            collection::CollectionOperation::Length | collection::CollectionOperation::Capacity => {
+                if args.len() != 1 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::QuerySignature,
+                        },
+                        span,
+                    );
+                    for argument in args {
+                        let _ = self.check_expr(argument, scope, None);
+                    }
+                    return self.error_expr(span);
+                }
+                let Some((array, _)) = self.check_descriptor_argument(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let long = self.types.primitive(Primitive::Long);
+                let kind = if operation == collection::CollectionOperation::Length {
+                    HirExprKind::DynamicArrayLength {
+                        array: Box::new(array),
+                    }
+                } else {
+                    HirExprKind::DynamicArrayCapacity {
+                        array: Box::new(array),
+                    }
+                };
+                HirExpr {
+                    kind,
+                    ty: long,
+                    span,
+                }
+            }
+            collection::CollectionOperation::Resize => {
+                if args.len() != 3 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::ResizeSignature,
+                        },
+                        span,
+                    );
+                    for argument in args {
+                        let _ = self.check_expr(argument, scope, None);
+                    }
+                    return self.error_expr(span);
+                }
+                let Some((array, element)) =
+                    self.check_mutable_descriptor_argument(&args[0], scope)
+                else {
+                    let _ = self.check_expr(&args[1], scope, None);
+                    let _ = self.check_expr(&args[2], scope, None);
+                    return self.error_expr(span);
+                };
+                let long = self.types.primitive(Primitive::Long);
+                let length = self.check_expr(&args[1], scope, Some(long));
+                let length = self.coerce(length, long, TypeContext::Argument, args[1].span());
+                if let Some(ConstValue::Int(value)) = self.const_value(&length) {
+                    if value < 0 {
+                        self.report(
+                            SemanticMessage::InvalidCollectionOperation {
+                                problem: CollectionProblem::InvalidLength,
+                            },
+                            args[1].span(),
+                        );
+                        return self.error_expr(span);
+                    }
+                }
+                let fill = self.check_expr(&args[2], scope, Some(element));
+                let fill = self.coerce(fill, element, TypeContext::Argument, args[2].span());
+                if self.types.is_error(length.ty) || self.types.is_error(fill.ty) {
+                    return self.error_expr(span);
+                }
+                let boolean = self.types.primitive(Primitive::Boolean);
+                HirExpr {
+                    kind: HirExprKind::DynamicArrayResize {
+                        array: Box::new(array),
+                        length: Box::new(length),
+                        fill: Box::new(fill),
+                        element_ty: element,
+                    },
+                    ty: boolean,
+                    span,
+                }
+            }
+            collection::CollectionOperation::Free => {
+                if args.len() != 1 {
+                    self.report(
+                        SemanticMessage::InvalidCollectionOperation {
+                            problem: CollectionProblem::FreeSignature,
+                        },
+                        span,
+                    );
+                    for argument in args {
+                        let _ = self.check_expr(argument, scope, None);
+                    }
+                    return self.error_expr(span);
+                }
+                let Some((array, element)) =
+                    self.check_mutable_descriptor_argument(&args[0], scope)
+                else {
+                    return self.error_expr(span);
+                };
+                let void = self.types.primitive(Primitive::Void);
+                HirExpr {
+                    kind: HirExprKind::DynamicArrayFree {
+                        array: Box::new(array),
+                        element_ty: element,
+                    },
+                    ty: void,
+                    span,
+                }
+            }
+        }
+    }
+
+    fn check_mutable_descriptor_argument(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<(HirExpr, TypeId)> {
+        if let ast::Expr::PointerAddress {
+            operand,
+            span: pointer_span,
+        } = argument
+        {
+            let operand = self.check_expr(operand, scope, None);
+            if self.types.is_error(operand.ty) {
+                return None;
+            }
+            let Some(element) = self.types.dynamic_array_element(operand.ty) else {
+                self.report(
+                    SemanticMessage::InvalidCollectionOperation {
+                        problem: CollectionProblem::MutableAccess,
+                    },
+                    argument.span(),
+                );
+                return None;
+            };
+            if !matches!(operand.kind, HirExprKind::Identifier { .. }) {
+                self.report(
+                    SemanticMessage::InvalidCollectionOperation {
+                        problem: CollectionProblem::DescriptorExpression,
+                    },
+                    operand.span,
+                );
+                return None;
+            }
+            let pointer = self.types.pointer(operand.ty);
+            return Some((
+                HirExpr {
+                    kind: HirExprKind::PointerAddress {
+                        operand: Box::new(operand),
+                    },
+                    ty: pointer,
+                    span: *pointer_span,
+                },
+                element,
+            ));
+        }
+        let pointer = self.check_expr(argument, scope, None);
+        if self.types.is_error(pointer.ty) {
+            return None;
+        }
+        let Some(element) = self
+            .types
+            .pointer_target(pointer.ty)
+            .and_then(|target| self.types.dynamic_array_element(target))
+        else {
+            self.report(
+                SemanticMessage::InvalidCollectionOperation {
+                    problem: CollectionProblem::MutableAccess,
+                },
+                argument.span(),
+            );
+            return None;
+        };
+        if !matches!(
+            pointer.kind,
+            HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. }
+        ) {
+            self.report(
+                SemanticMessage::InvalidCollectionOperation {
+                    problem: CollectionProblem::DescriptorExpression,
+                },
+                pointer.span,
+            );
+            return None;
+        }
+        Some((pointer, element))
+    }
+
+    fn check_descriptor_argument(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<(HirExpr, TypeId)> {
+        let descriptor = self.check_expr(argument, scope, None);
+        if self.types.is_error(descriptor.ty) {
+            return None;
+        }
+        let Some(element) = self.types.dynamic_array_element(descriptor.ty) else {
+            self.report(
+                SemanticMessage::InvalidCollectionOperation {
+                    problem: CollectionProblem::DescriptorExpression,
+                },
+                argument.span(),
+            );
+            return None;
+        };
+        if !matches!(
+            descriptor.kind,
+            HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. }
+        ) {
+            self.report(
+                SemanticMessage::InvalidCollectionOperation {
+                    problem: CollectionProblem::DescriptorExpression,
+                },
+                descriptor.span,
+            );
+            return None;
+        }
+        Some((descriptor, element))
+    }
+
     fn check_memory_call(
         &mut self,
         kind: SymbolKind,
@@ -3717,6 +4238,10 @@ impl Analyzer {
     fn check_allocation_type(&mut self, ty: &ast::TypeRef) -> Option<TypeId> {
         let lowered = self.lower_type(ty);
         if self.types.is_error(lowered) {
+            return None;
+        }
+        if self.types.contains_dynamic_array(lowered) {
+            self.report(SemanticMessage::DynamicArrayDescriptorPosition, ty.span);
             return None;
         }
         if self.types.is_void(lowered)
@@ -3902,7 +4427,13 @@ impl Analyzer {
         }
     }
 
-    fn check_address(&mut self, operand: &ast::Expr, span: Span, scope: ScopeId) -> HirExpr {
+    fn check_address(
+        &mut self,
+        operand: &ast::Expr,
+        span: Span,
+        scope: ScopeId,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
         if !ast_is_lvalue(operand) {
             let _ = self.check_expr(operand, scope, None);
             self.report(
@@ -3932,6 +4463,24 @@ impl Analyzer {
                 self.report(SemanticMessage::LoopCounterAddress { name }, span);
                 return self.error_expr(span);
             }
+        }
+        if expression_contains_dynamic_array_index(&operand) {
+            self.report(SemanticMessage::DynamicArrayPointerMisuse, span);
+            return self.error_expr(span);
+        }
+        if self.types.contains_dynamic_array(operand.ty) {
+            let pointer = self.types.pointer(operand.ty);
+            if expected == Some(pointer) {
+                return HirExpr {
+                    kind: HirExprKind::PointerAddress {
+                        operand: Box::new(operand),
+                    },
+                    ty: pointer,
+                    span,
+                };
+            }
+            self.report(SemanticMessage::DynamicArrayPointerMisuse, span);
+            return self.error_expr(span);
         }
         let pointer = self.types.pointer(operand.ty);
         HirExpr {
@@ -5672,6 +6221,13 @@ impl Analyzer {
             Some(TypeKind::Array(element, length)) => {
                 format!("{}[{length}]", self.type_name(element))
             }
+            Some(TypeKind::DynamicArray(element)) => {
+                format!(
+                    "{}<{}>",
+                    collection::type_name(self.language()),
+                    self.type_name(element)
+                )
+            }
             Some(TypeKind::Struct(id)) => self
                 .types
                 .structure_info(id)
@@ -6303,6 +6859,44 @@ fn scan_expression_direct_effects(
                 );
             }
         }
+        HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
+            capacity,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirExprKind::DynamicArrayAppend { array, value, .. } => {
+            scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(value, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::DynamicArrayResize {
+            array,
+            length,
+            fill,
+            ..
+        } => {
+            scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(
+                length,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(fill, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::DynamicArrayLength { array } | HirExprKind::DynamicArrayCapacity { array } => {
+            scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols)
+        }
+        HirExprKind::DynamicArrayFree { array, .. } => {
+            summary.releases_heap = true;
+            scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::DynamicArrayIndex { array, index, .. } => {
+            scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(index, summary, on_call, function_symbols, pure_symbols);
+        }
         HirExprKind::MemoryFree { pointer } => {
             summary.releases_heap = true;
             scan_expression_direct_effects(
@@ -6469,6 +7063,31 @@ fn expression_may_release(
                 })
         }
         HirExprKind::MemoryFree { .. } | HirExprKind::MemoryReallocate { .. } => true,
+        HirExprKind::DynamicArrayFree { .. } => true,
+        HirExprKind::DynamicArrayCreate { capacity, .. } => {
+            expression_may_release(capacity, types, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicArrayAppend { array, value, .. } => {
+            expression_may_release(array, types, effects, symbols, prelude_scope)
+                || expression_may_release(value, types, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicArrayLength { array } | HirExprKind::DynamicArrayCapacity { array } => {
+            expression_may_release(array, types, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicArrayResize {
+            array,
+            length,
+            fill,
+            ..
+        } => {
+            expression_may_release(array, types, effects, symbols, prelude_scope)
+                || expression_may_release(length, types, effects, symbols, prelude_scope)
+                || expression_may_release(fill, types, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicArrayIndex { array, index, .. } => {
+            expression_may_release(array, types, effects, symbols, prelude_scope)
+                || expression_may_release(index, types, effects, symbols, prelude_scope)
+        }
         HirExprKind::Unary { operand, .. }
         | HirExprKind::Convert { value: operand, .. }
         | HirExprKind::PointerAddress { operand }
@@ -6513,6 +7132,20 @@ fn initializer_may_release(
         HirInitializer::List(elements) => elements.iter().any(|element| {
             initializer_may_release(element, types, effects, symbols, prelude_scope)
         }),
+    }
+}
+
+fn expression_contains_dynamic_array_index(expression: &HirExpr) -> bool {
+    match &expression.kind {
+        HirExprKind::DynamicArrayIndex { .. } => true,
+        HirExprKind::Member { base, .. }
+        | HirExprKind::Index { base, .. }
+        | HirExprKind::PointerValue { operand: base }
+        | HirExprKind::Convert { value: base, .. }
+        | HirExprKind::Parenthesized { inner: base } => {
+            expression_contains_dynamic_array_index(base)
+        }
+        _ => false,
     }
 }
 
@@ -7100,6 +7733,109 @@ fn validate_expression_effects(
             prelude_scope,
             reports,
         ),
+        HirExprKind::DynamicArrayCreate { capacity, .. } => validate_expression_effects(
+            capacity,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::DynamicArrayAppend { array, value, .. } => {
+            validate_expression_effects(
+                array,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                value,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::DynamicArrayLength { array } | HirExprKind::DynamicArrayCapacity { array } => {
+            validate_expression_effects(
+                array,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            )
+        }
+        HirExprKind::DynamicArrayResize {
+            array,
+            length,
+            fill,
+            ..
+        } => {
+            validate_expression_effects(
+                array,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                length,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                fill,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::DynamicArrayFree { array, .. } => validate_expression_effects(
+            array,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::DynamicArrayIndex { array, index, .. } => {
+            validate_expression_effects(
+                array,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                index,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
         HirExprKind::MemoryFree { pointer } => validate_expression_effects(
             pointer,
             source,

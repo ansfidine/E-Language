@@ -342,6 +342,43 @@ pub enum HirExprKind {
     MemoryFree {
         pointer: Box<HirExpr>,
     },
+    /// Restricted dynamic-array creation with an approved zero capacity.
+    DynamicArrayCreate {
+        element_ty: TypeId,
+        capacity: Box<HirExpr>,
+    },
+    /// Append one value through a mutable descriptor pointer.
+    DynamicArrayAppend {
+        array: Box<HirExpr>,
+        value: Box<HirExpr>,
+        element_ty: TypeId,
+    },
+    /// Logical element count.
+    DynamicArrayLength {
+        array: Box<HirExpr>,
+    },
+    /// Allocated element capacity.
+    DynamicArrayCapacity {
+        array: Box<HirExpr>,
+    },
+    /// Resize the logical length, filling newly exposed elements.
+    DynamicArrayResize {
+        array: Box<HirExpr>,
+        length: Box<HirExpr>,
+        fill: Box<HirExpr>,
+        element_ty: TypeId,
+    },
+    /// Release backing storage and reset the descriptor.
+    DynamicArrayFree {
+        array: Box<HirExpr>,
+        element_ty: TypeId,
+    },
+    /// Logical-length-checked element access.
+    DynamicArrayIndex {
+        array: Box<HirExpr>,
+        index: Box<HirExpr>,
+        element_ty: TypeId,
+    },
     Parenthesized {
         inner: Box<HirExpr>,
     },

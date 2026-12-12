@@ -29,7 +29,7 @@ use ec_semantic::{
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
-use runtime::{memory_runtime, runtime_preamble};
+use runtime::{collection_runtime, memory_runtime, runtime_preamble};
 
 /// Conservative cumulative local/temporary storage per generated function.
 /// Windows' default 1 MiB stack remains the tightest supported target.
@@ -289,10 +289,21 @@ struct Generator<'a> {
     prelude_exports: HashMap<String, String>,
     dependencies: BTreeSet<&'static str>,
     uses_memory: bool,
+    uses_collection: bool,
 }
 
 impl<'a> Generator<'a> {
     fn new(input: CodegenInput<'a>, limits: CodegenLimits) -> Self {
+        let uses_collection =
+            input.program.modules.iter().any(|module| {
+                module.canonical == ec_semantic::collection::COLLECTION_MODULE_CANONICAL
+            });
+        let uses_memory = uses_collection
+            || input
+                .program
+                .modules
+                .iter()
+                .any(|module| module.canonical == ec_semantic::MEMORY_MODULE_CANONICAL);
         let mut dependencies = BTreeSet::new();
         for dependency in [
             "stdint.h",
@@ -306,11 +317,9 @@ impl<'a> Generator<'a> {
         ] {
             dependencies.insert(dependency);
         }
-        let uses_memory = input
-            .program
-            .modules
-            .iter()
-            .any(|module| module.canonical == ec_semantic::MEMORY_MODULE_CANONICAL);
+        if uses_collection {
+            dependencies.insert("string.h");
+        }
         Self {
             input,
             limits,
@@ -319,6 +328,7 @@ impl<'a> Generator<'a> {
             prelude_exports: HashMap::new(),
             dependencies,
             uses_memory,
+            uses_collection,
         }
     }
 
@@ -393,6 +403,9 @@ impl<'a> Generator<'a> {
         out.push_str(&runtime_preamble(self.input.program.language))?;
         if self.uses_memory {
             out.push_str(&memory_runtime(self.input.program.language))?;
+        }
+        if self.uses_collection {
+            out.push_str(collection_runtime())?;
         }
         out.push_str("\n")?;
         self.render_structures(&mut out)?;
@@ -788,6 +801,7 @@ impl<'a> Generator<'a> {
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
             Some(TypeKind::Array(_, _)) => format!("ec_array_{}", ty.index()),
+            Some(TypeKind::DynamicArray(_)) => "ec_dynarray".to_string(),
             Some(TypeKind::Struct(id)) => {
                 let structure = types.structure_info(id).ok_or_else(|| {
                     BackendError::new("E-C0005", "structure definition is missing")
@@ -1573,6 +1587,71 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::Index { .. }
             | HirExprKind::HeapIndex { .. }
             | HirExprKind::Member { .. } => self.lower_lvalue(expression),
+            HirExprKind::DynamicArrayCreate { .. } => Ok("ec_dyn_create()".to_string()),
+            HirExprKind::DynamicArrayLength { array } => {
+                Ok(format!("({}).length", self.lower_lvalue(array)?))
+            }
+            HirExprKind::DynamicArrayCapacity { array } => {
+                Ok(format!("({}).capacity", self.lower_lvalue(array)?))
+            }
+            HirExprKind::DynamicArrayAppend {
+                array,
+                value,
+                element_ty,
+            } => {
+                let array_value = self.lower_expr(array)?;
+                let value_value = self.lower_expr(value)?;
+                let value_value = self.spill(value_value, *element_ty)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let type_name = self.allocation_type_name(*element_ty);
+                let result = format!("ec_t_{}", self.temp);
+                self.temp += 1;
+                self.push_fmt_line(format_args!(
+                    "bool {result} = ec_dyn_append((ec_dynarray*)({array_value}), (const void*)(&{value_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {});",
+                    c_source_literal(&type_name),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ));
+                Ok(result)
+            }
+            HirExprKind::DynamicArrayResize {
+                array,
+                length,
+                fill,
+                element_ty,
+            } => {
+                let array_value = self.lower_expr(array)?;
+                let length_value = self.lower_expr(length)?;
+                let length_value = self.spill(length_value, length.ty)?;
+                let fill_value = self.lower_expr(fill)?;
+                let fill_value = self.spill(fill_value, *element_ty)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let type_name = self.allocation_type_name(*element_ty);
+                let result = format!("ec_t_{}", self.temp);
+                self.temp += 1;
+                self.push_fmt_line(format_args!(
+                    "bool {result} = ec_dyn_resize((ec_dynarray*)({array_value}), (int64_t)({length_value}), (const void*)(&{fill_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {});",
+                    c_source_literal(&type_name),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ));
+                Ok(result)
+            }
+            HirExprKind::DynamicArrayFree { array, element_ty } => {
+                let array_value = self.lower_expr(array)?;
+                let (size, align) = self.allocation_layout(*element_ty)?;
+                let tag = self.type_tag(*element_ty);
+                let type_name = self.allocation_type_name(*element_ty);
+                Ok(format!(
+                    "ec_dyn_free((ec_dynarray*)({array_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {})",
+                    c_source_literal(&type_name),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicArrayIndex { .. } => self.lower_lvalue(expression),
             HirExprKind::MemoryAllocate { element_ty, count } => {
                 let count_value = self.lower_expr(count)?;
                 let (size, align) = self.allocation_layout(*element_ty)?;
@@ -1653,6 +1732,31 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
         Ok(format!("(*{pointer})"))
     }
 
+    fn lower_dynamic_array_index(
+        &mut self,
+        array: &HirExpr,
+        index: &HirExpr,
+        element_ty: TypeId,
+        span: ec_diagnostics::Span,
+    ) -> Result<String, BackendError> {
+        let array_value = self.lower_lvalue(array)?;
+        let index_value = self.lower_expr(index)?;
+        let index_value = self.spill(index_value, index.ty)?;
+        let (size, align) = self.allocation_layout(element_ty)?;
+        let tag = self.type_tag(element_ty);
+        let c_type = self.generator.c_type(self.types, element_ty)?;
+        let type_name = self.allocation_type_name(element_ty);
+        let pointer = format!("ec_t_{}", self.temp);
+        self.temp += 1;
+        self.push_fmt_line(format_args!(
+            "{c_type} *{pointer} = ({c_type}*)ec_dyn_index((ec_dynarray*)(&{array_value}), (int64_t)({index_value}), {size}, {align}, UINT64_C({tag}), {}, {}, {});",
+            c_source_literal(&type_name),
+            c_source_literal(self.source.name()),
+            self.source.line_col(span.start).0
+        ));
+        Ok(format!("(*{pointer})"))
+    }
+
     fn allocation_layout(&self, ty: TypeId) -> Result<(usize, usize), BackendError> {
         let layout = self.types.native_layout(ty).ok_or_else(|| {
             BackendError::new("E-C0005", "allocation element type has no native layout")
@@ -1703,6 +1807,10 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 self.allocation_type_name_inner(element, depth + 1),
                 length
             ),
+            Some(TypeKind::DynamicArray(element)) => format!(
+                "DynamicArray<{}>",
+                self.allocation_type_name_inner(element, depth + 1)
+            ),
             Some(TypeKind::Error) | None => "error".to_string(),
         }
     }
@@ -1722,6 +1830,11 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 index,
                 element_ty,
             } => self.lower_heap_index_storage(base, index, *element_ty, expression.span),
+            HirExprKind::DynamicArrayIndex {
+                array,
+                index,
+                element_ty,
+            } => self.lower_dynamic_array_index(array, index, *element_ty, expression.span),
             HirExprKind::Index { base, index } => {
                 let base_value = if hir_is_lvalue(base) {
                     self.lower_lvalue(base)?
@@ -2049,7 +2162,7 @@ fn hir_is_lvalue(expression: &HirExpr) -> bool {
     match &expression.kind {
         HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. } => true,
         HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => hir_is_lvalue(base),
-        HirExprKind::HeapIndex { .. } => true,
+        HirExprKind::HeapIndex { .. } | HirExprKind::DynamicArrayIndex { .. } => true,
         HirExprKind::Parenthesized { inner } => hir_is_lvalue(inner),
         _ => false,
     }

@@ -33,6 +33,8 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_MEMORY_REGISTRY_FAILURE: return "échec interne du registre mémoire";
         case EC_R_INVALID_HEAP_INDEX_BASE: return "base d'indexation de tas invalide ou non enregistrée";
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "type ou disposition incompatible pour l'indexation de tas";
+        case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "descripteur de tableau dynamique invalide ou corrompu";
+        case EC_R_INVALID_COLLECTION_LENGTH: return "longueur de tableau dynamique invalide";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -55,6 +57,8 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_MEMORY_REGISTRY_FAILURE: return "internal memory registry failure";
         case EC_R_INVALID_HEAP_INDEX_BASE: return "invalid or unregistered heap indexing base";
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "heap indexing type or layout mismatch";
+        case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "invalid or corrupted dynamic-array descriptor";
+        case EC_R_INVALID_COLLECTION_LENGTH: return "invalid dynamic-array length";
         default: return "unknown runtime error";
 "#
         }
@@ -165,7 +169,9 @@ enum {
     EC_R_INVALID_ALLOCATION,
     EC_R_MEMORY_REGISTRY_FAILURE,
     EC_R_INVALID_HEAP_INDEX_BASE,
-    EC_R_HEAP_INDEX_TYPE_MISMATCH
+    EC_R_HEAP_INDEX_TYPE_MISMATCH,
+    EC_R_INVALID_COLLECTION_DESCRIPTOR,
+    EC_R_INVALID_COLLECTION_LENGTH
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -188,6 +194,8 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_MEMORY_REGISTRY_FAILURE: return "E-R0016";
         case EC_R_INVALID_HEAP_INDEX_BASE: return "E-R0017";
         case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "E-R0018";
+        case EC_R_INVALID_COLLECTION_DESCRIPTOR: return "E-R0019";
+        case EC_R_INVALID_COLLECTION_LENGTH: return "E-R0020";
         default: return "E-R9999";
     }
 }
@@ -567,4 +575,127 @@ pub(crate) fn memory_runtime(language: LanguageMode) -> String {
         .replace("@LEAK_MORE@", leak_more)
         .replace("@LEAK_OVERFLOW@", leak_overflow)
         .replace("@BYTE_UNIT@", byte_unit)
+}
+
+/// Restricted dynamic-array descriptor and helper runtime. The descriptor is
+/// opaque to E source; all access is compiler-generated.
+pub(crate) fn collection_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: restricted dynamic arrays --- */
+
+typedef struct {
+    void *data;
+    int64_t length;
+    int64_t capacity;
+} ec_dynarray;
+
+_Static_assert(sizeof(ec_dynarray) == 24, "EC dynamic-array descriptor ABI mismatch");
+_Static_assert(_Alignof(ec_dynarray) == 8, "EC dynamic-array descriptor alignment mismatch");
+_Static_assert(offsetof(ec_dynarray, length) == 8, "EC dynamic-array length offset mismatch");
+_Static_assert(offsetof(ec_dynarray, capacity) == 16, "EC dynamic-array capacity offset mismatch");
+
+EC_RUNTIME_FN ec_dynarray ec_dyn_create(void) {
+    ec_dynarray array = {0};
+    return array;
+}
+
+EC_RUNTIME_FN int ec_dyn_valid(const ec_dynarray *array) {
+    if (array == NULL) return 0;
+    if (array->length < 0 || array->capacity < 0) return 0;
+    if (array->length > array->capacity) return 0;
+    if (array->capacity == 0) return array->data == NULL;
+    return array->data != NULL;
+}
+
+EC_RUNTIME_FN void ec_dyn_validate(const ec_dynarray *array,
+                                   const char *file, int line) {
+    if (!ec_dyn_valid(array)) {
+        ec_runtime_fail(EC_R_INVALID_COLLECTION_DESCRIPTOR, file, line);
+    }
+}
+
+EC_RUNTIME_FN int ec_dyn_append(ec_dynarray *array, const void *value,
+                                size_t element_size, size_t alignment,
+                                uint64_t type_identity, const char *type_name,
+                                const char *file, int line) {
+    ec_dyn_validate(array, file, line);
+    if (value == NULL) {
+        ec_runtime_fail(EC_R_INVALID_COLLECTION_DESCRIPTOR, file, line);
+    }
+    if (array->length == array->capacity) {
+        if (array->capacity > INT64_MAX / 2) return 0;
+        int64_t capacity = array->capacity == 0 ? 1 : array->capacity * 2;
+        void *data = ec_memory_reallocate(array->data, capacity,
+                                          element_size, alignment,
+                                          type_identity, type_name, file, line);
+        if (data == NULL) return 0;
+        array->data = data;
+        array->capacity = capacity;
+    }
+    memcpy((unsigned char *)array->data + (size_t)array->length * element_size,
+           value, element_size);
+    array->length++;
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_dyn_resize(ec_dynarray *array, int64_t length,
+                                const void *fill, size_t element_size,
+                                size_t alignment, uint64_t type_identity,
+                                const char *type_name, const char *file, int line) {
+    ec_dyn_validate(array, file, line);
+    if (length < 0) {
+        ec_runtime_fail(EC_R_INVALID_COLLECTION_LENGTH, file, line);
+    }
+    if (length > array->capacity) {
+        int64_t capacity = array->capacity == 0 ? 1 : array->capacity;
+        while (capacity < length) {
+            if (capacity > INT64_MAX / 2) return 0;
+            capacity *= 2;
+        }
+        void *data = ec_memory_reallocate(array->data, capacity,
+                                          element_size, alignment,
+                                          type_identity, type_name, file, line);
+        if (data == NULL) return 0;
+        array->data = data;
+        array->capacity = capacity;
+    }
+    if (length > array->length) {
+        if (fill == NULL) {
+            ec_runtime_fail(EC_R_INVALID_COLLECTION_DESCRIPTOR, file, line);
+        }
+        for (int64_t index = array->length; index < length; index++) {
+            memcpy((unsigned char *)array->data + (size_t)index * element_size,
+                   fill, element_size);
+        }
+    }
+    array->length = length;
+    return 1;
+}
+
+EC_RUNTIME_FN void ec_dyn_free(ec_dynarray *array, size_t element_size,
+                               size_t alignment, uint64_t type_identity,
+                               const char *type_name, const char *file, int line) {
+    ec_dyn_validate(array, file, line);
+    (void)element_size;
+    (void)alignment;
+    (void)type_name;
+    if (array->data != NULL) {
+        ec_memory_free(array->data, type_identity, file, line);
+    }
+    array->data = NULL;
+    array->length = 0;
+    array->capacity = 0;
+}
+
+EC_RUNTIME_FN void *ec_dyn_index(ec_dynarray *array, int64_t index,
+                                 size_t element_size, size_t alignment,
+                                 uint64_t type_identity, const char *type_name,
+                                 const char *file, int line) {
+    (void)type_name;
+    ec_dyn_validate(array, file, line);
+    (void)ec_check_index(index, (size_t)array->length, file, line);
+    return ec_memory_index(array->data, index, element_size, alignment,
+                           type_identity, file, line);
+}
+"#
 }

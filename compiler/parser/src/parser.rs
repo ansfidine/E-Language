@@ -1635,6 +1635,26 @@ impl<'s> Parser<'s> {
                     }
                 }
                 self.bump();
+                if self.check(&TokenKind::Less) {
+                    self.bump();
+                    let mut arguments = Vec::new();
+                    if !self.check(&TokenKind::Greater) && !self.check(&TokenKind::ShiftRight) {
+                        loop {
+                            let argument = self.parse_type()?;
+                            arguments.push(argument);
+                            if self.check(&TokenKind::Comma) {
+                                self.bump();
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    let close = self.expect_type_close()?;
+                    return Some(TypeRef {
+                        kind: TypeKind::Generic { name, arguments },
+                        span: Span::new(token.span.start, close.end),
+                    });
+                }
                 return Some(TypeRef {
                     kind: TypeKind::Named(name),
                     span: token.span,

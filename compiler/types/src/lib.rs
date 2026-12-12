@@ -187,6 +187,8 @@ pub enum TypeKind {
     Pointer(TypeId),
     /// Fixed-size array: element type and positive element count.
     Array(TypeId, usize),
+    /// Restricted compiler-assisted dynamic array descriptor for one element type.
+    DynamicArray(TypeId),
     /// Nominal structure type.
     Struct(StructId),
     /// Error-recovery type; compatible with everything, never reported again.
@@ -259,6 +261,51 @@ impl TypeTable {
     /// Intern a fixed-size array type; equal element/length pairs share one ID.
     pub fn array(&mut self, element: TypeId, length: usize) -> TypeId {
         self.intern(TypeKind::Array(element, length))
+    }
+
+    /// Intern a restricted dynamic-array descriptor type.
+    pub fn dynamic_array(&mut self, element: TypeId) -> TypeId {
+        self.intern(TypeKind::DynamicArray(element))
+    }
+
+    /// Dynamic-array element type, if the type is a dynamic array.
+    pub fn dynamic_array_element(&self, id: TypeId) -> Option<TypeId> {
+        match self.kind(id) {
+            Some(TypeKind::DynamicArray(element)) => Some(element),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is a dynamic-array descriptor.
+    pub fn is_dynamic_array(&self, id: TypeId) -> bool {
+        self.dynamic_array_element(id).is_some()
+    }
+
+    /// Whether a type contains a dynamic-array descriptor anywhere. This is
+    /// used to reject descriptors inside signatures, fields and storage.
+    pub fn contains_dynamic_array(&self, id: TypeId) -> bool {
+        let mut seen: std::collections::HashSet<TypeId> = std::collections::HashSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            match self.kind(current) {
+                Some(TypeKind::DynamicArray(_)) => return true,
+                Some(TypeKind::Pointer(target)) | Some(TypeKind::Array(target, _)) => {
+                    stack.push(target);
+                }
+                Some(TypeKind::Struct(struct_id)) => {
+                    if let Some(structure) = self.structure_info(struct_id) {
+                        for field in &structure.fields {
+                            stack.push(field.ty);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Intern a nominal structure type.
@@ -465,6 +512,10 @@ impl TypeTable {
                 size: NATIVE_STRING_BYTES,
                 alignment: NATIVE_STRING_ALIGNMENT,
             }),
+            TypeKind::DynamicArray(_) => Some(NativeLayout {
+                size: 24,
+                alignment: 8,
+            }),
             TypeKind::Void | TypeKind::Error => None,
             TypeKind::Array(element, length) => {
                 let layout = self.native_layout_inner(element, depth + 1)?;
@@ -531,6 +582,7 @@ impl TypeTable {
         }
         match self.kind(id) {
             Some(TypeKind::Pointer(_)) => true,
+            Some(TypeKind::DynamicArray(_)) => true,
             Some(TypeKind::Array(element, _)) => self.contains_pointer_inner(element, depth + 1),
             Some(TypeKind::Struct(struct_id)) => self
                 .structure_info(struct_id)

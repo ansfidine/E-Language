@@ -27,6 +27,21 @@ pub(crate) enum LoopControl {
     Continue,
 }
 
+/// Specific invalid dynamic-array operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollectionProblem {
+    MissingElementType,
+    CreateSignature,
+    AppendSignature,
+    QuerySignature,
+    ResizeSignature,
+    FreeSignature,
+    MutableAccess,
+    DescriptorExpression,
+    IndexBase,
+    InvalidLength,
+}
+
 /// Specific invalid pointer operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerProblem {
@@ -242,6 +257,20 @@ pub(crate) enum SemanticMessage {
     HeapIndexExpressionMayInvalidate,
     ReallocationCountMayInvalidate,
     EvaluationOrderMayInvalidate,
+    DynamicArrayRequiresModule,
+    UnsupportedGenericType {
+        name: String,
+    },
+    DynamicArrayDescriptorCopy,
+    DynamicArrayDescriptorPosition,
+    DynamicArrayNonZeroCapacity,
+    UnsupportedDynamicArrayElement {
+        found: String,
+    },
+    DynamicArrayPointerMisuse,
+    InvalidCollectionOperation {
+        problem: CollectionProblem,
+    },
     DuplicateModule {
         module: String,
     },
@@ -355,6 +384,14 @@ impl SemanticMessage {
             Self::HeapIndexExpressionMayInvalidate => "E-T0063",
             Self::ReallocationCountMayInvalidate => "E-T0064",
             Self::EvaluationOrderMayInvalidate => "E-T0065",
+            Self::DynamicArrayRequiresModule => "E-T0066",
+            Self::UnsupportedGenericType { .. } => "E-T0067",
+            Self::DynamicArrayDescriptorCopy => "E-T0068",
+            Self::DynamicArrayDescriptorPosition => "E-T0069",
+            Self::InvalidCollectionOperation { .. } => "E-T0070",
+            Self::DynamicArrayNonZeroCapacity => "E-T0071",
+            Self::UnsupportedDynamicArrayElement { .. } => "E-T0072",
+            Self::DynamicArrayPointerMisuse => "E-T0073",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -643,6 +680,68 @@ impl SemanticMessage {
                 "a later argument may release or reallocate a pointer evaluated earlier; use a temporary in a separate statement"
                     .to_string()
             }
+            Self::DynamicArrayRequiresModule => {
+                "dynamic arrays require an explicit `collection.eh` import".to_string()
+            }
+            Self::UnsupportedGenericType { name } => format!(
+                "generic type `{name}` is not supported; only the approved dynamic-array type is available"
+            ),
+            Self::DynamicArrayDescriptorCopy => {
+                "dynamic-array descriptors cannot be copied; use the explicit collection operations"
+                    .to_string()
+            }
+            Self::DynamicArrayDescriptorPosition => {
+                "dynamic-array descriptors are not allowed in this type position"
+                    .to_string()
+            }
+            Self::DynamicArrayNonZeroCapacity => {
+                "nonzero initial dynamic-array capacity is not finalized; create an empty array and append or resize"
+                    .to_string()
+            }
+            Self::UnsupportedDynamicArrayElement { found } => format!(
+                "element type `{found}` is not supported by the initial dynamic-array implementation"
+            ),
+            Self::DynamicArrayPointerMisuse => {
+                "pointer access to a dynamic-array descriptor is restricted to the approved mutable collection operations"
+                    .to_string()
+            }
+            Self::InvalidCollectionOperation { problem } => match problem {
+                CollectionProblem::MissingElementType => {
+                    "the dynamic-array type requires exactly one element type argument".to_string()
+                }
+                CollectionProblem::CreateSignature => {
+                    "ArrayCreate requires exactly one element type argument and a capacity of zero"
+                        .to_string()
+                }
+                CollectionProblem::AppendSignature => {
+                    "ArrayAppend requires PointerAddress(descriptor) and exactly one value"
+                        .to_string()
+                }
+                CollectionProblem::QuerySignature => {
+                    "ArrayLength and ArrayCapacity require exactly one descriptor variable"
+                        .to_string()
+                }
+                CollectionProblem::ResizeSignature => {
+                    "ArrayResize requires PointerAddress(descriptor), a new length and a fill value"
+                        .to_string()
+                }
+                CollectionProblem::FreeSignature => {
+                    "ArrayFree requires PointerAddress(descriptor)".to_string()
+                }
+                CollectionProblem::MutableAccess => {
+                    "this collection operation requires explicit mutable access through PointerAddress(descriptor)"
+                        .to_string()
+                }
+                CollectionProblem::DescriptorExpression => {
+                    "collection operations require a descriptor variable".to_string()
+                }
+                CollectionProblem::IndexBase => {
+                    "dynamic-array indexing requires a descriptor variable".to_string()
+                }
+                CollectionProblem::InvalidLength => {
+                    "the requested dynamic-array length is invalid".to_string()
+                }
+            },
             Self::DuplicateModule { module } => format!("module `{module}` is loaded more than once"),
             Self::MissingModule { module } => format!("dependency module `{module}` was not resolved"),
             Self::ConflictingFunctionDeclaration { name, module } => format!(
@@ -930,6 +1029,69 @@ impl SemanticMessage {
                 "un argument ultérieur peut libérer ou réallouer un pointeur évalué plus tôt ; utilisez une variable temporaire dans une instruction séparée"
                     .to_string()
             }
+            Self::DynamicArrayRequiresModule => {
+                "les tableaux dynamiques nécessitent un import explicite de `collection.eh`"
+                    .to_string()
+            }
+            Self::UnsupportedGenericType { name } => format!(
+                "le type générique `{name}` n'est pas pris en charge ; seul le type de tableau dynamique approuvé est disponible"
+            ),
+            Self::DynamicArrayDescriptorCopy => {
+                "les descripteurs de tableau dynamique ne peuvent pas être copiés ; utilisez les opérations explicites de collection"
+                    .to_string()
+            }
+            Self::DynamicArrayDescriptorPosition => {
+                "les descripteurs de tableau dynamique ne sont pas autorisés à cette position de type"
+                    .to_string()
+            }
+            Self::DynamicArrayNonZeroCapacity => {
+                "une capacité initiale non nulle de tableau dynamique n'est pas finalisée ; créez un tableau vide puis ajoutez ou redimensionnez"
+                    .to_string()
+            }
+            Self::UnsupportedDynamicArrayElement { found } => format!(
+                "le type d'élément `{found}` n'est pas pris en charge par l'implémentation initiale des tableaux dynamiques"
+            ),
+            Self::DynamicArrayPointerMisuse => {
+                "l'accès pointeur à un descripteur de tableau dynamique est limité aux opérations mutables approuvées de collection"
+                    .to_string()
+            }
+            Self::InvalidCollectionOperation { problem } => match problem {
+                CollectionProblem::MissingElementType => {
+                    "le type tableau dynamique exige exactement un argument de type d'élément".to_string()
+                }
+                CollectionProblem::CreateSignature => {
+                    "TableauCreer exige exactement un argument de type et une capacité nulle"
+                        .to_string()
+                }
+                CollectionProblem::AppendSignature => {
+                    "TableauAjouter exige PointeurAdresse(descripteur) et exactement une valeur"
+                        .to_string()
+                }
+                CollectionProblem::QuerySignature => {
+                    "TableauTaille et TableauCapacite exigent exactement une variable descripteur"
+                        .to_string()
+                }
+                CollectionProblem::ResizeSignature => {
+                    "TableauRedimensionner exige PointeurAdresse(descripteur), une nouvelle longueur et une valeur de remplissage"
+                        .to_string()
+                }
+                CollectionProblem::FreeSignature => {
+                    "TableauLiberer exige PointeurAdresse(descripteur)".to_string()
+                }
+                CollectionProblem::MutableAccess => {
+                    "cette opération de collection exige un accès mutable explicite via PointeurAdresse(descripteur)"
+                        .to_string()
+                }
+                CollectionProblem::DescriptorExpression => {
+                    "les opérations de collection exigent une variable descripteur".to_string()
+                }
+                CollectionProblem::IndexBase => {
+                    "l'indexation d'un tableau dynamique exige une variable descripteur".to_string()
+                }
+                CollectionProblem::InvalidLength => {
+                    "la longueur demandée pour le tableau dynamique est invalide".to_string()
+                }
+            },
             Self::DuplicateModule { module } => format!("le module `{module}` est chargé plusieurs fois"),
             Self::MissingModule { module } => format!("le module dépendant `{module}` n'a pas été résolu"),
             Self::ConflictingFunctionDeclaration { name, module } => format!(

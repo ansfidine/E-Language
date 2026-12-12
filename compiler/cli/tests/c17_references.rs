@@ -1,0 +1,181 @@
+//! Strict C17 reference-program compilation and execution.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path = env::temp_dir().join(format!(
+            "ec-c17-reference-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("repository root")
+        .to_path_buf()
+}
+
+fn fixture(relative: &str) -> PathBuf {
+    repo_root().join(relative)
+}
+
+fn compiler() -> Option<(String, bool)> {
+    let value = env::var("EC_CC")
+        .or_else(|_| env::var("CC"))
+        .unwrap_or_else(|_| "cc".to_string());
+    if value.trim().is_empty() {
+        return None;
+    }
+    let name = Path::new(&value)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&value)
+        .to_ascii_lowercase();
+    let msvc = name == "cl" || name == "cl.exe" || name.contains("clang-cl");
+    let mut command = Command::new(&value);
+    if msvc {
+        command.args(["/nologo", "/Bv"]);
+    } else {
+        command.arg("--version");
+    }
+    match command.output() {
+        Ok(output) => if msvc {
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .to_ascii_lowercase()
+            .contains("microsoft")
+        } else {
+            output.status.success()
+        }
+        .then_some((value, msvc)),
+        Err(_) => None,
+    }
+}
+
+fn compile_reference(compiler: &(String, bool), sources: &[PathBuf], executable: &Path) -> bool {
+    let (program, msvc) = compiler;
+    let mut command = Command::new(program);
+    if *msvc {
+        command.arg("/nologo").arg("/std:c17").arg("/W4").arg("/WX");
+        command.arg(format!("/Fe:{}", executable.display()));
+        for source in sources {
+            command.arg(source);
+        }
+    } else {
+        command
+            .arg("-std=c17")
+            .arg("-Wall")
+            .arg("-Wextra")
+            .arg("-Werror")
+            .arg("-pedantic")
+            .arg("-ffp-contract=off")
+            .arg("-O2")
+            .arg("-o")
+            .arg(executable);
+        for source in sources {
+            command.arg(source);
+        }
+    }
+    match command.output() {
+        Ok(output) => {
+            if !output.status.success() {
+                eprintln!(
+                    "C17 compiler failed:\nstdout={}\nstderr={}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            output.status.success()
+        }
+        Err(error) => {
+            eprintln!("cannot run C17 compiler: {error}");
+            false
+        }
+    }
+}
+
+fn run_case(compiler: &(String, bool), label: &str, sources: &[&str], expected: &str) {
+    let temp = TempDir::new(label);
+    let executable = temp.path.join("reference");
+    let sources: Vec<PathBuf> = sources.iter().map(|source| fixture(source)).collect();
+    assert!(
+        compile_reference(compiler, &sources, &executable),
+        "{label}: strict C17 compilation failed"
+    );
+    let output: Output = Command::new(&executable)
+        .output()
+        .expect("run C17 reference");
+    assert!(
+        output.status.success(),
+        "{label}: reference failed with {}\nstderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        expected,
+        "{label}: unexpected output"
+    );
+}
+
+#[test]
+fn traditional_c17_references_compile_and_execute() {
+    let Some(compiler) = compiler() else {
+        if env::var_os("EC_REQUIRE_NATIVE_TESTS").is_some() {
+            panic!("EC_REQUIRE_NATIVE_TESTS is set but no C17 compiler was found");
+        }
+        eprintln!("skipping C17 reference tests: no C17 compiler found");
+        return;
+    };
+    run_case(
+        &compiler,
+        "point",
+        &[
+            "examples/reference/c17/modular/point/point.c",
+            "examples/reference/c17/modular/point/main.c",
+        ],
+        "30\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-array",
+        &["examples/reference/c17/dynamic_array.c"],
+        "10\n20\n30\n",
+    );
+    run_case(
+        &compiler,
+        "modular-dynamic-array",
+        &[
+            "examples/reference/c17/modular/dynamic_array/array_ops.c",
+            "examples/reference/c17/modular/dynamic_array/main.c",
+        ],
+        "3\n4\n60\n5\n7\n74\n",
+    );
+}
