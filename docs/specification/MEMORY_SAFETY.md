@@ -90,8 +90,21 @@ release. Sanitizer success does not prove complete temporal memory safety.
 - Reallocation failure preserves the original allocation in the registry.
 - The registry is active in debug and release.
 
-## 4.1 Pointer-containing aggregates
+## 4.1 Checked heap-pointer indexing
 
+`pointer[index]` is supported only when the pointer is the exact base of a live
+registered allocation. Checks in order: null (`E-R0012`), exact base
+(`E-R0017`), canonical type/layout (`E-R0018`), non-negative and in-bounds index
+(`E-R0010`). Indexing is zero-based, checks run in debug and release, and the base
+and index are evaluated exactly once, base first. Indexed element addresses are
+interior pointers and are not independent allocation bases or release targets.
+Indexing requires an explicit memory-module import. Fixed arrays retain their
+separate bounds path.
+
+## 4.2 Pointer-containing aggregates
+
+- Fixed-size arrays of typed pointers are supported with explicit element
+  initialization and shallow-copy semantics.
 - Pointer fields require explicit null or compatible-pointer initialization.
 - Implicit default construction of a pointer-containing aggregate is rejected.
 - Pointer fields are shallow-copied; no hidden allocation, release or ownership
@@ -100,7 +113,8 @@ release. Sanitizer success does not prove complete temporal memory safety.
   returns, copies, branches, loops, aliases, parameters and heap/caller storage.
 - Heap allocation does not initialize pointer fields.
 - Reallocation does not repair self-references or links to a moved allocation.
-- Pointer arrays and pointer arithmetic remain deferred.
+- Unrestricted pointer arithmetic, pointer ordering, subtraction and array decay
+  remain deferred.
 
 ## 5. Guarantees and non-guarantees
 
@@ -111,6 +125,7 @@ Guaranteed for the implemented subset:
 - rejection of direct and block-scoped local-address escapes;
 - mandatory null-dereference protection in debug and release;
 - checked allocation size arithmetic;
+- checked exact-base heap indexing with null, base, type and bounds validation;
 - base-allocation registry validation for release and reallocation;
 - deterministic evaluation order, including allocation-count evaluation once
   and reallocation pointer-before-count evaluation.

@@ -3,7 +3,11 @@
 **Branch:** `feature/do014-recursive-structures`  
 **Base:** `37d51a9` (`feature/do013-dynamic-memory`)  
 **Status:** implementation and local verification complete; tri-platform CI and
-independent review remain pending at the time of writing. No merge, tag,
+independent review remain pending at the time of writing.
+
+> Historical note: DO015 subsequently implemented fixed-size pointer arrays
+> and checked exact-base heap indexing, retiring `E-T0059` and extending the
+> deferred-feature statements in this report. No merge, tag,
 force-push or release publication has been performed.
 
 ## 1. Executive summary

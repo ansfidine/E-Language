@@ -57,6 +57,7 @@ adjusted through project governance.
 | DO012 | Native ABI correction, bounded generation, block-scope lifetime, contextual null pointers and mandatory null checks | **Implemented and locally verified**; tri-platform CI green; independent review pending (Development Order 012) |
 | DO013 | Nullness hardening, typed `elib.memory` allocation/release/reallocation, live registry and debug leak reporting | **Implemented and locally verified**; tri-platform CI green (`48760684468`); independent review pending (Development Order 013) |
 | DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48824524957`); independent review pending (Development Order 014) |
+| DO015 | Registry transaction corrections, checked heap-pointer indexing, fixed pointer arrays and reference programs | **Implemented and locally verified**; Phase A CI green (`48919780139`); final CI pending; independent review pending (Development Order 015) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -92,8 +93,10 @@ Typed pointers, address operations, dereferencing, pointer assignment,
 dynamic allocation, memory release, pointer arithmetic and educational memory
 diagnostics. Null pointers, mandatory null checks, allocation, release, typed
 reallocation, registry checks, typed pointer fields, self/mutually recursive
-structures and shallow aggregate copies are implemented; pointer
-arithmetic/indexing, pointer arrays and dynamic arrays remain future work.
+structures, shallow aggregate copies, fixed-size pointer arrays and checked
+exact-base heap indexing are implemented; unrestricted pointer arithmetic,
+ordering/subtraction, dynamic arrays and general interior indexing remain future
+work.
 
 **Deliverable:** v0.4.0.
 
@@ -156,12 +159,11 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 
 ## Immediate next steps
 
-1. Independent review of DO014 canonical identities, hash registry, fault
-   injection, recursive structure resolution, pointer fields and aggregate
-   provenance.
-2. Push `feature/do014-recursive-structures` and verify tri-platform CI on the
-   final commit; no merge without explicit authorization.
+1. Independent review of DO015 registry transaction corrections, combined
+   occupancy, checked heap indexing, pointer arrays and provenance.
+2. Push `feature/do015-checked-pointer-indexing` and verify tri-platform CI on
+   the final commit; no merge without explicit authorization.
 3. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
-4. Resolve remaining gated items: pointer arrays, dynamic arrays, switch
-   statements, dynamic strings, general include resolution, pointer
-   arithmetic/casts, overloads and package metadata.
+4. Resolve remaining gated items: dynamic arrays, switch statements, dynamic
+   strings, general include resolution, unrestricted pointer
+   arithmetic/ordering/subtraction/casts, overloads and package metadata.

@@ -27,6 +27,8 @@ the documented subset.
 | Owning pointer | Optional programming responsibility, not a type | Not mandatory |
 | Null pointer | No object | Implemented (DO012) |
 | Invalid/expired pointer | Not valid | Statically detectable cases rejected; registry checks implemented |
+| Registered heap base | Exact live allocation base | Checked indexing and release metadata |
+| Interior pointer | Into a live allocation | Addressable indexed element; not a release/indexing base |
 
 ### 2.1 Automatic storage
 
@@ -109,6 +111,8 @@ and inequality, arguments and returns:
 - null is distinct from an empty string and from zero integers;
 - pointer fields are implemented with explicit initialization; implicit
   pointer-field defaults remain rejected.
+- fixed-size pointer arrays are implemented with explicit initialization and
+  shallow copies; dynamic arrays remain deferred.
 
 ## 7. Failure and diagnostics
 
@@ -141,8 +145,9 @@ not a C language guarantee; pointers escaping to C may bypass its visibility.
 
 No tracing GC, no automatic heap allocation, no implicit deep copy, no
 unchecked allocation arithmetic, no silent ownership transfer, and no promise
-of complete invalid-access detection with ordinary native pointers. Pointer
-arrays, pointer arithmetic/indexing, dynamic arrays, array decay, general
-pointer equality, generics, ownership/borrowing types,
+of complete invalid-access detection with ordinary native pointers.
+Unrestricted pointer arithmetic, pointer ordering, subtraction, dynamic arrays,
+array decay, general interior-pointer indexing, general pointer equality,
+generics, ownership/borrowing types,
 `MemorySize/Copy/Move/Fill`, FFI, packages, file I/O, OOP and E Studio remain
 deferred.

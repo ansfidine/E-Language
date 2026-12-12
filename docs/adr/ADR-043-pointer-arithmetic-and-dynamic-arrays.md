@@ -1,6 +1,6 @@
 # ADR-043: Pointer arithmetic and dynamic arrays
 
-- **Status:** **Proposed** — owner approval required; not implemented
+- **Status:** **Partially approved** — checked exact-base heap-pointer indexing is implemented (ADR-051); unrestricted arithmetic, ordering, subtraction, decay and dynamic arrays remain proposed/deferred
 - **Date:** 2026-12-12
 - **Related:** ADR-031, ADR-036, ADR-039, ADR-041
 

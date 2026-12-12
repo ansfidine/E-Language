@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 015 (checked pointer indexing and pointer arrays)
+
+### Added
+
+- Checked zero-based heap-pointer indexing `pointer[index]` for exact live
+  registered allocation bases, with mandatory null, registry, canonical type,
+  negative-index, bounds and offset checks in debug and release.
+- Indexed element reads, writes and address-taking without reading uninitialized
+  contents; interior-pointer derivation and restrictions.
+- Fixed-size arrays of typed pointers with explicit null/pointer initialization
+  and shallow-copy semantics, including nested arrays, structure fields,
+  parameters and returns.
+- Bilingual heap-array, pointer-array, indexed-element-address and pointer-array
+  copy reference programs with traditional C17 pedagogical equivalents.
+- Deterministic moving, same-address and forced-preparation-rehash reallocation
+  tests; combined-occupancy, consistency and fixed-seed randomized registry
+  model tests.
+- Aggregate provenance through pointer arrays, element writes, aliases, copies
+  and returns.
+
+### Fixed
+
+- Reallocation no longer reuses a stale registry index after a preparation
+  rehash, evaluates the expired original pointer, or allocates metadata after a
+  successful native realloc.
+- Reserved registry insertion no longer invokes capacity preparation.
+- Combined live+tombstone occupancy now enforces the documented 75% threshold.
+- Expired-pointer double-release removed from mandatory portable guarantees and
+  sanitizer gating; retained only as a non-portable observation.
+- DO014 report implementation SHA corrected and its uncompleted Phase A CI gate
+  recorded explicitly.
+
+### Verified
+
+- Phase A commit `5a523f0` passed independent tri-platform CI run `48919780139`.
+- 498 tests pass, including 110 native execution tests; fmt, clippy, workspace
+  build and ASan/UBSan pass locally.
+
 ## [Unreleased] — Development Order 014 (memory architecture and recursive structures)
 
 ### Added

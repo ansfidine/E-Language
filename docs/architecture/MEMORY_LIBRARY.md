@@ -51,6 +51,9 @@ system. It is accepted only for the memory-module exports above.
   arrays and types without a native layout are rejected with `E-T0051`.
 - Structures containing typed pointer fields may be allocated. Their pointer
   fields are **not** initialized by allocation; write them explicitly.
+- A live allocation base supports checked `pointer[index]` access. Indexing is
+  not a new ELib function; it uses the registry metadata. Interior pointers and
+  addresses of ordinary automatic storage are not indexing bases.
 
 ## 4. Release
 

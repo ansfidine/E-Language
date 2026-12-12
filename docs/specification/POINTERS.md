@@ -146,6 +146,22 @@ initialization; implicit default construction is rejected. Field access,
 assignment and addressability use the existing pointer syntax. Copies are
 shallow. See ADR-048/049/050.
 
+## 4.2 Heap-pointer indexing (implemented)
+
+`pointer[index]` is a checked language operation for an exact live registered
+allocation base. It is zero-based; base and index evaluate once in that order;
+null, registry, canonical type/layout, negative-index, bounds and offset checks
+run in debug and release. Indexed element addresses are interior pointers and do
+not create allocations or registry entries. Unrestricted pointer arithmetic,
+ordering, subtraction and decay remain deferred. See ADR-051.
+
+## 4.3 Pointer arrays (implemented)
+
+Fixed-size arrays of typed pointers are supported with explicit null/compatible
+pointer initialization and shallow-copy semantics. Pointer arrays may be nested,
+stored in structures, passed and returned under existing aggregate rules. See
+ADR-052.
+
 ## 5. Memory management (implemented)
 
 Dynamic memory is implemented in DO013 through the canonical `elib.memory`
