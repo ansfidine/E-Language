@@ -178,6 +178,11 @@ int main(void) {
     assert(ec_dyn_valid(&array));
     assert(array.data == NULL && array.length == 0 && array.capacity == 0);
 
+    /* Registry preparation failure leaves an empty descriptor untouched. */
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
+    assert(append(&array, 10) == 0);
+    assert(array.data == NULL && array.length == 0 && array.capacity == 0);
+
     /* Initial allocation failure leaves an empty descriptor untouched. */
     ec_memory_test_fail_next(EC_MEMORY_FAULT_USER_ALLOC, 1);
     assert(append(&array, 10) == 0);
@@ -189,11 +194,58 @@ int main(void) {
 
     /* Growth failure preserves length, capacity, data and contents. */
     void *before_data = array.data;
+    ec_memory_test_force_rehash_next(16);
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
+    assert(append(&array, 20) == 0);
+    assert(array.length == 1 && array.capacity == 1);
+    assert(array.data == before_data);
+    assert(*(int32_t *)array.data == 10);
     ec_memory_test_fail_next(EC_MEMORY_FAULT_USER_REALLOC, 1);
     assert(append(&array, 20) == 0);
     assert(array.length == 1 && array.capacity == 1);
     assert(array.data == before_data);
     assert(*(int32_t *)array.data == 10);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_FAIL);
+    assert(append(&array, 20) == 0);
+    assert(array.length == 1 && array.capacity == 1);
+    assert(array.data == before_data);
+    assert(*(int32_t *)array.data == 10);
+    ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_NORMAL);
+    ec_memory_test_force_rehash_next(16);
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
+    assert(append(&array, 20) == 0);
+    assert(array.length == 1 && array.capacity == 1);
+    assert(array.data == before_data);
+    assert(*(int32_t *)array.data == 10);
+
+    /* Registry expansion failure after successful preparation attempts. */
+    void *dummies[11];
+    for (int index = 0; index < 11; index++) {
+        dummies[index] = ec_memory_allocate(1, 4, 4, (uint64_t)(70 + index),
+                                            "integer", "f", 1);
+        assert(dummies[index] != NULL);
+    }
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
+    assert(append(&array, 20) == 0);
+    assert(array.length == 1 && array.capacity == 1);
+    assert(array.data == before_data);
+    assert(*(int32_t *)array.data == 10);
+    for (int index = 0; index < 11; index++) {
+        ec_memory_free(dummies[index], (uint64_t)(70 + index), "f", 1);
+    }
+
+    /* First resize allocation/registry failures preserve an empty descriptor. */
+    ec_dynarray fresh = ec_dyn_create();
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_USER_ALLOC, 1);
+    assert(resize(&fresh, 4, 3) == 0);
+    assert(fresh.data == NULL && fresh.length == 0 && fresh.capacity == 0);
+    ec_memory_test_force_rehash_next(16);
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_REGISTRY, 1);
+    assert(resize(&fresh, 4, 3) == 0);
+    assert(fresh.data == NULL && fresh.length == 0 && fresh.capacity == 0);
+    assert(resize(&fresh, 2, 3) == 1);
+    assert(fresh.length == 2 && ((int32_t *)fresh.data)[1] == 3);
+    ec_dyn_free(&fresh, 4, 4, TAG, TYPE, "f", 1);
 
     /* Moving and same-address simulations both preserve contents. */
     ec_memory_test_set_realloc_mode(EC_MEMORY_TEST_REALLOC_MOVE);
@@ -223,6 +275,14 @@ int main(void) {
     assert(array.data == resize_data);
     assert(array.length == resize_length);
     assert(array.capacity == resize_capacity);
+
+    /* Release after a failed resize remains valid. */
+    ec_dynarray failed_resize = ec_dyn_create();
+    assert(append(&failed_resize, 1) == 1);
+    ec_memory_test_fail_next(EC_MEMORY_FAULT_USER_REALLOC, 1);
+    assert(resize(&failed_resize, 16, 0) == 0);
+    ec_dyn_free(&failed_resize, 4, 4, TAG, TYPE, "f", 1);
+    assert(ec_dyn_valid(&failed_resize));
 
     /* Growth initializes every newly exposed element. */
     assert(resize(&array, 8, 7) == 1);

@@ -139,6 +139,8 @@ struct FunctionEffects {
     releases_heap: bool,
     /// The function may write through pointer parameters or pointer fields.
     mutates_pointer_targets: bool,
+    /// The function may change a dynamic-array descriptor or logical range.
+    mutates_collections: bool,
 }
 
 /// Statically tracked pointer provenance for local-address escape checks.
@@ -6512,7 +6514,9 @@ impl Analyzer {
         }
         let mut queue: Vec<SymbolId> = effects
             .iter()
-            .filter(|(_, effect)| effect.releases_heap || effect.mutates_pointer_targets)
+            .filter(|(_, effect)| {
+                effect.releases_heap || effect.mutates_pointer_targets || effect.mutates_collections
+            })
             .map(|(symbol, _)| *symbol)
             .collect();
         while let Some(callee) = queue.pop() {
@@ -6528,6 +6532,8 @@ impl Analyzer {
                     releases_heap: summary.releases_heap || callee_effect.releases_heap,
                     mutates_pointer_targets: summary.mutates_pointer_targets
                         || callee_effect.mutates_pointer_targets,
+                    mutates_collections: summary.mutates_collections
+                        || callee_effect.mutates_collections,
                 };
                 if next != *summary {
                     *summary = next;
@@ -7056,6 +7062,7 @@ fn scan_expression_direct_effects(
                     // Unknown external/declaration-only calls are conservative.
                     summary.releases_heap = true;
                     summary.mutates_pointer_targets = true;
+                    summary.mutates_collections = true;
                 }
             }
             for argument in args {
@@ -7076,6 +7083,7 @@ fn scan_expression_direct_effects(
             pure_symbols,
         ),
         HirExprKind::DynamicArrayAppend { array, value, .. } => {
+            summary.mutates_collections = true;
             scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
             scan_expression_direct_effects(value, summary, on_call, function_symbols, pure_symbols);
         }
@@ -7085,6 +7093,7 @@ fn scan_expression_direct_effects(
             fill,
             ..
         } => {
+            summary.mutates_collections = true;
             scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
             scan_expression_direct_effects(
                 length,
@@ -7100,6 +7109,7 @@ fn scan_expression_direct_effects(
         }
         HirExprKind::DynamicArrayFree { array, .. } => {
             summary.releases_heap = true;
+            summary.mutates_collections = true;
             scan_expression_direct_effects(array, summary, on_call, function_symbols, pure_symbols);
         }
         HirExprKind::DynamicArrayIndex { array, index, .. } => {
@@ -7262,6 +7272,25 @@ fn expression_writes_through_pointer(expression: &HirExpr) -> bool {
         HirExprKind::Member { base, .. } => expression_writes_through_pointer(base),
         HirExprKind::Parenthesized { inner } => expression_writes_through_pointer(inner),
         _ => false,
+    }
+}
+
+fn target_contains_dynamic_array_index(target: &HirAssignTarget) -> bool {
+    fn contains(expression: &HirExpr) -> bool {
+        match &expression.kind {
+            HirExprKind::DynamicArrayIndex { .. } => true,
+            HirExprKind::Member { base, .. }
+            | HirExprKind::Index { base, .. }
+            | HirExprKind::PointerValue { operand: base }
+            | HirExprKind::Convert { value: base, .. }
+            | HirExprKind::Parenthesized { inner: base } => contains(base),
+            _ => false,
+        }
+    }
+    match target {
+        HirAssignTarget::Variable { .. } => false,
+        HirAssignTarget::PointerValue { operand, .. } => contains(operand),
+        HirAssignTarget::Expression { expression, .. } => contains(expression),
     }
 }
 
@@ -7448,6 +7477,136 @@ fn initializer_may_release(
     }
 }
 
+fn expression_may_mutate_collection(
+    expression: &HirExpr,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+) -> bool {
+    match &expression.kind {
+        HirExprKind::DynamicArrayAppend { .. }
+        | HirExprKind::DynamicArrayResize { .. }
+        | HirExprKind::DynamicArrayFree { .. } => true,
+        HirExprKind::Call { symbol, args } => {
+            let callee =
+                symbol.and_then(|symbol| call_effect(symbol, effects, symbols, prelude_scope));
+            callee
+                .map(|effect| effect.mutates_collections)
+                .unwrap_or(true)
+                || args.iter().any(|argument| {
+                    expression_may_mutate_collection(argument, effects, symbols, prelude_scope)
+                })
+        }
+        HirExprKind::Unary { operand, .. }
+        | HirExprKind::Convert { value: operand, .. }
+        | HirExprKind::PointerAddress { operand }
+        | HirExprKind::PointerValue { operand }
+        | HirExprKind::Member { base: operand, .. }
+        | HirExprKind::Parenthesized { inner: operand } => {
+            expression_may_mutate_collection(operand, effects, symbols, prelude_scope)
+        }
+        HirExprKind::Binary { left, right, .. } => {
+            expression_may_mutate_collection(left, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(right, effects, symbols, prelude_scope)
+        }
+        HirExprKind::Index { base, index }
+        | HirExprKind::HeapIndex { base, index, .. }
+        | HirExprKind::DynamicArrayIndex {
+            array: base, index, ..
+        } => {
+            expression_may_mutate_collection(base, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(index, effects, symbols, prelude_scope)
+        }
+        HirExprKind::InitializerList { elements } => elements.iter().any(|element| {
+            expression_may_mutate_collection(element, effects, symbols, prelude_scope)
+        }),
+        HirExprKind::NamedInitializer { fields, .. } => fields.iter().any(|(_, initializer)| {
+            initializer_may_mutate_collection(initializer, effects, symbols, prelude_scope)
+        }),
+        HirExprKind::MemoryAllocate { count, .. } => {
+            expression_may_mutate_collection(count, effects, symbols, prelude_scope)
+        }
+        HirExprKind::MemorySize { pointer, .. } => {
+            expression_may_mutate_collection(pointer, effects, symbols, prelude_scope)
+        }
+        HirExprKind::MemoryCopy {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        }
+        | HirExprKind::MemoryMove {
+            destination,
+            destination_offset,
+            source,
+            source_offset,
+            count,
+            ..
+        } => [
+            destination.as_ref(),
+            destination_offset.as_ref(),
+            source.as_ref(),
+            source_offset.as_ref(),
+            count.as_ref(),
+        ]
+        .iter()
+        .any(|part| expression_may_mutate_collection(part, effects, symbols, prelude_scope)),
+        HirExprKind::MemoryFill {
+            destination,
+            offset,
+            count,
+            value,
+            ..
+        } => [
+            destination.as_ref(),
+            offset.as_ref(),
+            count.as_ref(),
+            value.as_ref(),
+        ]
+        .iter()
+        .any(|part| expression_may_mutate_collection(part, effects, symbols, prelude_scope)),
+        HirExprKind::MemoryReallocate { pointer, count, .. } => {
+            expression_may_mutate_collection(pointer, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(count, effects, symbols, prelude_scope)
+        }
+        HirExprKind::MemoryFree { pointer } => {
+            expression_may_mutate_collection(pointer, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicArrayCreate { capacity, .. }
+        | HirExprKind::DynamicArrayLength { array: capacity }
+        | HirExprKind::DynamicArrayCapacity { array: capacity } => {
+            expression_may_mutate_collection(capacity, effects, symbols, prelude_scope)
+        }
+        HirExprKind::Error
+        | HirExprKind::IntegerLiteral { .. }
+        | HirExprKind::FloatLiteral { .. }
+        | HirExprKind::BooleanLiteral { .. }
+        | HirExprKind::CharacterLiteral { .. }
+        | HirExprKind::StringLiteral { .. }
+        | HirExprKind::Null
+        | HirExprKind::Identifier { .. } => false,
+    }
+}
+
+fn initializer_may_mutate_collection(
+    initializer: &HirInitializer,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+) -> bool {
+    match initializer {
+        HirInitializer::None => false,
+        HirInitializer::Expr(expression) => {
+            expression_may_mutate_collection(expression, effects, symbols, prelude_scope)
+        }
+        HirInitializer::List(elements) => elements.iter().any(|element| {
+            initializer_may_mutate_collection(element, effects, symbols, prelude_scope)
+        }),
+    }
+}
+
 fn expression_contains_dynamic_array_index(expression: &HirExpr) -> bool {
     match &expression.kind {
         HirExprKind::DynamicArrayIndex { .. } => true,
@@ -7551,6 +7710,15 @@ fn validate_statement_effects(
                 reports.push((
                     source,
                     SemanticMessage::HeapIndexAssignmentMayInvalidate,
+                    assign.value.span,
+                ));
+            }
+            if target_contains_dynamic_array_index(&assign.target)
+                && expression_may_mutate_collection(&assign.value, effects, symbols, prelude_scope)
+            {
+                reports.push((
+                    source,
+                    SemanticMessage::CollectionRangeMayInvalidate,
                     assign.value.span,
                 ));
             }
@@ -7709,6 +7877,20 @@ fn validate_statement_effects(
                     reports.push((
                         source,
                         SemanticMessage::HeapIndexAssignmentMayInvalidate,
+                        update.value.span,
+                    ));
+                }
+                if target_contains_dynamic_array_index(&update.target)
+                    && expression_may_mutate_collection(
+                        &update.value,
+                        effects,
+                        symbols,
+                        prelude_scope,
+                    )
+                {
+                    reports.push((
+                        source,
+                        SemanticMessage::CollectionRangeMayInvalidate,
                         update.value.span,
                     ));
                 }

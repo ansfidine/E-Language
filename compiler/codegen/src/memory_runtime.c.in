@@ -296,27 +296,44 @@ EC_RUNTIME_FN void *ec_memory_native_reallocate(void *base, size_t size,
     return realloc(base, size);
 }
 
-EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
-                                       size_t alignment, uint64_t type_identity,
-                                       const char *type_name,
-                                       const char *file, int line) {
+EC_RUNTIME_FN void ec_memory_free(void *base, uint64_t type_identity,
+                                  const char *file, int line);
+
+enum {
+    EC_MEMORY_RESULT_OK = 0,
+    EC_MEMORY_RESULT_USER_FAILURE,
+    EC_MEMORY_RESULT_REGISTRY_FAILURE,
+    EC_MEMORY_RESULT_RANGE_FAILURE,
+    EC_MEMORY_RESULT_INVALID_ARGUMENT,
+    EC_MEMORY_RESULT_INVALID_ALLOCATION
+};
+
+/* Recoverable allocation core. Registry preparation failures are reported to
+   the caller before any native allocation or mutation; public wrappers map
+   them to the established fatal diagnostics. */
+EC_RUNTIME_FN int ec_memory_allocate_core(int64_t count, size_t element_size,
+                                          size_t alignment, uint64_t type_identity,
+                                          const char *type_name,
+                                          const char *file, int line,
+                                          void **out) {
+    *out = NULL;
     if (count < 0 || element_size == 0 || alignment > 8) {
-        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+        return EC_MEMORY_RESULT_INVALID_ARGUMENT;
     }
-    if (count == 0) return NULL;
+    if (count == 0) return EC_MEMORY_RESULT_OK;
     uint64_t unsigned_count = (uint64_t)count;
     if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {
-        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+        return EC_MEMORY_RESULT_RANGE_FAILURE;
     }
     size_t size = (size_t)unsigned_count * element_size;
     if (!ec_memory_prepare_capacity(1)) {
-        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
     }
     void *base = NULL;
     if (!ec_memory_test_should_fail(EC_MEMORY_FAULT_USER_ALLOC)) {
         base = malloc(size);
     }
-    if (base == NULL) return NULL;
+    if (base == NULL) return EC_MEMORY_RESULT_USER_FAILURE;
 #if defined(EC_DEBUG) && EC_DEBUG
     if (!ec_memory_atexit_registered) {
         if (atexit(ec_memory_report_leaks) == 0) ec_memory_atexit_registered = 1;
@@ -335,8 +352,108 @@ EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
     if (!ec_memory_insert_reserved(&record)) {
         free(base);
         ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
     }
-    return base;
+    *out = base;
+    return EC_MEMORY_RESULT_OK;
+}
+
+/* Recoverable reallocation core. All fallible metadata preparation happens
+   before the native reallocation; no metadata allocation is performed after a
+   successful native reallocation. */
+EC_RUNTIME_FN int ec_memory_reallocate_core(void *base, int64_t count,
+                                            size_t element_size,
+                                            size_t alignment,
+                                            uint64_t type_identity,
+                                            const char *type_name,
+                                            const char *file, int line,
+                                            void **out) {
+    if (base == NULL) {
+        return ec_memory_allocate_core(count, element_size, alignment,
+                                       type_identity, type_name, file, line,
+                                       out);
+    }
+    *out = NULL;
+    if (count < 0 || element_size == 0 || alignment > 8) {
+        return EC_MEMORY_RESULT_INVALID_ARGUMENT;
+    }
+    size_t index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX ||
+        ec_memory_slots[index].record.type_identity != type_identity ||
+        ec_memory_slots[index].record.element_size != element_size ||
+        ec_memory_slots[index].record.alignment != alignment) {
+        return EC_MEMORY_RESULT_INVALID_ALLOCATION;
+    }
+    if (count == 0) {
+        ec_memory_free(base, type_identity, file, line);
+        return EC_MEMORY_RESULT_OK;
+    }
+    uint64_t unsigned_count = (uint64_t)count;
+    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {
+        return EC_MEMORY_RESULT_RANGE_FAILURE;
+    }
+    size_t size = (size_t)unsigned_count * element_size;
+
+    /* Preparation may rehash and relocate the record. Reacquire it below. */
+    if (!ec_memory_prepare_capacity(1)) {
+        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
+    }
+    index = ec_memory_find_slot(base);
+    if (index == SIZE_MAX ||
+        ec_memory_slots[index].record.type_identity != type_identity ||
+        ec_memory_slots[index].record.element_size != element_size ||
+        ec_memory_slots[index].record.alignment != alignment) {
+        return EC_MEMORY_RESULT_INVALID_ALLOCATION;
+    }
+
+    size_t old_size = ec_memory_slots[index].record.size;
+    ec_memory_record snapshot = ec_memory_slots[index].record;
+
+    void *resized = ec_memory_native_reallocate(base, size, old_size);
+    if (resized == NULL) return EC_MEMORY_RESULT_USER_FAILURE;
+
+    /* The original pointer is expired now. No fallible metadata allocation is
+       permitted after this point. */
+    ec_memory_remove_slot(index);
+    snapshot.base = resized;
+    snapshot.size = size;
+    snapshot.count = (size_t)unsigned_count;
+    snapshot.element_size = element_size;
+    snapshot.alignment = alignment;
+    snapshot.type_identity = type_identity;
+    snapshot.type_name = type_name;
+    snapshot.file = file;
+    snapshot.line = line;
+    if (!ec_memory_insert_reserved(&snapshot)) {
+        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+        return EC_MEMORY_RESULT_REGISTRY_FAILURE;
+    }
+    *out = resized;
+    return EC_MEMORY_RESULT_OK;
+}
+
+EC_RUNTIME_FN void *ec_memory_allocate(int64_t count, size_t element_size,
+                                       size_t alignment, uint64_t type_identity,
+                                       const char *type_name,
+                                       const char *file, int line) {
+    void *base = NULL;
+    int result = ec_memory_allocate_core(count, element_size, alignment,
+                                         type_identity, type_name, file, line,
+                                         &base);
+    switch (result) {
+        case EC_MEMORY_RESULT_OK:
+            return base;
+        case EC_MEMORY_RESULT_USER_FAILURE:
+            return NULL;
+        case EC_MEMORY_RESULT_INVALID_ARGUMENT:
+        case EC_MEMORY_RESULT_RANGE_FAILURE:
+            ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+            break;
+        default:
+            ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+            break;
+    }
+    return NULL;
 }
 
 EC_RUNTIME_FN void ec_memory_free(void *base, uint64_t type_identity,
@@ -361,62 +478,27 @@ EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
         return ec_memory_allocate(count, element_size, alignment, type_identity,
                                   type_name, file, line);
     }
-    if (count < 0 || element_size == 0 || alignment > 8) {
-        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+    void *resized = NULL;
+    int result = ec_memory_reallocate_core(base, count, element_size, alignment,
+                                           type_identity, type_name, file, line,
+                                           &resized);
+    switch (result) {
+        case EC_MEMORY_RESULT_OK:
+            return resized;
+        case EC_MEMORY_RESULT_USER_FAILURE:
+            return NULL;
+        case EC_MEMORY_RESULT_INVALID_ARGUMENT:
+        case EC_MEMORY_RESULT_RANGE_FAILURE:
+            ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
+            break;
+        case EC_MEMORY_RESULT_INVALID_ALLOCATION:
+            ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
+            break;
+        default:
+            ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
+            break;
     }
-    size_t index = ec_memory_find_slot(base);
-    if (index == SIZE_MAX ||
-        ec_memory_slots[index].record.type_identity != type_identity ||
-        ec_memory_slots[index].record.element_size != element_size ||
-        ec_memory_slots[index].record.alignment != alignment) {
-        ec_runtime_fail(EC_R_INVALID_REALLOCATION, file, line);
-    }
-    if (count == 0) {
-        ec_memory_free(base, type_identity, file, line);
-        return NULL;
-    }
-    uint64_t unsigned_count = (uint64_t)count;
-    if (unsigned_count > (uint64_t)(SIZE_MAX / element_size)) {
-        ec_runtime_fail(EC_R_INVALID_ALLOCATION, file, line);
-    }
-    size_t size = (size_t)unsigned_count * element_size;
-
-    /* Preparation may rehash and relocate the record. Do not retain the slot
-       index or a pointer into the table across this operation. */
-    if (!ec_memory_prepare_capacity(1)) {
-        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-    }
-    index = ec_memory_find_slot(base);
-    if (index == SIZE_MAX ||
-        ec_memory_slots[index].record.type_identity != type_identity) {
-        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-    }
-
-    /* Snapshot only metadata that remains valid after the native operation.
-       The original base pointer itself is not copied into the new record. */
-    size_t old_size = ec_memory_slots[index].record.size;
-    ec_memory_record snapshot = ec_memory_slots[index].record;
-
-    void *resized = ec_memory_native_reallocate(base, size, old_size);
-    if (resized == NULL) return NULL;
-
-    /* The original pointer is expired now. Retire by slot index only, then
-       register the newly returned valid pointer. No metadata allocation is
-       permitted here. */
-    ec_memory_remove_slot(index);
-    snapshot.base = resized;
-    snapshot.size = size;
-    snapshot.count = (size_t)unsigned_count;
-    snapshot.element_size = element_size;
-    snapshot.alignment = alignment;
-    snapshot.type_identity = type_identity;
-    snapshot.type_name = type_name;
-    snapshot.file = file;
-    snapshot.line = line;
-    if (!ec_memory_insert_reserved(&snapshot)) {
-        ec_runtime_fail(EC_R_MEMORY_REGISTRY_FAILURE, file, line);
-    }
-    return resized;
+    return NULL;
 }
 
 /* Checked indexing through an exact live registered allocation base. */

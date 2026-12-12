@@ -645,10 +645,16 @@ EC_RUNTIME_FN int ec_dyn_append(ec_dynarray *array, const void *value,
     if (array->length == array->capacity) {
         if (array->capacity > INT64_MAX / 2) return 0;
         int64_t capacity = array->capacity == 0 ? 1 : array->capacity * 2;
-        void *data = ec_memory_reallocate(array->data, capacity,
-                                          element_size, alignment,
-                                          type_identity, type_name, file, line);
-        if (data == NULL) return 0;
+        void *data = NULL;
+        int result = ec_memory_reallocate_core(array->data, capacity,
+                                               element_size, alignment,
+                                               type_identity, type_name,
+                                               file, line, &data);
+        if (result == EC_MEMORY_RESULT_INVALID_ARGUMENT ||
+            result == EC_MEMORY_RESULT_INVALID_ALLOCATION) {
+            ec_runtime_fail(EC_R_INVALID_COLLECTION_DESCRIPTOR, file, line);
+        }
+        if (result != EC_MEMORY_RESULT_OK) return 0;
         array->data = data;
         array->capacity = capacity;
     }
@@ -672,10 +678,16 @@ EC_RUNTIME_FN int ec_dyn_resize(ec_dynarray *array, int64_t length,
             if (capacity > INT64_MAX / 2) return 0;
             capacity *= 2;
         }
-        void *data = ec_memory_reallocate(array->data, capacity,
-                                          element_size, alignment,
-                                          type_identity, type_name, file, line);
-        if (data == NULL) return 0;
+        void *data = NULL;
+        int result = ec_memory_reallocate_core(array->data, capacity,
+                                               element_size, alignment,
+                                               type_identity, type_name,
+                                               file, line, &data);
+        if (result == EC_MEMORY_RESULT_INVALID_ARGUMENT ||
+            result == EC_MEMORY_RESULT_INVALID_ALLOCATION) {
+            ec_runtime_fail(EC_R_INVALID_COLLECTION_DESCRIPTOR, file, line);
+        }
+        if (result != EC_MEMORY_RESULT_OK) return 0;
         array->data = data;
         array->capacity = capacity;
     }

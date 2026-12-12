@@ -285,6 +285,7 @@ pub(crate) enum SemanticMessage {
     InvalidMemoryOperation {
         problem: MemoryProblem,
     },
+    CollectionRangeMayInvalidate,
     DuplicateModule {
         module: String,
     },
@@ -407,6 +408,7 @@ impl SemanticMessage {
             Self::UnsupportedDynamicArrayElement { .. } => "E-T0072",
             Self::DynamicArrayPointerMisuse => "E-T0073",
             Self::InvalidMemoryOperation { .. } => "E-T0074",
+            Self::CollectionRangeMayInvalidate => "E-T0075",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -718,6 +720,10 @@ impl SemanticMessage {
             ),
             Self::DynamicArrayPointerMisuse => {
                 "pointer access to a dynamic-array descriptor is restricted to the approved mutable collection operations"
+                    .to_string()
+            }
+            Self::CollectionRangeMayInvalidate => {
+                "the assignment RHS may append, resize or release a dynamic array, invalidating an indexed assignment target; use a temporary value in a separate statement"
                     .to_string()
             }
             Self::InvalidMemoryOperation { problem } => match problem {
@@ -1091,6 +1097,10 @@ impl SemanticMessage {
             ),
             Self::DynamicArrayPointerMisuse => {
                 "l'accès pointeur à un descripteur de tableau dynamique est limité aux opérations mutables approuvées de collection"
+                    .to_string()
+            }
+            Self::CollectionRangeMayInvalidate => {
+                "le membre droit de l'affectation peut ajouter, redimensionner ou libérer un tableau dynamique, ce qui invalide la cible d'affectation indexée ; utilisez une valeur temporaire dans une instruction séparée"
                     .to_string()
             }
             Self::InvalidMemoryOperation { problem } => match problem {

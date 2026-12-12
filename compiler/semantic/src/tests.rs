@@ -4427,3 +4427,102 @@ fn extended_memory_names_are_not_global_keywords() {
         "MemorySize must remain an ordinary identifier"
     );
 }
+
+// --- DO018 Phase A: collection lifetime and logical-range effects ----------
+
+#[test]
+fn indexed_collection_assignment_rejects_descriptor_mutating_rhs() {
+    let shrink = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<integer>> values) {\n\
+             if (not ArrayResize(values, 0, 0)) { return 0; }\n\
+             return 7;\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             numbers[0] = shrinkAndReturn(PointerAddress(numbers));\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&shrink, "E-T0075");
+
+    let recursive = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer recursiveShrink(Pointer<DynamicArray<integer>> values, integer count) {\n\
+             if (count == 0) {\n\
+                 if (not ArrayResize(values, 0, 0)) { return 0; }\n\
+                 return 7;\n\
+             }\n\
+             return recursiveShrink(values, count - 1);\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             numbers[0] = recursiveShrink(PointerAddress(numbers), 1);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&recursive, "E-T0075");
+
+    let pure = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer pureValue(integer value) { return value; }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             numbers[0] = pureValue(5);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&pure);
+}
+
+#[test]
+fn cross_module_collection_effects_reach_indexed_assignment() {
+    let header = parse_program(
+        "@lang en;\n#include<collection.eh>\nfunction integer shrinkAndReturn(Pointer<DynamicArray<integer>> values);\n",
+    );
+    let implementation = parse_program(
+        "@lang en;\n#include<collection.eh>\nfunction integer shrinkAndReturn(Pointer<DynamicArray<integer>> values) {\n if (not ArrayResize(values, 0, 0)) { return 0; }\n return 7;\n}\n",
+    );
+    let main = parse_program(
+        "@lang en;\n#include \"lib.eh\"\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n numbers[0] = shrinkAndReturn(PointerAddress(numbers));\n return 0;\n}\n",
+    );
+    let output = analyze_project(
+        &[
+            module("lib", Some(&header), Some(&implementation), &[], &[], false),
+            module("main", None, Some(&main), &["lib"], &[], true),
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-T0075");
+}
+
+#[test]
+fn descriptor_pointers_cannot_escape_through_returns_fields_or_indirection() {
+    let returned = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction Pointer<DynamicArray<integer>> leak(Pointer<DynamicArray<integer>> values) { return values; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&returned, "E-T0069");
+
+    let field = analyze_source(
+        "@lang en;\n#include<collection.eh>\nstruct Holder { Pointer<DynamicArray<integer>> values; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&field, "E-T0069");
+
+    let indirect = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define Pointer<Pointer<DynamicArray<integer>>> pointer; return 0; }\n",
+    );
+    assert_has_code(&indirect, "E-T0069");
+
+    let fixed = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define Pointer<DynamicArray<integer>> pointers[2]; return 0; }\n",
+    );
+    assert_has_code(&indirect, "E-T0069");
+    assert_has_code(&fixed, "E-T0069");
+}

@@ -91,7 +91,7 @@ French:
 
 fonction principal() {
     definir TableauDynamique<entier> nombres = TableauCreer<entier>(0);
-    definir long i = 0;
+    definir entier i = 0;
     tantque (i < 3) {
         si (non TableauAjouter(PointeurAdresse(nombres), i * 10)) {
             TableauLiberer(PointeurAdresse(nombres));
@@ -99,10 +99,10 @@ fonction principal() {
         }
         i = i + 1;
     }
-    i = 0;
-    tantque (i < TableauTaille(nombres)) {
-        afficher nombres[i];
-        i = i + 1;
+    definir long position = 0;
+    tantque (position < TableauTaille(nombres)) {
+        afficher nombres[position];
+        position = position + 1;
     }
     TableauLiberer(PointeurAdresse(nombres));
     returner 0;
@@ -117,7 +117,7 @@ English:
 
 function main() {
     define DynamicArray<integer> numbers = ArrayCreate<integer>(0);
-    define long i = 0;
+    define integer i = 0;
     while (i < 3) {
         if (not ArrayAppend(PointerAddress(numbers), i * 10)) {
             ArrayFree(PointerAddress(numbers));
@@ -125,10 +125,10 @@ function main() {
         }
         i = i + 1;
     }
-    i = 0;
-    while (i < ArrayLength(numbers)) {
-        display numbers[i];
-        i = i + 1;
+    define long position = 0;
+    while (position < ArrayLength(numbers)) {
+        display numbers[position];
+        position = position + 1;
     }
     ArrayFree(PointerAddress(numbers));
     return 0;

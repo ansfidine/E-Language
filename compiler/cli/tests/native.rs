@@ -4150,3 +4150,24 @@ fn extended_memory_typed_fill_supports_floats_booleans_and_characters() {
     );
     assert_stdout(&output, "3\ntrue\nA\n");
 }
+
+#[test]
+fn documentation_dynamic_array_example_executes_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        (
+            "documentation-fr",
+            "@lang fr;\n#inclure<collection.eh>\n\nfonction principal() {\n    definir TableauDynamique<entier> nombres = TableauCreer<entier>(0);\n    definir entier i = 0;\n    tantque (i < 3) {\n        si (non TableauAjouter(PointeurAdresse(nombres), i * 10)) {\n            TableauLiberer(PointeurAdresse(nombres));\n            returner 1;\n        }\n        i = i + 1;\n    }\n    definir long position = 0;\n    tantque (position < TableauTaille(nombres)) {\n        afficher nombres[position];\n        position = position + 1;\n    }\n    TableauLiberer(PointeurAdresse(nombres));\n    returner 0;\n}\n",
+        ),
+        (
+            "documentation-en",
+            "@lang en;\n#include<collection.eh>\n\nfunction main() {\n    define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n    define integer i = 0;\n    while (i < 3) {\n        if (not ArrayAppend(PointerAddress(numbers), i * 10)) {\n            ArrayFree(PointerAddress(numbers));\n            return 1;\n        }\n        i = i + 1;\n    }\n    define long position = 0;\n    while (position < ArrayLength(numbers)) {\n        display numbers[position];\n        position = position + 1;\n    }\n    ArrayFree(PointerAddress(numbers));\n    return 0;\n}\n",
+        ),
+    ];
+    for (label, source) in cases {
+        let output = run_project_files(label, "main.e", &[("main.e", source)]);
+        assert_stdout(&output, "0\n10\n20\n");
+    }
+}
