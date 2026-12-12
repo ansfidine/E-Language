@@ -575,3 +575,12 @@ bounds, growth and pending decisions.
 element offsets/counts, checked ranges and controlled diagnostics. Null and
 zero-count behavior, return conventions and pointer-containing element support
 remain pending. See `MEMORY_SAFETY.md` and `MEMORY_LIBRARY.md`.
+
+
+## DO018 proposed future boundaries (not implemented)
+
+Native C interoperability and `elib.file` file operations are designed in
+`docs/architecture/NATIVE_C_INTEROPERABILITY.md` and
+`docs/architecture/FILE_LIBRARY_PROPOSAL.md`. Their syntax is not part of the
+implemented language. `ecrire`/`write` remain reserved for future file output;
+they are never console-output aliases.

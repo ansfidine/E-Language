@@ -37,8 +37,8 @@ C17 relationships are recorded in the manifest and compiled/executed by
 - API signature tables and grammar fragments are illustrative.
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
-- C interoperability and file-library examples are proposed future syntax and
-  are not compiled by DO018.
+- C interoperability and file-library examples are proposed future syntax in
+  their architecture documents and are not compiled by DO018.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy
