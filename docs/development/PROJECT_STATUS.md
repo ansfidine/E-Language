@@ -248,7 +248,8 @@ fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
   `ff69a9e` run `48946631933`; contract CI green at `e47b8b4` run `48946933352`;
   metadata CI green at `8037567` run `48948716408`; initialization CI green at
   `330fc90` run `48949138853`; documentation CI green at `96cc4e0` run
-  `48949623703`; interoperability/file CI green at `1b95d37` run `48949895742`.
+  `48949623703`; interoperability/file CI green at `1b95d37` run `48949895742`;
+  report head green at `6fad6ae` run `48950316504`.
 
 ## 2. Delivered in this cycle
 

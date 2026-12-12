@@ -67,7 +67,7 @@ All 22 decisions were implemented or investigated within their boundaries:
 | `330fc90` | Phase D: heap initialization investigation |
 | `96cc4e0` | Phase E: executable documentation and references |
 | `1b95d37` | Phases F/G: interoperability and file architecture |
-| documentation commit | Integrated report and final status evidence |
+| `6fad6ae` | Integrated report and final status evidence |
 | final evidence commit | Final CI recording |
 
 ## 5. Baseline test results
@@ -421,7 +421,8 @@ Executable documentation policy and manifest are documented.
 | D | `330fc90` | `48949138853` | success |
 | E | `96cc4e0` | `48949623703` | success |
 | F/G | `1b95d37` | `48949895742` | success |
-| Report head | documentation commit | final run | recorded in status/final response |
+| Report head | `6fad6ae` | `48950316504` | success |
+| Final evidence head | final documentation-only commit | final run | recorded in status/final response |
 
 All gates ran formatting, Clippy, tests, build and platform sanitizers where
 supported.
@@ -464,8 +465,9 @@ imports, file implementation, string builders, OOP, ELS, EDB, EPM and eStudio.
 - Branch: `feature/do018-elib-stabilization`.
 - No merge, tag, force-push or release publication.
 - Report copy: `/Users/ansfidine/Desktop/E Language Report/`.
-- Exact final HEAD CI is recorded in project status and the external delivery
-  message after the final documentation/evidence commit.
+- Report-head CI is green at `6fad6ae` run `48950316504`.
+- Exact final evidence-head CI is recorded in project status and the external
+  delivery message after the documentation-only evidence commit.
 
 ## 44. Proposed Development Order 019
 
