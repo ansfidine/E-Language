@@ -191,7 +191,8 @@ unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity, 49 parser unit,
   projects with traditional C17 equivalents.
 - Gates: 513 tests, fmt, clippy, build and sanitizers locally. Phase A CI green
   at `2e24dee` run `48925398241`; Gate B green at `1b01828` run `48930054032`;
-  report head green at `5c2d765` run `48930355570`.
+  report head green at `5c2d765` run `48930355570`; final evidence head green at
+  `13dae62` run `48930846432`.
 
 ## 2. Delivered in this cycle
 

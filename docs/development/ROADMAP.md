@@ -58,7 +58,7 @@ adjusted through project governance.
 | DO013 | Nullness hardening, typed `elib.memory` allocation/release/reallocation, live registry and debug leak reporting | **Implemented and locally verified**; tri-platform CI green (`48760684468`); independent review pending (Development Order 013) |
 | DO014 | Canonical runtime identities, hash registry, fault injection, exact imports, recursive structures, pointer fields, aggregate provenance and linked lists | **Implemented and locally verified**; tri-platform CI green (`48824524957`); independent review pending (Development Order 014) |
 | DO015 | Registry transaction corrections, checked heap-pointer indexing, fixed pointer arrays and reference programs | **Implemented and locally verified**; Phase A CI green (`48919780139`); feature CI green (`48921159921`) and report CI green (`48921256725`); independent review pending (Development Order 015) |
-| DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; CI pending; independent review pending (Development Order 016) |
+| DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; Phase A CI green (`48925398241`); feature CI green (`48930054032`); report CI green (`48930355570`); final evidence CI green (`48930846432`); independent review pending (Development Order 016) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
