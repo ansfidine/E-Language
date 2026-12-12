@@ -234,9 +234,11 @@ pub(crate) enum SemanticMessage {
     ImplicitPointerInitialization {
         type_name: String,
     },
-    PointerArrayDeferred {
-        type_name: String,
+    HeapIndexRequiresMemoryModule,
+    HeapIndexBaseNotAllocation {
+        found: String,
     },
+    HeapIndexAssignmentMayInvalidate,
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -311,7 +313,9 @@ impl SemanticMessage {
             Self::ForwardByValueStructure { .. } => "E-T0056",
             Self::RecursiveValueLayout { .. } => "E-T0057",
             Self::ImplicitPointerInitialization { .. } => "E-T0058",
-            Self::PointerArrayDeferred { .. } => "E-T0059",
+            Self::HeapIndexRequiresMemoryModule => "E-T0060",
+            Self::HeapIndexBaseNotAllocation { .. } => "E-T0061",
+            Self::HeapIndexAssignmentMayInvalidate => "E-T0062",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -566,9 +570,17 @@ impl SemanticMessage {
             Self::ImplicitPointerInitialization { type_name } => format!(
                 "`{type_name}` contains pointer fields and requires explicit initialization"
             ),
-            Self::PointerArrayDeferred { type_name } => format!(
-                "pointer arrays are not supported yet (`{type_name}`)"
+            Self::HeapIndexRequiresMemoryModule => {
+                "checked heap-pointer indexing requires an explicit memory-module import"
+                    .to_string()
+            }
+            Self::HeapIndexBaseNotAllocation { found } => format!(
+                "`{found}` is automatic storage, not a live heap-array allocation base"
             ),
+            Self::HeapIndexAssignmentMayInvalidate => {
+                "right-hand side may release or reallocate the indexed allocation; use a temporary"
+                    .to_string()
+            }
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -804,9 +816,17 @@ impl SemanticMessage {
             Self::ImplicitPointerInitialization { type_name } => format!(
                 "`{type_name}` contient des champs pointeurs et exige une initialisation explicite"
             ),
-            Self::PointerArrayDeferred { type_name } => format!(
-                "les tableaux de pointeurs ne sont pas encore pris en charge (`{type_name}`)"
+            Self::HeapIndexRequiresMemoryModule => {
+                "l'indexation vérifiée de pointeurs de tas exige un import explicite du module mémoire"
+                    .to_string()
+            }
+            Self::HeapIndexBaseNotAllocation { found } => format!(
+                "`{found}` est un stockage automatique, pas une base de tableau allouée sur le tas"
             ),
+            Self::HeapIndexAssignmentMayInvalidate => {
+                "l'expression de droite peut libérer ou réallouer le tableau indexé ; utilisez une variable temporaire"
+                    .to_string()
+            }
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`nul` nécessite un contexte de type pointeur, mais `{found}` était attendu ici"

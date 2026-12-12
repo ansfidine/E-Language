@@ -1566,7 +1566,7 @@ fn structure_declarations_and_members_are_validated() {
         ),
         (
             "@lang en;\nfunction main() { define Pointer<integer> values[2]; return 0; }\n",
-            "E-T0059",
+            "E-T0058",
         ),
         (
             "@lang en;\nstruct Node { integer value; Node next; }\nfunction main() { return 0; }\n",
@@ -2767,12 +2767,10 @@ function main() {
         assert_has_code(&analyze_source(source), "E-T0058");
     }
 
-    assert_has_code(
-        &analyze_source(
-            "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Pointer<Node> slots[2]; return 0; }\n",
-        ),
-        "E-T0059",
+    let pointer_array = analyze_source(
+        "@lang en;\nstruct Node { integer value; Pointer<Node> next; }\nfunction main() { define Pointer<Node> slots[2] = { null, null }; return 0; }\n",
     );
+    assert_clean(&pointer_array);
 }
 
 #[test]
@@ -2915,6 +2913,46 @@ function main() { return 0; }
     );
     assert_has_code(&invalid, "E-T0010");
 
+    let alias_invalid = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer value = 1;
+    define Pointer<integer> refs[2] = { null, null };
+    define Pointer<Pointer<integer>> slot = PointerAddress(refs[0]);
+    PointerValue(slot) = PointerAddress(value);
+    return refs;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&alias_invalid, "E-T0010");
+
+    let struct_invalid = analyze_source(
+        r#"@lang en;
+struct Holder { Pointer<integer> refs[2]; }
+function Holder leak() {
+    define integer value = 1;
+    define Holder holder = Holder { refs: { PointerAddress(value), null } };
+    return holder;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&struct_invalid, "E-T0010");
+
+    let copy_invalid = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer value = 1;
+    define Pointer<integer> first[2] = { PointerAddress(value), null };
+    define Pointer<integer> second[2] = first;
+    return second;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&copy_invalid, "E-T0010");
+
     let valid = analyze_source(
         r#"@lang en;
 #include<memory.eh>
@@ -2974,4 +3012,205 @@ fn recursive_structure_diagnostics_are_localized() {
         "{:?}",
         implicit.diagnostics
     );
+}
+
+// --- DO015 checked heap indexing and pointer arrays ------------------------
+
+#[test]
+fn heap_pointer_indexing_is_distinct_and_requires_memory_module() {
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+struct Pair { integer first; integer second; }
+function main() {
+    define Pointer<integer> numbers = MemoryAllocate<integer>(3);
+    if (numbers == null) { return 1; }
+    numbers[0] = 10;
+    numbers[2] = 30;
+    display numbers[1];
+    define Pointer<integer> element = PointerAddress(numbers[2]);
+    PointerValue(element) = 99;
+    define Pointer<Pair> pairs = MemoryAllocate<Pair>(2);
+    if (pairs == null) { MemoryFree(numbers); return 1; }
+    pairs[1].first = 7;
+    display pairs[1].first;
+    MemoryFree(pairs);
+    MemoryFree(numbers);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&valid);
+
+    let fixed = analyze_source(
+        "@lang en;\nfunction main() { define integer values[2] = {1, 2}; display values[1]; return 0; }\n",
+    );
+    assert_clean(&fixed);
+
+    let missing_import = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> p = null; display p[0]; return 0; }\n",
+    );
+    assert_has_code(&missing_import, "E-T0060");
+
+    let automatic = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define integer value = 1; define Pointer<integer> p = PointerAddress(value); display p[0]; return 0; }\n",
+    );
+    assert_has_code(&automatic, "E-T0061");
+
+    let bad_base = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define integer value = 1; display value[0]; return 0; }\n",
+    );
+    assert_has_code(&bad_base, "E-T0035");
+
+    let bad_index = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = null; display p[true]; return 0; }\n",
+    );
+    assert_has_code(&bad_index, "E-T0026");
+
+    let invalidating_rhs = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function integer releaseAndReturn(Pointer<integer> value) { MemoryFree(value); return 1; }
+function main() {
+    define Pointer<integer> values = MemoryAllocate<integer>(2);
+    if (values == null) { return 1; }
+    values[0] = releaseAndReturn(values);
+    return 0;
+}
+"#,
+    );
+    assert_has_code(&invalidating_rhs, "E-T0062");
+
+    let safe_rhs = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function integer compute() { return 3; }
+function main() {
+    define Pointer<integer> values = MemoryAllocate<integer>(2);
+    if (values == null) { return 1; }
+    values[0] = compute();
+    return 0;
+}
+"#,
+    );
+    assert_clean(&safe_rhs);
+}
+
+#[test]
+fn fixed_pointer_arrays_require_explicit_initialization_and_copy_shallowly() {
+    let valid = analyze_source(
+        r#"@lang en;
+struct Holder { Pointer<integer> refs[2]; }
+function main() {
+    define integer first = 1;
+    define integer second = 2;
+    define Pointer<integer> refs[3] = {
+        PointerAddress(first), PointerAddress(second), null
+    };
+    define Pointer<integer> copy[3] = refs;
+    PointerValue(copy[0]) = 10;
+    display PointerValue(refs[0]);
+    define Holder holder = Holder { refs: { PointerAddress(second), null } };
+    display PointerValue(holder.refs[0]);
+    define Pointer<Pointer<integer>> slot = PointerAddress(refs[2]);
+    PointerValue(slot) = PointerAddress(first);
+    display PointerValue(refs[2]);
+    return 0;
+}
+"#,
+    );
+    assert_clean(&valid);
+
+    let missing_default = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> refs[2]; return 0; }\n",
+    );
+    assert_has_code(&missing_default, "E-T0058");
+
+    let missing_elements = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> refs[2] = { null }; return 0; }\n",
+    );
+    assert_has_code(&missing_elements, "E-T0025");
+
+    let incompatible = analyze_source(
+        "@lang en;\nstruct Other { integer value; }\nfunction main() { define Other other = {1}; define Pointer<integer> refs[1] = { PointerAddress(other) }; return 0; }\n",
+    );
+    assert_has_code(&incompatible, "E-T0002");
+
+    let integer_conversion = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> refs[1] = { 0 }; return 0; }\n",
+    );
+    assert_has_code(&integer_conversion, "E-T0002");
+
+    let out_of_bounds = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> refs[2] = { null, null }; display refs[2]; return 0; }\n",
+    );
+    assert_has_code(&out_of_bounds, "E-T0027");
+}
+
+#[test]
+fn pointer_arrays_reject_known_local_address_escapes() {
+    let invalid = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer value = 1;
+    define Pointer<integer> refs[2] = { PointerAddress(value), null };
+    return refs;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&invalid, "E-T0010");
+
+    let alias_invalid = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer value = 1;
+    define Pointer<integer> refs[2] = { null, null };
+    define Pointer<Pointer<integer>> slot = PointerAddress(refs[0]);
+    PointerValue(slot) = PointerAddress(value);
+    return refs;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&alias_invalid, "E-T0010");
+
+    let struct_invalid = analyze_source(
+        r#"@lang en;
+struct Holder { Pointer<integer> refs[2]; }
+function Holder leak() {
+    define integer value = 1;
+    define Holder holder = Holder { refs: { PointerAddress(value), null } };
+    return holder;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&struct_invalid, "E-T0010");
+
+    let copy_invalid = analyze_source(
+        r#"@lang en;
+function Pointer<integer>[2] leak() {
+    define integer value = 1;
+    define Pointer<integer> first[2] = { PointerAddress(value), null };
+    define Pointer<integer> second[2] = first;
+    return second;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_has_code(&copy_invalid, "E-T0010");
+
+    let valid = analyze_source(
+        r#"@lang en;
+#include<memory.eh>
+function Pointer<integer>[2] heapPair() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    define Pointer<integer> refs[2] = { value, null };
+    return refs;
+}
+function main() { return 0; }
+"#,
+    );
+    assert_clean(&valid);
 }

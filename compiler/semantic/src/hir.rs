@@ -302,6 +302,12 @@ pub enum HirExprKind {
         base: Box<HirExpr>,
         index: Box<HirExpr>,
     },
+    /// Checked indexing through a live registered heap allocation base.
+    HeapIndex {
+        base: Box<HirExpr>,
+        index: Box<HirExpr>,
+        element_ty: TypeId,
+    },
     Member {
         base: Box<HirExpr>,
         struct_id: ec_types::StructId,

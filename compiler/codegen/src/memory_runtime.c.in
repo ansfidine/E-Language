@@ -417,6 +417,30 @@ EC_RUNTIME_FN void *ec_memory_reallocate(void *base, int64_t count,
     return resized;
 }
 
+/* Checked indexing through an exact live registered allocation base. */
+EC_RUNTIME_FN void *ec_memory_index(void *base, int64_t index,
+                                   size_t element_size, size_t alignment,
+                                   uint64_t type_identity,
+                                   const char *file, int line) {
+    base = ec_null_check(base, file, line);
+    size_t slot = ec_memory_find_slot(base);
+    if (slot == SIZE_MAX) {
+        ec_runtime_fail(EC_R_INVALID_HEAP_INDEX_BASE, file, line);
+    }
+    const ec_memory_record *record = &ec_memory_slots[slot].record;
+    if (record->type_identity != type_identity ||
+        record->element_size != element_size ||
+        record->alignment != alignment) {
+        ec_runtime_fail(EC_R_HEAP_INDEX_TYPE_MISMATCH, file, line);
+    }
+    size_t checked = ec_check_index(index, record->count, file, line);
+    if (checked > SIZE_MAX / element_size) {
+        ec_runtime_fail(EC_R_INDEX_OUT_OF_BOUNDS, file, line);
+    }
+    size_t offset = checked * element_size;
+    return (void *)((unsigned char *)base + offset);
+}
+
 #if defined(EC_MEMORY_TEST_FAULTS) && EC_MEMORY_TEST_FAULTS
 EC_RUNTIME_FN int ec_memory_test_rehash(size_t capacity) {
     return ec_memory_rehash(capacity);

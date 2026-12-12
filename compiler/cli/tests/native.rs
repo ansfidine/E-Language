@@ -3118,3 +3118,418 @@ function main() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn checked_heap_pointer_indexing_reads_writes_and_addresses_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "do015-index-en",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> numbers = MemoryAllocate<integer>(5);
+    if (numbers == null) { return 1; }
+    loop (from 0 to 4) { numbers[counter] = counter * 10; }
+    loop (from 0 to 4) { display numbers[counter]; }
+    define Pointer<integer> element = PointerAddress(numbers[1]);
+    PointerValue(element) = 15;
+    display numbers[1];
+    element = null;
+    MemoryFree(numbers);
+    numbers = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "0\n10\n20\n30\n40\n15\n");
+
+    let french = run_source(
+        "do015-index-fr",
+        r#"@lang fr;
+#inclure<memoire.eh>
+fonction principal() {
+    definir Pointeur<entier> nombres = MemoireAllouer<entier>(5);
+    si (nombres == nul) { returner 1; }
+    boucle (de 0 a 4) { nombres[compter] = compter * 10; }
+    boucle (de 0 a 4) { afficher nombres[compter]; }
+    definir Pointeur<entier> element = PointeurAdresse(nombres[1]);
+    PointeurValeur(element) = 15;
+    afficher nombres[1];
+    element = nul;
+    MemoireLiberer(nombres);
+    nombres = nul;
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "0\n10\n20\n30\n40\n15\n");
+}
+
+#[test]
+fn checked_heap_pointer_indexing_rejects_invalid_runtime_conditions() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        (
+            "do015-index-null",
+            r#"@lang en;
+#include<memory.eh>
+function main() { define Pointer<integer> p = null; display p[0]; return 0; }
+"#,
+            "E-R0012",
+        ),
+        (
+            "do015-index-negative",
+            r#"@lang en;
+#include<memory.eh>
+function main() { define Pointer<integer> p = MemoryAllocate<integer>(2); if (p == null) { return 1; } display p[-1]; return 0; }
+"#,
+            "E-R0010",
+        ),
+        (
+            "do015-index-oob",
+            r#"@lang en;
+#include<memory.eh>
+function main() { define Pointer<integer> p = MemoryAllocate<integer>(2); if (p == null) { return 1; } display p[2]; return 0; }
+"#,
+            "E-R0010",
+        ),
+        (
+            "do015-index-huge",
+            r#"@lang en;
+#include<memory.eh>
+function main() { define Pointer<integer> p = MemoryAllocate<integer>(2); if (p == null) { return 1; } display p[2147483647]; return 0; }
+"#,
+            "E-R0010",
+        ),
+        (
+            "do015-index-interior",
+            r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> p = MemoryAllocate<integer>(2);
+    if (p == null) { return 1; }
+    define Pointer<integer> q = PointerAddress(p[1]);
+    display q[0];
+    return 0;
+}
+"#,
+            "E-R0017",
+        ),
+        (
+            "do015-index-unregistered",
+            r#"@lang en;
+#include<memory.eh>
+function integer firstValue(Pointer<integer> value) { return value[0]; }
+function main() { define integer local = 1; return firstValue(PointerAddress(local)); }
+"#,
+            "E-R0017",
+        ),
+        (
+            "do015-index-zero-allocation",
+            r#"@lang en;
+#include<memory.eh>
+function main() { define Pointer<integer> p = MemoryAllocate<integer>(0); display p[0]; return 0; }
+"#,
+            "E-R0012",
+        ),
+    ];
+    for (label, source, code) in cases {
+        let output = run_source(label, source);
+        assert_eq!(output.status.code(), Some(1), "{label}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(code), "{label}: {stderr}");
+    }
+}
+
+#[test]
+fn checked_heap_pointer_indexing_preserves_evaluation_order() {
+    if !ensure_native() {
+        return;
+    }
+    let ordered = run_source(
+        "do015-index-order",
+        r#"@lang en;
+#include<memory.eh>
+function Pointer<integer> base(Pointer<integer> value) { display "base"; return value; }
+function integer index() { display "index"; return 1; }
+function main() {
+    define Pointer<integer> values = MemoryAllocate<integer>(3);
+    if (values == null) { return 1; }
+    values[0] = 7;
+    values[1] = 8;
+    display base(values)[index()];
+    MemoryFree(values);
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&ordered, "base\nindex\n8\n");
+
+    let destination = run_source(
+        "do015-index-destination-first",
+        r#"@lang en;
+#include<memory.eh>
+function integer sideEffect() { display "rhs"; return 1; }
+function main() {
+    define Pointer<integer> values = MemoryAllocate<integer>(2);
+    if (values == null) { return 1; }
+    values[2] = sideEffect();
+    return 0;
+}
+"#,
+    );
+    assert_eq!(destination.status.code(), Some(1));
+    assert!(
+        !String::from_utf8_lossy(&destination.stdout).contains("rhs"),
+        "right-hand side ran before destination validation"
+    );
+    assert!(String::from_utf8_lossy(&destination.stderr).contains("E-R0010"));
+}
+
+#[test]
+fn checked_heap_pointer_indexing_tracks_growth_shrink_and_failed_reallocation() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do015-index-realloc",
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> values = MemoryAllocate<integer>(2);
+    if (values == null) { return 1; }
+    values[0] = 5;
+    values[1] = 6;
+
+    define Pointer<integer> grown = MemoryReallocate<integer>(values, 4);
+    if (grown == null) { MemoryFree(values); return 1; }
+    values = grown;
+    values[3] = 9;
+    display values[0];
+    display values[3];
+
+    define Pointer<integer> shrunk = MemoryReallocate<integer>(values, 1);
+    if (shrunk == null) { MemoryFree(values); return 1; }
+    values = shrunk;
+    display values[0];
+
+    define long huge = 2305843009213693951;
+    define Pointer<integer> failed = MemoryReallocate<integer>(values, huge);
+    if (failed == null) { display values[0]; }
+    MemoryFree(values);
+    values = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "5\n9\n5\n5\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn fixed_pointer_arrays_copy_shallowly_and_validate_bounds() {
+    if !ensure_native() {
+        return;
+    }
+    let english = run_source(
+        "do015-pointer-array-en",
+        r#"@lang en;
+function main() {
+    define integer first = 10;
+    define integer second = 20;
+    define Pointer<integer> references[3] = {
+        PointerAddress(first), PointerAddress(second), null
+    };
+    define Pointer<integer> copy[3] = references;
+    PointerValue(copy[0]) = 100;
+    display first;
+    display PointerValue(references[1]);
+    if (references[2] == null) { display "Empty reference"; }
+    copy[0] = null;
+    display first;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&english, "100\n20\nEmpty reference\n100\n");
+
+    let french = run_source(
+        "do015-pointer-array-fr",
+        r#"@lang fr;
+fonction principal() {
+    definir entier premier = 10;
+    definir entier deuxieme = 20;
+    definir Pointeur<entier> references[3] = {
+        PointeurAdresse(premier), PointeurAdresse(deuxieme), nul
+    };
+    PointeurValeur(references[0]) = 100;
+    afficher premier;
+    afficher PointeurValeur(references[1]);
+    si (references[2] == nul) { afficher "Reference vide"; }
+    returner 0;
+}
+"#,
+    );
+    assert_stdout(&french, "100\n20\nReference vide\n");
+
+    let null_element = run_source(
+        "do015-pointer-array-null",
+        r#"@lang en;
+function main() {
+    define Pointer<integer> refs[2] = { null, null };
+    display PointerValue(refs[0]);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(null_element.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&null_element.stderr).contains("E-R0012"));
+
+    let out_of_bounds = run_source(
+        "do015-pointer-array-oob",
+        r#"@lang en;
+function integer outOfBounds() { return 2; }
+function main() {
+    define Pointer<integer> refs[2] = { null, null };
+    display PointerValue(refs[outOfBounds()]);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(out_of_bounds.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out_of_bounds.stderr).contains("E-R0010"));
+}
+
+#[test]
+fn checked_heap_indexing_supports_allocated_structure_elements() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do015-index-struct",
+        r#"@lang en;
+#include<memory.eh>
+struct Pair { integer first; integer second; }
+function main() {
+    define Pointer<Pair> pairs = MemoryAllocate<Pair>(2);
+    if (pairs == null) { return 1; }
+    pairs[0].first = 1;
+    pairs[0].second = 2;
+    pairs[1].first = 7;
+    pairs[1].second = 8;
+    display pairs[1].first;
+    display pairs[1].second;
+    display PointerValue(PointerAddress(pairs[0].second));
+    MemoryFree(pairs);
+    pairs = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "7\n8\n2\n");
+}
+
+#[test]
+fn pointer_arrays_cross_function_boundaries_and_nest() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_source(
+        "do015-pointer-array-boundary",
+        r#"@lang en;
+#include<memory.eh>
+function Pointer<integer>[2] wrap(Pointer<integer> value) {
+    define Pointer<integer> refs[2] = { value, null };
+    return refs;
+}
+function void showFirst(Pointer<integer> refs[2]) {
+    display PointerValue(refs[0]);
+}
+function main() {
+    define Pointer<integer> value = MemoryAllocate<integer>(1);
+    if (value == null) { return 1; }
+    PointerValue(value) = 44;
+    define Pointer<integer> refs[2] = wrap(value);
+    showFirst(refs);
+    define integer first = 1;
+    define integer second = 2;
+    define Pointer<integer> nested[2][2] = {
+        { PointerAddress(first), PointerAddress(second) },
+        { null, null }
+    };
+    display PointerValue(nested[0][1]);
+    MemoryFree(value);
+    value = null;
+    refs[0] = null;
+    return 0;
+}
+"#,
+    );
+    assert_stdout(&output, "44\n2\n");
+}
+
+#[test]
+fn do015_reference_programs_execute_bilingually() {
+    if !ensure_native() {
+        return;
+    }
+    let cases = [
+        ("examples/en/heap_array.e", "0\n10\n20\n30\n40\n"),
+        ("examples/fr/heap_array.e", "0\n10\n20\n30\n40\n"),
+        ("examples/en/pointer_array.e", "100\n20\nEmpty reference\n"),
+        ("examples/fr/pointer_array.e", "100\n20\nReference vide\n"),
+        ("examples/en/indexed_element_address.e", "50\n"),
+        ("examples/fr/indexed_element_address.e", "50\n"),
+        ("examples/en/pointer_array_copy.e", "99\n99\n"),
+        ("examples/fr/pointer_array_copy.e", "99\n99\n"),
+    ];
+    for (relative, expected) in cases {
+        let output = ec()
+            .arg("run")
+            .arg(fixture(relative))
+            .output()
+            .expect("run DO015 reference program");
+        assert_stdout(&output, expected);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{relative}: unexpected stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn checked_indexing_and_pointer_arrays_have_debug_release_parity() {
+    if !ensure_native() {
+        return;
+    }
+    let source = r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> numbers = MemoryAllocate<integer>(3);
+    if (numbers == null) { return 1; }
+    numbers[0] = 3;
+    numbers[2] = 5;
+    display numbers[0] + numbers[2];
+    define Pointer<integer> refs[2] = { PointerAddress(numbers[1]), null };
+    numbers[1] = 4;
+    display PointerValue(refs[0]);
+    MemoryFree(numbers);
+    numbers = null;
+    refs[0] = null;
+    return 0;
+}
+"#;
+    let debug = run_source_with_profile("do015-parity-debug", source, "--debug");
+    let release = run_source_with_profile("do015-parity-release", source, "--release");
+    assert_stdout(&debug, "8\n4\n");
+    assert_stdout(&release, "8\n4\n");
+}

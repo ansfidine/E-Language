@@ -1561,7 +1561,9 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::PointerValue { operand } => {
                 self.lower_pointer_deref(operand, expression.span)
             }
-            HirExprKind::Index { .. } | HirExprKind::Member { .. } => self.lower_lvalue(expression),
+            HirExprKind::Index { .. }
+            | HirExprKind::HeapIndex { .. }
+            | HirExprKind::Member { .. } => self.lower_lvalue(expression),
             HirExprKind::MemoryAllocate { element_ty, count } => {
                 let count_value = self.lower_expr(count)?;
                 let (size, align) = self.allocation_layout(*element_ty)?;
@@ -1706,6 +1708,11 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::PointerValue { operand } => {
                 self.lower_pointer_deref(operand, expression.span)
             }
+            HirExprKind::HeapIndex {
+                base,
+                index,
+                element_ty,
+            } => self.lower_heap_index_storage(base, index, *element_ty, expression.span),
             HirExprKind::Index { base, index } => {
                 let base_value = if hir_is_lvalue(base) {
                     self.lower_lvalue(base)?
@@ -1758,6 +1765,37 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 "expression does not denote a storage location",
             )),
         }
+    }
+
+    fn lower_heap_index_storage(
+        &mut self,
+        base: &HirExpr,
+        index: &HirExpr,
+        element_ty: TypeId,
+        span: ec_diagnostics::Span,
+    ) -> Result<String, BackendError> {
+        let base_value = if hir_is_lvalue(base) {
+            self.lower_lvalue(base)?
+        } else {
+            self.lower_expr(base)?
+        };
+        let base_value = self.spill(base_value, base.ty)?;
+        let index_ty = index.ty;
+        let index_value = self.lower_expr(index)?;
+        let index_value = self.spill(index_value, index_ty)?;
+        let (size, alignment) = self.allocation_layout(element_ty)?;
+        let identity = self.type_tag(element_ty);
+        let c_type = self.generator.c_type(self.types, element_ty)?;
+        self.reserve_bytes(ec_types::NATIVE_POINTER_BYTES, "heap index pointer")?;
+        let checked = format!("ec_heap_index_{}", self.temp);
+        self.temp += 1;
+        self.push_source_line(span);
+        self.push_fmt_line(format_args!(
+            "{c_type} *{checked} = ({c_type}*)ec_memory_index((void*)({base_value}), (int64_t)({index_value}), {size}, {alignment}, UINT64_C({identity}), {}, {});",
+            c_source_literal(self.source.name()),
+            self.source.line_col(span.start).0
+        ));
+        Ok(format!("(*{checked})"))
     }
 
     fn lower_binary(
@@ -2002,6 +2040,7 @@ fn hir_is_lvalue(expression: &HirExpr) -> bool {
     match &expression.kind {
         HirExprKind::Identifier { .. } | HirExprKind::PointerValue { .. } => true,
         HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => hir_is_lvalue(base),
+        HirExprKind::HeapIndex { .. } => true,
         HirExprKind::Parenthesized { inner } => hir_is_lvalue(inner),
         _ => false,
     }

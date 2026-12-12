@@ -440,16 +440,6 @@ impl Analyzer {
                 invalid = true;
                 continue;
             }
-            if self.is_pointer_array(ty) {
-                self.report(
-                    SemanticMessage::PointerArrayDeferred {
-                        type_name: self.type_name(ty),
-                    },
-                    field.ty.span,
-                );
-                invalid = true;
-                continue;
-            }
             fields.push(StructField {
                 name: field.name.clone(),
                 ty,
@@ -468,15 +458,6 @@ impl Analyzer {
             return None;
         }
         Some((fields, spans))
-    }
-
-    fn is_pointer_array(&self, ty: TypeId) -> bool {
-        match self.types.kind(ty) {
-            Some(TypeKind::Array(element, _)) => {
-                self.types.is_pointer(element) || self.is_pointer_array(element)
-            }
-            _ => false,
-        }
     }
 
     fn by_value_dependencies(&self, ty: TypeId, out: &mut Vec<ec_types::StructId>) {
@@ -1004,18 +985,7 @@ impl Analyzer {
         let declared = self.lower_type(&define.ty);
         let declared = self.apply_array_dimensions(declared, &define.array_dimensions);
         let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
-        if self.is_pointer_array(ty) {
-            self.report(
-                SemanticMessage::PointerArrayDeferred {
-                    type_name: self.type_name(ty),
-                },
-                define.ty.span,
-            );
-        }
-        if define.value.is_none()
-            && self.types.is_aggregate(ty)
-            && self.types.contains_pointer(ty)
-            && !self.is_pointer_array(ty)
+        if define.value.is_none() && self.types.is_aggregate(ty) && self.types.contains_pointer(ty)
         {
             self.report(
                 SemanticMessage::ImplicitPointerInitialization {
@@ -1202,6 +1172,14 @@ impl Analyzer {
             TypeContext::Assignment,
             assign.value.span(),
         );
+        if Self::target_contains_heap_index(&target)
+            && expression_contains_invalidating_call(&value, &self.types)
+        {
+            self.report(
+                SemanticMessage::HeapIndexAssignmentMayInvalidate,
+                assign.value.span(),
+            );
+        }
         if self.types.is_pointer(target_ty)
             && matches!(self.pointer_origin_of(&value), PointerOrigin::Local(_))
             && !self.assignment_target_is_local(&target)
@@ -1267,7 +1245,7 @@ impl Analyzer {
             } => self.update_aggregate_origin(*symbol, *ty, &value, true),
             HirAssignTarget::Variable { symbol: None, .. } => {}
             HirAssignTarget::PointerValue { operand, ty, .. } => {
-                if let Some(symbol) = self.pointer_symbol_of(operand) {
+                if let Some(symbol) = self.pointer_root_symbol(operand) {
                     self.update_aggregate_origin(symbol, *ty, &value, true);
                 }
             }
@@ -1911,11 +1889,6 @@ impl Analyzer {
                 if self.types.is_error(base.ty) {
                     return self.error_expr(*span);
                 }
-                let Some((element, length)) = self.types.array_info(base.ty) else {
-                    let found = self.type_name(base.ty);
-                    self.report(SemanticMessage::InvalidIndexBase { found }, base.span);
-                    return self.error_expr(*span);
-                };
                 let integer = self.types.primitive(Primitive::Integer);
                 let index_expr = self.check_expr(index, scope, Some(integer));
                 if self.types.is_error(index_expr.ty) {
@@ -1928,26 +1901,57 @@ impl Analyzer {
                     self.report(SemanticMessage::InvalidIndexType { found }, index_expr.span);
                     return self.error_expr(*span);
                 }
-                if let Some(ConstValue::Int(value)) = self.const_value(&index_expr) {
-                    if value < 0 || value as u128 >= length as u128 {
+
+                if let Some((element, length)) = self.types.array_info(base.ty) {
+                    if let Some(ConstValue::Int(value)) = self.const_value(&index_expr) {
+                        if value < 0 || value as u128 >= length as u128 {
+                            self.report(
+                                SemanticMessage::ConstantIndexOutOfBounds {
+                                    index: value,
+                                    length,
+                                },
+                                index_expr.span,
+                            );
+                            return self.error_expr(*span);
+                        }
+                    }
+                    return HirExpr {
+                        kind: HirExprKind::Index {
+                            base: Box::new(base),
+                            index: Box::new(index_expr),
+                        },
+                        ty: element,
+                        span: *span,
+                    };
+                }
+
+                if let Some(element) = self.types.pointer_target(base.ty) {
+                    if !self.memory_module {
+                        self.report(SemanticMessage::HeapIndexRequiresMemoryModule, *span);
+                        return self.error_expr(*span);
+                    }
+                    if matches!(self.pointer_origin_of(&base), PointerOrigin::Local(_)) {
+                        let found = self.type_name(base.ty);
                         self.report(
-                            SemanticMessage::ConstantIndexOutOfBounds {
-                                index: value,
-                                length,
-                            },
-                            index_expr.span,
+                            SemanticMessage::HeapIndexBaseNotAllocation { found },
+                            base.span,
                         );
                         return self.error_expr(*span);
                     }
+                    return HirExpr {
+                        kind: HirExprKind::HeapIndex {
+                            base: Box::new(base),
+                            index: Box::new(index_expr),
+                            element_ty: element,
+                        },
+                        ty: element,
+                        span: *span,
+                    };
                 }
-                HirExpr {
-                    kind: HirExprKind::Index {
-                        base: Box::new(base),
-                        index: Box::new(index_expr),
-                    },
-                    ty: element,
-                    span: *span,
-                }
+
+                let found = self.type_name(base.ty);
+                self.report(SemanticMessage::InvalidIndexBase { found }, base.span);
+                self.error_expr(*span)
             }
             ast::Expr::Member {
                 base,
@@ -3282,9 +3286,9 @@ impl Analyzer {
                 symbol: Some(symbol),
                 ..
             } => Some(*symbol),
-            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
-                self.lvalue_root_symbol(base)
-            }
+            HirExprKind::Index { base, .. }
+            | HirExprKind::HeapIndex { base, .. }
+            | HirExprKind::Member { base, .. } => self.lvalue_root_symbol(base),
             HirExprKind::PointerValue { operand } => self.pointer_pointee_symbol(operand),
             HirExprKind::Parenthesized { inner } => self.lvalue_root_symbol(inner),
             _ => None,
@@ -3301,9 +3305,9 @@ impl Analyzer {
                 symbol: Some(symbol),
                 ..
             } => Some(*symbol),
-            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
-                self.lvalue_root_symbol_in(base, state)
-            }
+            HirExprKind::Index { base, .. }
+            | HirExprKind::HeapIndex { base, .. }
+            | HirExprKind::Member { base, .. } => self.lvalue_root_symbol_in(base, state),
             HirExprKind::PointerValue { operand } => self.pointer_pointee_in(operand, state),
             HirExprKind::Parenthesized { inner } => self.lvalue_root_symbol_in(inner, state),
             _ => None,
@@ -3326,6 +3330,27 @@ impl Analyzer {
                 self.nullness_of_hir(value)
             }
             _ => Nullness::Uncertain,
+        }
+    }
+
+    fn target_contains_heap_index(target: &HirAssignTarget) -> bool {
+        fn expression_contains(expression: &HirExpr) -> bool {
+            match &expression.kind {
+                HirExprKind::HeapIndex { .. } => true,
+                HirExprKind::Index { base, index } => {
+                    expression_contains(base) || expression_contains(index)
+                }
+                HirExprKind::Member { base, .. }
+                | HirExprKind::PointerValue { operand: base }
+                | HirExprKind::Convert { value: base, .. }
+                | HirExprKind::Parenthesized { inner: base } => expression_contains(base),
+                _ => false,
+            }
+        }
+        match target {
+            HirAssignTarget::Variable { .. } => false,
+            HirAssignTarget::PointerValue { operand, .. } => expression_contains(operand),
+            HirAssignTarget::Expression { expression, .. } => expression_contains(expression),
         }
     }
 
@@ -3432,10 +3457,13 @@ impl Analyzer {
             HirExprKind::Identifier {
                 symbol: Some(symbol),
                 ..
-            } => Some(*symbol),
-            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
-                self.pointer_root_symbol(base)
-            }
+            } => match self.pointer_origin_of(expression) {
+                PointerOrigin::Local(target) => Some(target),
+                _ => Some(*symbol),
+            },
+            HirExprKind::Member { base, .. }
+            | HirExprKind::Index { base, .. }
+            | HirExprKind::HeapIndex { base, .. } => self.pointer_root_symbol(base),
             HirExprKind::PointerValue { operand } => match self.pointer_origin_of(operand) {
                 PointerOrigin::Local(symbol) => Some(symbol),
                 _ => self
@@ -3668,9 +3696,9 @@ impl Analyzer {
                 .get(symbol)
                 .copied()
                 .unwrap_or_else(|| self.default_aggregate_origin(*symbol, expression.ty)),
-            HirExprKind::Member { base, .. } | HirExprKind::Index { base, .. } => {
-                self.aggregate_origin_of(base)
-            }
+            HirExprKind::Member { base, .. }
+            | HirExprKind::Index { base, .. }
+            | HirExprKind::HeapIndex { base, .. } => self.aggregate_origin_of(base),
             HirExprKind::PointerValue { operand } => {
                 if let Some(symbol) = self.pointer_symbol_of(operand) {
                     self.aggregate_origins
@@ -3943,7 +3971,7 @@ impl Analyzer {
             | HirExprKind::Parenthesized { inner: operand } => {
                 self.apply_expression_call_effects(operand, state);
             }
-            HirExprKind::Index { base, index } => {
+            HirExprKind::Index { base, index } | HirExprKind::HeapIndex { base, index, .. } => {
                 self.apply_expression_call_effects(base, state);
                 self.apply_expression_call_effects(index, state);
             }
@@ -4471,9 +4499,9 @@ impl Analyzer {
                     self.escapes_local_address_in(operand, state)
                 }
             }
-            HirExprKind::Index { base, .. } | HirExprKind::Member { base, .. } => {
-                self.escapes_local_address_in(base, state)
-            }
+            HirExprKind::Index { base, .. }
+            | HirExprKind::HeapIndex { base, .. }
+            | HirExprKind::Member { base, .. } => self.escapes_local_address_in(base, state),
             HirExprKind::Unary { operand, .. } => self.escapes_local_address_in(operand, state),
             HirExprKind::Binary { left, right, .. } => {
                 self.escapes_local_address_in(left, state)
@@ -5157,6 +5185,53 @@ fn ast_expression_contains_call(expression: &ast::Expr) -> bool {
     }
 }
 
+fn expression_contains_invalidating_call(expression: &HirExpr, types: &TypeTable) -> bool {
+    match &expression.kind {
+        HirExprKind::Call { args, .. } => args.iter().any(|argument| {
+            types.is_pointer(argument.ty) || expression_contains_invalidating_call(argument, types)
+        }),
+        HirExprKind::MemoryFree { .. } | HirExprKind::MemoryReallocate { .. } => true,
+        HirExprKind::Unary { operand, .. }
+        | HirExprKind::Convert { value: operand, .. }
+        | HirExprKind::PointerAddress { operand }
+        | HirExprKind::PointerValue { operand }
+        | HirExprKind::Member { base: operand, .. }
+        | HirExprKind::Parenthesized { inner: operand } => {
+            expression_contains_invalidating_call(operand, types)
+        }
+        HirExprKind::Binary { left, right, .. } => {
+            expression_contains_invalidating_call(left, types)
+                || expression_contains_invalidating_call(right, types)
+        }
+        HirExprKind::Index { base, index } | HirExprKind::HeapIndex { base, index, .. } => {
+            expression_contains_invalidating_call(base, types)
+                || expression_contains_invalidating_call(index, types)
+        }
+        HirExprKind::InitializerList { elements } => elements
+            .iter()
+            .any(|element| expression_contains_invalidating_call(element, types)),
+        HirExprKind::NamedInitializer { fields, .. } => fields
+            .iter()
+            .any(|(_, initializer)| initializer_contains_invalidating_call(initializer, types)),
+        HirExprKind::MemoryAllocate { count, .. } => {
+            expression_contains_invalidating_call(count, types)
+        }
+        _ => false,
+    }
+}
+
+fn initializer_contains_invalidating_call(initializer: &HirInitializer, types: &TypeTable) -> bool {
+    match initializer {
+        HirInitializer::None => false,
+        HirInitializer::Expr(expression) => {
+            expression_contains_invalidating_call(expression, types)
+        }
+        HirInitializer::List(elements) => elements
+            .iter()
+            .any(|element| initializer_contains_invalidating_call(element, types)),
+    }
+}
+
 fn expression_contains_call(expression: &HirExpr) -> bool {
     match &expression.kind {
         HirExprKind::Call { .. } => true,
@@ -5168,7 +5243,7 @@ fn expression_contains_call(expression: &HirExpr) -> bool {
         HirExprKind::PointerAddress { operand } | HirExprKind::PointerValue { operand } => {
             expression_contains_call(operand)
         }
-        HirExprKind::Index { base, index } => {
+        HirExprKind::Index { base, index } | HirExprKind::HeapIndex { base, index, .. } => {
             expression_contains_call(base) || expression_contains_call(index)
         }
         HirExprKind::Member { base, .. } => expression_contains_call(base),

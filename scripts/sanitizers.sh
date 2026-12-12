@@ -147,6 +147,14 @@ run_success tests/native/sanitizer_memory.e \
 ' sanitizer-memory
 run_runtime_error tests/native/sanitizer_memory_invalid_realloc.e E-R0014 sanitizer-memory-invalid-realloc
 run_runtime_error tests/native/sanitizer_memory_bad_count.e E-R0015 sanitizer-memory-bad-count
+run_success tests/native/sanitizer_indexing.e \
+'8
+8
+5
+' sanitizer-indexing
+run_runtime_error tests/native/sanitizer_index_oob.e E-R0010 sanitizer-index-oob
+run_runtime_error tests/native/sanitizer_index_unregistered.e E-R0017 sanitizer-index-unregistered
+run_runtime_error tests/native/sanitizer_index_null.e E-R0012 sanitizer-index-null
 
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"

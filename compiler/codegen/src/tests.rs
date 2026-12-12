@@ -718,3 +718,54 @@ function main() {
         .c_source
         .contains("_Static_assert(sizeof(ec_struct_1_Tree) == 24"));
 }
+
+#[test]
+fn checked_heap_indexing_lowers_to_the_registry_helper() {
+    let output = generated(
+        r#"@lang en;
+#include<memory.eh>
+function main() {
+    define Pointer<integer> numbers = MemoryAllocate<integer>(3);
+    if (numbers == null) { return 1; }
+    numbers[0] = 10;
+    numbers[2] = 30;
+    display numbers[1];
+    define Pointer<integer> element = PointerAddress(numbers[1]);
+    PointerValue(element) = 20;
+    MemoryFree(numbers);
+    return 0;
+}
+"#,
+    );
+    assert!(output.c_source.contains("ec_memory_index("));
+    assert!(output.c_source.contains("ec_check_index("));
+    assert!(output.c_source.contains("UINT64_C("));
+    assert!(output.c_source.contains("(int64_t)("));
+
+    let fixed = generated(
+        "@lang en;\nfunction main() { define integer values[2] = {1, 2}; display values[1]; return 0; }\n",
+    );
+    assert!(!fixed.c_source.contains("ec_memory_index("));
+    assert!(fixed.c_source.contains(".data["));
+}
+
+#[test]
+fn pointer_array_wrappers_emit_pointer_layout_assertions() {
+    let output = generated(
+        r#"@lang en;
+function main() {
+    define Pointer<integer> refs[3] = { null, null, null };
+    define integer value = 1;
+    refs[0] = PointerAddress(value);
+    return 0;
+}
+"#,
+    );
+    assert!(output.c_source.contains("int32_t* data[3];"));
+    assert!(output.c_source.contains("} ec_array_"));
+    assert!(output.c_source.contains("_Static_assert(sizeof(ec_array_"));
+    assert!(output
+        .c_source
+        .contains("_Static_assert(_Alignof(ec_array_"));
+    assert!(!output.c_source.contains("ec_memory_index("));
+}

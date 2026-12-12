@@ -40,6 +40,14 @@ DO014 adds the recursive structure and linked-list examples:
 - `examples/reference/c17/linked_list.c` (pedagogical traditional C17,
   hand-written documentation, **not** compiler output)
 
-The traditional C17 file uses untyped `malloc`/`realloc`/`free`; the E examples
+DO015 adds checked heap indexing and pointer-array examples:
+
+- `examples/{en,fr}/heap_array.e`
+- `examples/{en,fr}/pointer_array.e`
+- `examples/{en,fr}/indexed_element_address.e`
+- `examples/{en,fr}/pointer_array_copy.e`
+- corresponding `examples/reference/c17/*.c` pedagogical files
+
+The traditional C17 files use untyped `malloc`/`realloc`/`free`; the E examples
 use the canonical `elib.memory` module (`memory.eh` / `memoire.eh`). Generated
 C17 is a separate artifact produced by `ec translate --to c`.

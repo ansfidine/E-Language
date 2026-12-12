@@ -171,7 +171,26 @@ static size_t collision_bits(void) {
     return capacity - 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1 && argv[1][0] == 'i') {
+        void *indexed = ec_memory_allocate(1, 4, 4, UINT64_C(70),
+                                           "integer", "index", 1);
+        assert(indexed != NULL);
+        if (argv[1][6] == 't') {
+            (void)ec_memory_index(indexed, 0, 4, 4, UINT64_C(71),
+                                  "index", 1);
+        } else if (argv[1][6] == 'u') {
+            (void)ec_memory_index((void *)(uintptr_t)1, 0, 4, 4,
+                                  UINT64_C(70), "index", 1);
+        } else if (argv[1][6] == 'b') {
+            (void)ec_memory_index(indexed, 1, 4, 4, UINT64_C(70),
+                                  "index", 1);
+        } else {
+            (void)ec_memory_index(NULL, 0, 4, 4, UINT64_C(70),
+                                  "index", 1);
+        }
+        return 2;
+    }
     assert(ec_memory_test_length() == 0);
 
     /* Empty registry and transactional rehash failure. */
@@ -522,4 +541,19 @@ int main(void) {
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );
+
+    for (mode, code) in [
+        ("index-type", "E-R0018"),
+        ("index-unregistered", "E-R0017"),
+        ("index-bounds", "E-R0010"),
+        ("index-null", "E-R0012"),
+    ] {
+        let failure = Command::new(&executable)
+            .arg(mode)
+            .output()
+            .expect("execute indexing failure harness");
+        assert_eq!(failure.status.code(), Some(1), "{mode}");
+        let stderr = String::from_utf8_lossy(&failure.stderr);
+        assert!(stderr.contains(code), "{mode}: {stderr}");
+    }
 }

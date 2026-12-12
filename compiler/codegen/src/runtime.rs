@@ -31,6 +31,8 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_REALLOCATION: return "réallocation mémoire invalide";
         case EC_R_INVALID_ALLOCATION: return "taille d'allocation invalide";
         case EC_R_MEMORY_REGISTRY_FAILURE: return "échec interne du registre mémoire";
+        case EC_R_INVALID_HEAP_INDEX_BASE: return "base d'indexation de tas invalide ou non enregistrée";
+        case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "type ou disposition incompatible pour l'indexation de tas";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -51,6 +53,8 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_REALLOCATION: return "invalid memory reallocation";
         case EC_R_INVALID_ALLOCATION: return "invalid allocation size";
         case EC_R_MEMORY_REGISTRY_FAILURE: return "internal memory registry failure";
+        case EC_R_INVALID_HEAP_INDEX_BASE: return "invalid or unregistered heap indexing base";
+        case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "heap indexing type or layout mismatch";
         default: return "unknown runtime error";
 "#
         }
@@ -159,7 +163,9 @@ enum {
     EC_R_INVALID_MEMORY_RELEASE,
     EC_R_INVALID_REALLOCATION,
     EC_R_INVALID_ALLOCATION,
-    EC_R_MEMORY_REGISTRY_FAILURE
+    EC_R_MEMORY_REGISTRY_FAILURE,
+    EC_R_INVALID_HEAP_INDEX_BASE,
+    EC_R_HEAP_INDEX_TYPE_MISMATCH
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -180,6 +186,8 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_INVALID_REALLOCATION: return "E-R0014";
         case EC_R_INVALID_ALLOCATION: return "E-R0015";
         case EC_R_MEMORY_REGISTRY_FAILURE: return "E-R0016";
+        case EC_R_INVALID_HEAP_INDEX_BASE: return "E-R0017";
+        case EC_R_HEAP_INDEX_TYPE_MISMATCH: return "E-R0018";
         default: return "E-R9999";
     }
 }
