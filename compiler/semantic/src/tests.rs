@@ -3368,7 +3368,8 @@ fn project_modules_link_declarations_definitions_and_cross_module_calls() {
             implementation_source_index: Some(1),
             header: Some(&header),
             implementation: Some(&implementation),
-            dependencies: Vec::new(),
+            header_dependencies: Vec::new(),
+            implementation_dependencies: Vec::new(),
             source_paths: vec!["calculation.eh".to_string(), "calculation.e".to_string()],
             is_root: false,
         },
@@ -3378,7 +3379,8 @@ fn project_modules_link_declarations_definitions_and_cross_module_calls() {
             implementation_source_index: Some(2),
             header: None,
             implementation: Some(&application),
-            dependencies: vec!["local:calculation".to_string()],
+            header_dependencies: Vec::new(),
+            implementation_dependencies: vec!["local:calculation".to_string()],
             source_paths: vec!["main.e".to_string()],
             is_root: true,
         },
@@ -3411,7 +3413,8 @@ fn project_module_diagnostics_cover_compatibility_visibility_and_cycles() {
         implementation_source_index: None,
         header: Some(&header),
         implementation: None,
-        dependencies: Vec::new(),
+        header_dependencies: Vec::new(),
+        implementation_dependencies: Vec::new(),
         source_paths: vec!["library.eh".to_string()],
         is_root: false,
     };
@@ -3423,7 +3426,8 @@ fn project_module_diagnostics_cover_compatibility_visibility_and_cycles() {
         implementation: Some(&parse_program(
             "@lang en;\n#include \"library.eh\"\nfunction main() { display value(1); return 0; }\n",
         )),
-        dependencies: vec!["local:library".to_string()],
+        header_dependencies: Vec::new(),
+        implementation_dependencies: vec!["local:library".to_string()],
         source_paths: vec!["main.e".to_string()],
         is_root: true,
     };
@@ -3461,7 +3465,8 @@ fn project_module_diagnostics_cover_compatibility_visibility_and_cycles() {
                 implementation_source_index: Some(1),
                 header: Some(&private_header),
                 implementation: Some(&private_impl),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["library.eh".to_string(), "library.e".to_string()],
                 is_root: false,
             },
@@ -3471,7 +3476,8 @@ fn project_module_diagnostics_cover_compatibility_visibility_and_cycles() {
                 implementation_source_index: Some(2),
                 header: None,
                 implementation: Some(&app),
-                dependencies: vec!["local:library".to_string()],
+                header_dependencies: Vec::new(),
+                implementation_dependencies: vec!["local:library".to_string()],
                 source_paths: vec!["main.e".to_string()],
                 is_root: true,
             },
@@ -3499,7 +3505,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
                 implementation_source_index: Some(1),
                 header: Some(&header_a),
                 implementation: Some(&impl_a),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["a.eh".to_string(), "a.e".to_string()],
                 is_root: false,
             },
@@ -3509,7 +3516,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
                 implementation_source_index: Some(3),
                 header: Some(&header_b),
                 implementation: Some(&impl_b),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["b.eh".to_string(), "b.e".to_string()],
                 is_root: false,
             },
@@ -3519,7 +3527,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
                 implementation_source_index: Some(4),
                 header: None,
                 implementation: Some(&app),
-                dependencies: vec!["local:a".to_string(), "local:b".to_string()],
+                header_dependencies: Vec::new(),
+                implementation_dependencies: vec!["local:a".to_string(), "local:b".to_string()],
                 source_paths: vec!["main.e".to_string()],
                 is_root: true,
             },
@@ -3539,7 +3548,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
                 implementation_source_index: Some(0),
                 header: None,
                 implementation: Some(&main_a),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["a.e".to_string()],
                 is_root: false,
             },
@@ -3549,7 +3559,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
                 implementation_source_index: Some(1),
                 header: None,
                 implementation: Some(&main_b),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["b.e".to_string()],
                 is_root: true,
             },
@@ -3569,7 +3580,8 @@ fn project_module_ambiguity_multiple_entries_and_header_restrictions() {
             implementation_source_index: None,
             header: Some(&restricted_header),
             implementation: None,
-            dependencies: Vec::new(),
+            header_dependencies: Vec::new(),
+            implementation_dependencies: Vec::new(),
             source_paths: vec!["header.eh".to_string()],
             is_root: true,
         }],
@@ -3597,7 +3609,8 @@ fn project_modules_support_mixed_languages_and_missing_dependencies() {
                 implementation_source_index: Some(1),
                 header: Some(&french_header),
                 implementation: Some(&french_impl),
-                dependencies: Vec::new(),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
                 source_paths: vec!["calcul.eh".to_string(), "calcul.e".to_string()],
                 is_root: false,
             },
@@ -3607,7 +3620,8 @@ fn project_modules_support_mixed_languages_and_missing_dependencies() {
                 implementation_source_index: Some(2),
                 header: None,
                 implementation: Some(&english_app),
-                dependencies: vec!["local:calcul".to_string()],
+                header_dependencies: Vec::new(),
+                implementation_dependencies: vec!["local:calcul".to_string()],
                 source_paths: vec!["main.e".to_string()],
                 is_root: true,
             },
@@ -3624,7 +3638,8 @@ fn project_modules_support_mixed_languages_and_missing_dependencies() {
             implementation_source_index: Some(0),
             header: None,
             implementation: Some(&english_app),
-            dependencies: vec!["local:missing".to_string()],
+            header_dependencies: Vec::new(),
+            implementation_dependencies: vec!["local:missing".to_string()],
             source_paths: vec!["main.e".to_string()],
             is_root: true,
         }],
@@ -3632,4 +3647,228 @@ fn project_modules_support_mixed_languages_and_missing_dependencies() {
         SemanticOptions::default(),
     );
     assert_has_code(&missing_dependency, "E-M0002");
+}
+
+// --- DO017 Phase A: conservative function effects --------------------------
+
+#[test]
+fn transitive_heap_effects_apply_without_pointer_arguments() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseLater() {\n\
+             define Pointer<integer> temporary = MemoryAllocate<integer>(1);\n\
+             if (temporary == null) { return 0; }\n\
+             MemoryFree(temporary);\n\
+             return 0;\n\
+         }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             display values[releaseLater()];\n\
+             MemoryFree(values);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&output, "E-T0063");
+
+    let reallocation = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseLater() {\n\
+             define Pointer<integer> temporary = MemoryAllocate<integer>(1);\n\
+             if (temporary == null) { return 0; }\n\
+             MemoryFree(temporary);\n\
+             return 0;\n\
+         }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             values = MemoryReallocate<integer>(values, releaseLater());\n\
+             MemoryFree(values);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&reallocation, "E-T0064");
+
+    let assignment = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseLater() {\n\
+             define Pointer<integer> temporary = MemoryAllocate<integer>(1);\n\
+             if (temporary == null) { return 0; }\n\
+             MemoryFree(temporary);\n\
+             return 0;\n\
+         }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             values[0] = releaseLater();\n\
+             MemoryFree(values);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&assignment, "E-T0062");
+}
+
+#[test]
+fn recursive_effects_reach_a_fixed_point() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseRecursive(Pointer<integer> pointer, integer count) {\n\
+             if (count == 0) {\n\
+                 MemoryFree(pointer);\n\
+                 return 0;\n\
+             }\n\
+             return releaseRecursive(pointer, count - 1);\n\
+         }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             display values[releaseRecursive(values, 1)];\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&output, "E-T0063");
+}
+
+#[test]
+fn later_arguments_cannot_invalidate_earlier_pointer_arguments() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseLater() {\n\
+             define Pointer<integer> temporary = MemoryAllocate<integer>(1);\n\
+             if (temporary == null) { return 0; }\n\
+             MemoryFree(temporary);\n\
+             return 0;\n\
+         }\n\
+         function integer inspect(Pointer<integer> pointer, integer value) {\n\
+             return value;\n\
+         }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             display inspect(values, releaseLater());\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&output, "E-T0065");
+}
+
+#[test]
+fn pure_calls_without_pointer_arguments_remain_accepted() {
+    let output = analyze_source(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer index(integer value) { return value; }\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             display values[index(1)];\n\
+             MemoryFree(values);\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&output);
+}
+
+#[test]
+fn cross_module_effects_are_not_assumed_pure() {
+    let header = parse_program("@lang en;\nfunction integer releaseLater();\n");
+    let implementation = parse_program(
+        "@lang en;\n\
+         #include<memory.eh>\n\
+         function integer releaseLater() {\n\
+             define Pointer<integer> temporary = MemoryAllocate<integer>(1);\n\
+             if (temporary == null) { return 0; }\n\
+             MemoryFree(temporary);\n\
+             return 0;\n\
+         }\n",
+    );
+    let main = parse_program(
+        "@lang en;\n\
+         #include \"effects.eh\"\n\
+         #include<memory.eh>\n\
+         function main() {\n\
+             define Pointer<integer> values = MemoryAllocate<integer>(2);\n\
+             if (values == null) { return 1; }\n\
+             display values[releaseLater()];\n\
+             return 0;\n\
+         }\n",
+    );
+    let output = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:effects".to_string(),
+                header_source_index: Some(0),
+                implementation_source_index: Some(1),
+                header: Some(&header),
+                implementation: Some(&implementation),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
+                source_paths: vec!["effects.eh".to_string(), "effects.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:main".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(2),
+                header: None,
+                implementation: Some(&main),
+                header_dependencies: vec!["local:effects".to_string()],
+                implementation_dependencies: Vec::new(),
+                source_paths: vec!["main.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-T0063");
+}
+
+#[test]
+fn header_declarations_cannot_refer_to_implementation_only_structures() {
+    let header = parse_program("@lang en;\nfunction Hidden make();\n");
+    let implementation = parse_program(
+        "@lang en;\n\
+         struct Hidden { integer value; }\n\
+         function Hidden make() { return Hidden { value: 1 }; }\n",
+    );
+    let main = parse_program(
+        "@lang en;\n\
+         #include \"hidden.eh\"\n\
+         function main() { return 0; }\n",
+    );
+    let output = analyze_project(
+        &[
+            ModuleInput {
+                id: "local:hidden".to_string(),
+                header_source_index: Some(0),
+                implementation_source_index: Some(1),
+                header: Some(&header),
+                implementation: Some(&implementation),
+                header_dependencies: Vec::new(),
+                implementation_dependencies: Vec::new(),
+                source_paths: vec!["hidden.eh".to_string(), "hidden.e".to_string()],
+                is_root: false,
+            },
+            ModuleInput {
+                id: "local:main".to_string(),
+                header_source_index: None,
+                implementation_source_index: Some(2),
+                header: None,
+                implementation: Some(&main),
+                header_dependencies: vec!["local:hidden".to_string()],
+                implementation_dependencies: Vec::new(),
+                source_paths: vec!["main.e".to_string()],
+                is_root: true,
+            },
+        ],
+        Locale::English,
+        SemanticOptions::default(),
+    );
+    assert_has_code(&output, "E-T0028");
 }

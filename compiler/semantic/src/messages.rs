@@ -241,6 +241,7 @@ pub(crate) enum SemanticMessage {
     HeapIndexAssignmentMayInvalidate,
     HeapIndexExpressionMayInvalidate,
     ReallocationCountMayInvalidate,
+    EvaluationOrderMayInvalidate,
     DuplicateModule {
         module: String,
     },
@@ -265,6 +266,12 @@ pub(crate) enum SemanticMessage {
     MultipleEntryPoints,
     HeaderStructureDeferred,
     HeaderFunctionDefinitionDeferred,
+    TooManyFunctions {
+        limit: usize,
+    },
+    TooManyStructures {
+        limit: usize,
+    },
     NullRequiresPointerContext {
         found: Option<String>,
     },
@@ -344,6 +351,7 @@ impl SemanticMessage {
             Self::HeapIndexAssignmentMayInvalidate => "E-T0062",
             Self::HeapIndexExpressionMayInvalidate => "E-T0063",
             Self::ReallocationCountMayInvalidate => "E-T0064",
+            Self::EvaluationOrderMayInvalidate => "E-T0065",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -353,6 +361,8 @@ impl SemanticMessage {
             Self::MultipleEntryPoints => "E-M0007",
             Self::HeaderStructureDeferred => "E-M0008",
             Self::HeaderFunctionDefinitionDeferred => "E-M0009",
+            Self::TooManyFunctions { .. } => "E-M0026",
+            Self::TooManyStructures { .. } => "E-M0027",
             Self::NullRequiresPointerContext { .. } => "E-T0047",
             Self::NullComparisonRequiresPointer => "E-T0048",
             Self::NullDereference => "E-T0049",
@@ -626,6 +636,10 @@ impl SemanticMessage {
                 "reallocation count expression may release or reallocate the pointer argument; use a temporary"
                     .to_string()
             }
+            Self::EvaluationOrderMayInvalidate => {
+                "a later argument may release or reallocate a pointer evaluated earlier; use a temporary in a separate statement"
+                    .to_string()
+            }
             Self::DuplicateModule { module } => format!("module `{module}` is loaded more than once"),
             Self::MissingModule { module } => format!("dependency module `{module}` was not resolved"),
             Self::ConflictingFunctionDeclaration { name, module } => format!(
@@ -649,6 +663,12 @@ impl SemanticMessage {
             Self::HeaderFunctionDefinitionDeferred => {
                 "header files may declare functions but not define bodies".to_string()
             }
+            Self::TooManyFunctions { limit } => format!(
+                "project exceeds the semantic limit of {limit} function declarations"
+            ),
+            Self::TooManyStructures { limit } => format!(
+                "project exceeds the semantic limit of {limit} nominal structures"
+            ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`null` requires a pointer type context, but `{found}` was expected here"
@@ -903,6 +923,10 @@ impl SemanticMessage {
                 "le nombre de réallocation peut libérer ou réallouer le pointeur ; utilisez une variable temporaire"
                     .to_string()
             }
+            Self::EvaluationOrderMayInvalidate => {
+                "un argument ultérieur peut libérer ou réallouer un pointeur évalué plus tôt ; utilisez une variable temporaire dans une instruction séparée"
+                    .to_string()
+            }
             Self::DuplicateModule { module } => format!("le module `{module}` est chargé plusieurs fois"),
             Self::MissingModule { module } => format!("le module dépendant `{module}` n'a pas été résolu"),
             Self::ConflictingFunctionDeclaration { name, module } => format!(
@@ -926,6 +950,12 @@ impl SemanticMessage {
             Self::HeaderFunctionDefinitionDeferred => {
                 "un en-tête peut déclarer des fonctions mais pas définir leur corps".to_string()
             }
+            Self::TooManyFunctions { limit } => format!(
+                "le projet dépasse la limite sémantique de {limit} déclarations de fonctions"
+            ),
+            Self::TooManyStructures { limit } => format!(
+                "le projet dépasse la limite sémantique de {limit} structures nominales"
+            ),
             Self::NullRequiresPointerContext { found } => match found {
                 Some(found) => format!(
                     "`nul` nécessite un contexte de type pointeur, mais `{found}` était attendu ici"

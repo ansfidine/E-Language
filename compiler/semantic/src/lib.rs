@@ -13,6 +13,7 @@ mod flow;
 mod hir;
 mod memory;
 mod messages;
+pub mod module_messages;
 mod prelude;
 mod standard_modules;
 mod symbols;

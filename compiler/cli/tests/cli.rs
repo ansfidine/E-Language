@@ -522,19 +522,40 @@ fn build_refuses_to_overwrite_the_input_source() {
 #[test]
 fn keep_c_refuses_a_generated_c_path_that_is_the_source() {
     let workspace = TempWorkspace::new("source-keep-c");
-    let source = workspace.source("program.c");
+    let source = workspace.source("program.e");
     let before = std::fs::read(&source).expect("read source");
+    // Make the generated C destination an alias of the valid `.e` source.
+    // Symbolic-link creation can require privileges on Windows; when it is
+    // unavailable, exercise the portable root-extension rejection instead.
+    let alias = workspace.path.join("program.c");
+    let linked = create_file_symlink(&source, &alias).is_ok();
+    let input = if linked { alias } else { source.clone() };
     let output = ec()
         .arg("build")
-        .arg(&source)
+        .arg(&input)
         .arg("-o")
         .arg(workspace.path.join("program"))
         .arg("--keep-c")
         .output()
         .expect("run ec");
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("refusing to overwrite"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if linked {
+        assert!(stderr.contains("refusing to overwrite"), "{stderr}");
+    } else {
+        assert!(stderr.contains("must use the `.e` extension"), "{stderr}");
+    }
     assert_eq!(std::fs::read(&source).expect("read source"), before);
+}
+
+#[cfg(unix)]
+fn create_file_symlink(source: &std::path::Path, alias: &std::path::Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(source, alias)
+}
+
+#[cfg(windows)]
+fn create_file_symlink(source: &std::path::Path, alias: &std::path::Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(source, alias)
 }
 
 #[test]

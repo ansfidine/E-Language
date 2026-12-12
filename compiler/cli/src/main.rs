@@ -162,6 +162,7 @@ fn parse_check(args: &[String]) -> Result<(String, Locale), driver::Failure> {
                 return Err(driver::Failure {
                     exit: 2,
                     message: format!("unknown option `{option}`"),
+                    code: None,
                 })
             }
             value => {
@@ -308,5 +309,6 @@ fn usage_failure(message: impl Into<String>) -> driver::Failure {
     driver::Failure {
         exit: 2,
         message: message.into(),
+        code: None,
     }
 }

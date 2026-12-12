@@ -40,6 +40,11 @@ const MAX_EXPRESSION_DEPTH: usize = 192;
 /// Maximum initializer elements accepted for one aggregate declaration.
 const MAX_INITIALIZER_ELEMENTS: usize = 4096;
 
+/// Project-wide semantic work bounds. These complement the loader's token,
+/// declaration, source-byte and module-edge limits.
+const MAX_PROJECT_FUNCTIONS: usize = 10_000;
+const MAX_PROJECT_STRUCTURES: usize = 10_000;
+
 /// Semantic-analysis options.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SemanticOptions {
@@ -60,8 +65,10 @@ pub struct ModuleInput<'a> {
     pub header: Option<&'a ast::Program>,
     /// Implementation program, if any.
     pub implementation: Option<&'a ast::Program>,
-    /// Local dependencies already resolved by the driver.
-    pub dependencies: Vec<String>,
+    /// Public header dependencies resolved by the driver.
+    pub header_dependencies: Vec<String>,
+    /// Implementation-only dependencies resolved by the driver.
+    pub implementation_dependencies: Vec<String>,
     /// Source paths belonging to this module (for HIR metadata).
     pub source_paths: Vec<String>,
     /// Whether this is the root application module.
@@ -123,6 +130,15 @@ enum ConstValue {
     Int(i128),
     Float(f64),
     Char(char),
+}
+
+/// Conservative function effects used for memory-invalidation checks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct FunctionEffects {
+    /// The function may release or reallocate a live heap allocation.
+    releases_heap: bool,
+    /// The function may write through pointer parameters or pointer fields.
+    mutates_pointer_targets: bool,
 }
 
 /// Statically tracked pointer provenance for local-address escape checks.
@@ -336,7 +352,8 @@ impl Analyzer {
             implementation_source_index: Some(0),
             header: None,
             implementation: Some(program),
-            dependencies: Vec::new(),
+            header_dependencies: Vec::new(),
+            implementation_dependencies: Vec::new(),
             source_paths: vec!["main.e".to_string()],
             is_root: true,
         };
@@ -364,6 +381,8 @@ impl Analyzer {
                 });
             }
         }
+
+        self.compute_and_validate_effects();
 
         if self.entry_declarations.len() > 1 {
             self.current_source = self.entry_declarations[0].2;
@@ -431,7 +450,8 @@ impl Analyzer {
             self.declare_implementation_signatures(implementation);
         }
 
-        self.link_module_dependencies(module);
+        self.link_module_dependencies(module, &module.header_dependencies, true);
+        self.link_module_dependencies(module, &module.implementation_dependencies, false);
 
         // Prelude aliases are injected after local/imported names so a user
         // function can shadow a Prelude name without becoming ambiguous.
@@ -704,6 +724,15 @@ impl Analyzer {
             return Some((info.symbol, info.signature.clone()));
         }
 
+        if self.function_declarations.len() >= MAX_PROJECT_FUNCTIONS {
+            self.report(
+                SemanticMessage::TooManyFunctions {
+                    limit: MAX_PROJECT_FUNCTIONS,
+                },
+                name_span,
+            );
+            return None;
+        }
         let kind = if is_entry_point {
             SymbolKind::EntryPoint
         } else {
@@ -742,8 +771,20 @@ impl Analyzer {
         Some((symbol, signature))
     }
 
-    fn link_module_dependencies(&mut self, module: &ModuleInput<'_>) {
-        for dependency in &module.dependencies {
+    fn link_module_dependencies(
+        &mut self,
+        module: &ModuleInput<'_>,
+        dependencies: &[String],
+        header_context: bool,
+    ) {
+        if header_context {
+            if let Some(source_index) = module.header_source_index {
+                self.current_source = source_index;
+            }
+        } else if let Some(source_index) = module.implementation_source_index {
+            self.current_source = source_index;
+        }
+        for dependency in dependencies {
             if dependency == &module.id {
                 continue;
             }
@@ -876,6 +917,15 @@ impl Analyzer {
     /// 3. reject forward by-value dependencies and recursive value layouts;
     /// 4. compute native layouts for the acyclic by-value graph.
     fn declare_structures(&mut self, program: &ast::Program) {
+        if self.types.structures().len() >= MAX_PROJECT_STRUCTURES {
+            self.report(
+                SemanticMessage::TooManyStructures {
+                    limit: MAX_PROJECT_STRUCTURES,
+                },
+                None::<Span>,
+            );
+            return;
+        }
         let mut seen = HashSet::new();
         let mut declarations = Vec::new();
         for item in &program.items {
@@ -1647,14 +1697,6 @@ impl Analyzer {
             TypeContext::Assignment,
             assign.value.span(),
         );
-        if Self::target_contains_heap_index(&target)
-            && expression_contains_invalidating_call(&value, &self.types)
-        {
-            self.report(
-                SemanticMessage::HeapIndexAssignmentMayInvalidate,
-                assign.value.span(),
-            );
-        }
         if self.types.is_pointer(target_ty)
             && matches!(self.pointer_origin_of(&value), PointerOrigin::Local(_))
             && !self.assignment_target_is_local(&target)
@@ -2413,13 +2455,6 @@ impl Analyzer {
                         self.report(
                             SemanticMessage::HeapIndexBaseNotAllocation { found },
                             base.span,
-                        );
-                        return self.error_expr(*span);
-                    }
-                    if expression_contains_invalidating_call(&index_expr, &self.types) {
-                        self.report(
-                            SemanticMessage::HeapIndexExpressionMayInvalidate,
-                            index_expr.span,
                         );
                         return self.error_expr(*span);
                     }
@@ -3460,9 +3495,6 @@ impl Analyzer {
 
         let pointer = self.check_release_pointer(&args[0], Some(pointer_ty), scope);
         let count = self.check_allocation_count(&args[1], scope);
-        if expression_contains_invalidating_call(&count, &self.types) {
-            self.report(SemanticMessage::ReallocationCountMayInvalidate, count.span);
-        }
         self.weaken_all_pointer_nullness();
         HirExpr {
             kind: HirExprKind::MemoryReallocate {
@@ -3822,27 +3854,6 @@ impl Analyzer {
                 self.nullness_of_hir(value)
             }
             _ => Nullness::Uncertain,
-        }
-    }
-
-    fn target_contains_heap_index(target: &HirAssignTarget) -> bool {
-        fn expression_contains(expression: &HirExpr) -> bool {
-            match &expression.kind {
-                HirExprKind::HeapIndex { .. } => true,
-                HirExprKind::Index { base, index } => {
-                    expression_contains(base) || expression_contains(index)
-                }
-                HirExprKind::Member { base, .. }
-                | HirExprKind::PointerValue { operand: base }
-                | HirExprKind::Convert { value: base, .. }
-                | HirExprKind::Parenthesized { inner: base } => expression_contains(base),
-                _ => false,
-            }
-        }
-        match target {
-            HirAssignTarget::Variable { .. } => false,
-            HirAssignTarget::PointerValue { operand, .. } => expression_contains(operand),
-            HirAssignTarget::Expression { expression, .. } => expression_contains(expression),
         }
     }
 
@@ -5473,6 +5484,88 @@ impl Analyzer {
         }
     }
 
+    // --- Conservative function effects -------------------------------------
+
+    fn compute_and_validate_effects(&mut self) {
+        let effects = self.compute_function_effects();
+        let functions = std::mem::take(&mut self.functions);
+        let mut reports: Vec<(usize, SemanticMessage, Span)> = Vec::new();
+        for function in &functions {
+            validate_function_effects(
+                function,
+                &self.types,
+                &effects,
+                &self.symbols,
+                self.prelude_scope,
+                &mut reports,
+            );
+        }
+        self.functions = functions;
+        for (source, message, span) in reports {
+            self.current_source = source;
+            self.report(message, span);
+        }
+    }
+
+    fn compute_function_effects(&self) -> HashMap<SymbolId, FunctionEffects> {
+        let function_symbols: HashSet<SymbolId> = self
+            .functions
+            .iter()
+            .map(|function| function.symbol)
+            .collect();
+        let pure_symbols: HashSet<SymbolId> = self
+            .symbols
+            .symbols()
+            .iter()
+            .filter(|symbol| symbol.scope == self.prelude_scope)
+            .flat_map(|symbol| [symbol.id, self.symbols.canonical_symbol(symbol.id)])
+            .collect();
+        let mut effects: HashMap<SymbolId, FunctionEffects> = function_symbols
+            .iter()
+            .map(|symbol| (*symbol, FunctionEffects::default()))
+            .collect();
+        let mut callers: HashMap<SymbolId, Vec<SymbolId>> = HashMap::new();
+        for function in &self.functions {
+            let mut summary = FunctionEffects::default();
+            scan_block_direct_effects(
+                &function.body,
+                &mut summary,
+                &mut |callee| {
+                    callers.entry(callee).or_default().push(function.symbol);
+                },
+                &function_symbols,
+                &pure_symbols,
+            );
+            effects.insert(function.symbol, summary);
+        }
+        let mut queue: Vec<SymbolId> = effects
+            .iter()
+            .filter(|(_, effect)| effect.releases_heap || effect.mutates_pointer_targets)
+            .map(|(symbol, _)| *symbol)
+            .collect();
+        while let Some(callee) = queue.pop() {
+            let callee_effect = effects[&callee];
+            let Some(callers_of_callee) = callers.get(&callee) else {
+                continue;
+            };
+            for caller in callers_of_callee {
+                let Some(summary) = effects.get_mut(caller) else {
+                    continue;
+                };
+                let next = FunctionEffects {
+                    releases_heap: summary.releases_heap || callee_effect.releases_heap,
+                    mutates_pointer_targets: summary.mutates_pointer_targets
+                        || callee_effect.mutates_pointer_targets,
+                };
+                if next != *summary {
+                    *summary = next;
+                    queue.push(*caller);
+                }
+            }
+        }
+        effects
+    }
+
     fn report(&mut self, message: SemanticMessage, span: impl Into<Option<Span>>) {
         let mut diagnostic = message.to_diagnostic(self.locale, span);
         diagnostic.source = Some(self.current_source);
@@ -5675,12 +5768,499 @@ fn ast_expression_contains_call(expression: &ast::Expr) -> bool {
     }
 }
 
-fn expression_contains_invalidating_call(expression: &HirExpr, types: &TypeTable) -> bool {
+fn scan_block_direct_effects(
+    block: &HirBlock,
+    summary: &mut FunctionEffects,
+    on_call: &mut dyn FnMut(SymbolId),
+    function_symbols: &HashSet<SymbolId>,
+    pure_symbols: &HashSet<SymbolId>,
+) {
+    for statement in &block.statements {
+        scan_statement_direct_effects(statement, summary, on_call, function_symbols, pure_symbols);
+    }
+}
+
+fn scan_statement_direct_effects(
+    statement: &HirStmt,
+    summary: &mut FunctionEffects,
+    on_call: &mut dyn FnMut(SymbolId),
+    function_symbols: &HashSet<SymbolId>,
+    pure_symbols: &HashSet<SymbolId>,
+) {
+    match statement {
+        HirStmt::Block(block) => {
+            scan_block_direct_effects(block, summary, on_call, function_symbols, pure_symbols)
+        }
+        HirStmt::Define(define) => scan_initializer_direct_effects(
+            &define.initializer,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirStmt::Assign(assign) => {
+            if assignment_target_writes_through_pointer(&assign.target) {
+                summary.mutates_pointer_targets = true;
+            }
+            scan_assignment_target_direct_effects(
+                &assign.target,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                &assign.value,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirStmt::Display(expression) | HirStmt::Expression(expression) => {
+            scan_expression_direct_effects(
+                expression,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            )
+        }
+        HirStmt::Return(return_statement) => {
+            if let Some(value) = &return_statement.value {
+                scan_expression_direct_effects(
+                    value,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+        HirStmt::If(if_statement) => {
+            scan_expression_direct_effects(
+                &if_statement.condition,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_block_direct_effects(
+                &if_statement.then_block,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            match &if_statement.else_branch {
+                Some(HirElseBranch::Block(block)) => scan_block_direct_effects(
+                    block,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                ),
+                Some(HirElseBranch::If(inner)) => {
+                    scan_statement_direct_effects(
+                        &HirStmt::If((**inner).clone()),
+                        summary,
+                        on_call,
+                        function_symbols,
+                        pure_symbols,
+                    );
+                }
+                None => {}
+            }
+        }
+        HirStmt::While(while_statement) => {
+            scan_expression_direct_effects(
+                &while_statement.condition,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_block_direct_effects(
+                &while_statement.body,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirStmt::For(for_statement) => {
+            match &for_statement.initializer {
+                Some(HirForInitializer::Define(define)) => scan_initializer_direct_effects(
+                    &define.initializer,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                ),
+                Some(HirForInitializer::Assign(assign)) => {
+                    scan_assignment_target_direct_effects(
+                        &assign.target,
+                        summary,
+                        on_call,
+                        function_symbols,
+                        pure_symbols,
+                    );
+                    scan_expression_direct_effects(
+                        &assign.value,
+                        summary,
+                        on_call,
+                        function_symbols,
+                        pure_symbols,
+                    );
+                }
+                None => {}
+            }
+            if let Some(condition) = &for_statement.condition {
+                scan_expression_direct_effects(
+                    condition,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+            if let Some(update) = &for_statement.update {
+                scan_assignment_target_direct_effects(
+                    &update.target,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+                scan_expression_direct_effects(
+                    &update.value,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+            scan_block_direct_effects(
+                &for_statement.body,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirStmt::DoWhile(do_while) => {
+            scan_block_direct_effects(
+                &do_while.body,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                &do_while.condition,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirStmt::SimplifiedLoop(loop_statement) => {
+            scan_expression_direct_effects(
+                &loop_statement.start,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                &loop_statement.end,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            if let Some(step) = &loop_statement.step {
+                scan_expression_direct_effects(
+                    step,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+            scan_block_direct_effects(
+                &loop_statement.body,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirStmt::Break(_) | HirStmt::Continue(_) => {}
+    }
+}
+
+fn scan_assignment_target_direct_effects(
+    target: &HirAssignTarget,
+    summary: &mut FunctionEffects,
+    on_call: &mut dyn FnMut(SymbolId),
+    function_symbols: &HashSet<SymbolId>,
+    pure_symbols: &HashSet<SymbolId>,
+) {
+    match target {
+        HirAssignTarget::Variable { .. } => {
+            if assignment_target_writes_through_pointer(target) {
+                summary.mutates_pointer_targets = true;
+            }
+        }
+        HirAssignTarget::PointerValue { operand, .. } => {
+            summary.mutates_pointer_targets = true;
+            scan_expression_direct_effects(
+                operand,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirAssignTarget::Expression { expression, .. } => {
+            if assignment_target_writes_through_pointer(target) {
+                summary.mutates_pointer_targets = true;
+            }
+            scan_expression_direct_effects(
+                expression,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+    }
+}
+
+fn scan_initializer_direct_effects(
+    initializer: &HirInitializer,
+    summary: &mut FunctionEffects,
+    on_call: &mut dyn FnMut(SymbolId),
+    function_symbols: &HashSet<SymbolId>,
+    pure_symbols: &HashSet<SymbolId>,
+) {
+    match initializer {
+        HirInitializer::None => {}
+        HirInitializer::Expr(expression) => scan_expression_direct_effects(
+            expression,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirInitializer::List(elements) => {
+            for element in elements {
+                scan_initializer_direct_effects(
+                    element,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+    }
+}
+
+fn scan_expression_direct_effects(
+    expression: &HirExpr,
+    summary: &mut FunctionEffects,
+    on_call: &mut dyn FnMut(SymbolId),
+    function_symbols: &HashSet<SymbolId>,
+    pure_symbols: &HashSet<SymbolId>,
+) {
     match &expression.kind {
-        HirExprKind::Call { args, .. } => args.iter().any(|argument| {
-            types.contains_pointer(argument.ty)
-                || expression_contains_invalidating_call(argument, types)
-        }),
+        HirExprKind::Call { symbol, args } => {
+            if let Some(symbol) = symbol {
+                if function_symbols.contains(symbol) {
+                    on_call(*symbol);
+                } else if !pure_symbols.contains(symbol) {
+                    // Unknown external/declaration-only calls are conservative.
+                    summary.releases_heap = true;
+                    summary.mutates_pointer_targets = true;
+                }
+            }
+            for argument in args {
+                scan_expression_direct_effects(
+                    argument,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+        HirExprKind::MemoryFree { pointer } => {
+            summary.releases_heap = true;
+            scan_expression_direct_effects(
+                pointer,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirExprKind::MemoryReallocate { pointer, count, .. } => {
+            summary.releases_heap = true;
+            scan_expression_direct_effects(
+                pointer,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(count, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::Unary { operand, .. }
+        | HirExprKind::Convert { value: operand, .. }
+        | HirExprKind::PointerAddress { operand }
+        | HirExprKind::PointerValue { operand }
+        | HirExprKind::Member { base: operand, .. }
+        | HirExprKind::Parenthesized { inner: operand } => scan_expression_direct_effects(
+            operand,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirExprKind::Binary { left, right, .. } => {
+            scan_expression_direct_effects(left, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(right, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::Index { base, index } | HirExprKind::HeapIndex { base, index, .. } => {
+            scan_expression_direct_effects(base, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(index, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::InitializerList { elements } => {
+            for element in elements {
+                scan_expression_direct_effects(
+                    element,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+        HirExprKind::NamedInitializer { fields, .. } => {
+            for (_, initializer) in fields {
+                scan_initializer_direct_effects(
+                    initializer,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
+        HirExprKind::MemoryAllocate { count, .. } => {
+            scan_expression_direct_effects(count, summary, on_call, function_symbols, pure_symbols)
+        }
+        HirExprKind::Error
+        | HirExprKind::IntegerLiteral { .. }
+        | HirExprKind::FloatLiteral { .. }
+        | HirExprKind::BooleanLiteral { .. }
+        | HirExprKind::CharacterLiteral { .. }
+        | HirExprKind::StringLiteral { .. }
+        | HirExprKind::Null
+        | HirExprKind::Identifier { .. } => {}
+    }
+}
+
+fn assignment_target_writes_through_pointer(target: &HirAssignTarget) -> bool {
+    match target {
+        HirAssignTarget::Variable { .. } => false,
+        HirAssignTarget::PointerValue { .. } => true,
+        HirAssignTarget::Expression { expression, .. } => {
+            expression_writes_through_pointer(expression)
+        }
+    }
+}
+
+fn expression_writes_through_pointer(expression: &HirExpr) -> bool {
+    match &expression.kind {
+        HirExprKind::HeapIndex { .. } | HirExprKind::PointerValue { .. } => true,
+        HirExprKind::Member { base, .. } => expression_writes_through_pointer(base),
+        HirExprKind::Parenthesized { inner } => expression_writes_through_pointer(inner),
+        _ => false,
+    }
+}
+
+fn target_contains_heap_index(target: &HirAssignTarget) -> bool {
+    fn expression_contains_heap_index(expression: &HirExpr) -> bool {
+        match &expression.kind {
+            HirExprKind::HeapIndex { .. } => true,
+            HirExprKind::Index { base, index } => {
+                expression_contains_heap_index(base) || expression_contains_heap_index(index)
+            }
+            HirExprKind::Member { base, .. }
+            | HirExprKind::PointerValue { operand: base }
+            | HirExprKind::Convert { value: base, .. }
+            | HirExprKind::Parenthesized { inner: base } => expression_contains_heap_index(base),
+            _ => false,
+        }
+    }
+    match target {
+        HirAssignTarget::Variable { .. } => false,
+        HirAssignTarget::PointerValue { operand, .. } => expression_contains_heap_index(operand),
+        HirAssignTarget::Expression { expression, .. } => {
+            expression_contains_heap_index(expression)
+        }
+    }
+}
+
+fn call_effect(
+    symbol: SymbolId,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+) -> Option<FunctionEffects> {
+    let canonical = symbols.canonical_symbol(symbol);
+    if let Some(effect) = effects.get(&canonical) {
+        return Some(*effect);
+    }
+    let symbol = symbols.symbol(canonical)?;
+    if symbol.scope == prelude_scope {
+        Some(FunctionEffects::default())
+    } else {
+        None
+    }
+}
+
+fn expression_may_release(
+    expression: &HirExpr,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+) -> bool {
+    match &expression.kind {
+        HirExprKind::Call { symbol, args } => {
+            let callee_effect =
+                symbol.and_then(|symbol| call_effect(symbol, effects, symbols, prelude_scope));
+            let releases = callee_effect
+                .map(|effect| effect.releases_heap)
+                .unwrap_or(true);
+            releases
+                || callee_effect
+                    .map(|effect| effect.mutates_pointer_targets)
+                    .unwrap_or(false)
+                    && args
+                        .iter()
+                        .any(|argument| types.contains_pointer(argument.ty))
+                || args
+                    .iter()
+                    .any(|argument| types.contains_pointer(argument.ty))
+                || args.iter().any(|argument| {
+                    expression_may_release(argument, types, effects, symbols, prelude_scope)
+                })
+        }
         HirExprKind::MemoryFree { .. } | HirExprKind::MemoryReallocate { .. } => true,
         HirExprKind::Unary { operand, .. }
         | HirExprKind::Convert { value: operand, .. }
@@ -5688,38 +6268,648 @@ fn expression_contains_invalidating_call(expression: &HirExpr, types: &TypeTable
         | HirExprKind::PointerValue { operand }
         | HirExprKind::Member { base: operand, .. }
         | HirExprKind::Parenthesized { inner: operand } => {
-            expression_contains_invalidating_call(operand, types)
+            expression_may_release(operand, types, effects, symbols, prelude_scope)
         }
         HirExprKind::Binary { left, right, .. } => {
-            expression_contains_invalidating_call(left, types)
-                || expression_contains_invalidating_call(right, types)
+            expression_may_release(left, types, effects, symbols, prelude_scope)
+                || expression_may_release(right, types, effects, symbols, prelude_scope)
         }
         HirExprKind::Index { base, index } | HirExprKind::HeapIndex { base, index, .. } => {
-            expression_contains_invalidating_call(base, types)
-                || expression_contains_invalidating_call(index, types)
+            expression_may_release(base, types, effects, symbols, prelude_scope)
+                || expression_may_release(index, types, effects, symbols, prelude_scope)
         }
         HirExprKind::InitializerList { elements } => elements
             .iter()
-            .any(|element| expression_contains_invalidating_call(element, types)),
-        HirExprKind::NamedInitializer { fields, .. } => fields
-            .iter()
-            .any(|(_, initializer)| initializer_contains_invalidating_call(initializer, types)),
+            .any(|element| expression_may_release(element, types, effects, symbols, prelude_scope)),
+        HirExprKind::NamedInitializer { fields, .. } => fields.iter().any(|(_, initializer)| {
+            initializer_may_release(initializer, types, effects, symbols, prelude_scope)
+        }),
         HirExprKind::MemoryAllocate { count, .. } => {
-            expression_contains_invalidating_call(count, types)
+            expression_may_release(count, types, effects, symbols, prelude_scope)
         }
         _ => false,
     }
 }
 
-fn initializer_contains_invalidating_call(initializer: &HirInitializer, types: &TypeTable) -> bool {
+fn initializer_may_release(
+    initializer: &HirInitializer,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+) -> bool {
     match initializer {
         HirInitializer::None => false,
         HirInitializer::Expr(expression) => {
-            expression_contains_invalidating_call(expression, types)
+            expression_may_release(expression, types, effects, symbols, prelude_scope)
         }
-        HirInitializer::List(elements) => elements
-            .iter()
-            .any(|element| initializer_contains_invalidating_call(element, types)),
+        HirInitializer::List(elements) => elements.iter().any(|element| {
+            initializer_may_release(element, types, effects, symbols, prelude_scope)
+        }),
+    }
+}
+
+fn expression_contains_pointer_value(expression: &HirExpr, types: &TypeTable) -> bool {
+    types.contains_pointer(expression.ty) && !matches!(expression.kind, HirExprKind::Null)
+}
+
+fn validate_function_effects(
+    function: &HirFunction,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    validate_block_effects(
+        &function.body,
+        function.source_index,
+        types,
+        effects,
+        symbols,
+        prelude_scope,
+        reports,
+    );
+}
+
+fn validate_block_effects(
+    block: &HirBlock,
+    source: usize,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    for statement in &block.statements {
+        validate_statement_effects(
+            statement,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        );
+    }
+}
+
+fn validate_statement_effects(
+    statement: &HirStmt,
+    source: usize,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    match statement {
+        HirStmt::Block(block) => validate_block_effects(
+            block,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirStmt::Define(define) => validate_initializer_effects(
+            &define.initializer,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirStmt::Assign(assign) => {
+            validate_assignment_target_effects(
+                &assign.target,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            if target_contains_heap_index(&assign.target)
+                && expression_may_release(&assign.value, types, effects, symbols, prelude_scope)
+            {
+                reports.push((
+                    source,
+                    SemanticMessage::HeapIndexAssignmentMayInvalidate,
+                    assign.value.span,
+                ));
+            }
+            validate_expression_effects(
+                &assign.value,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirStmt::Display(expression) | HirStmt::Expression(expression) => {
+            validate_expression_effects(
+                expression,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            )
+        }
+        HirStmt::Return(return_statement) => {
+            if let Some(value) = &return_statement.value {
+                validate_expression_effects(
+                    value,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+        HirStmt::If(if_statement) => {
+            validate_expression_effects(
+                &if_statement.condition,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_block_effects(
+                &if_statement.then_block,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            match &if_statement.else_branch {
+                Some(HirElseBranch::Block(block)) => validate_block_effects(
+                    block,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                ),
+                Some(HirElseBranch::If(inner)) => validate_statement_effects(
+                    &HirStmt::If((**inner).clone()),
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                ),
+                None => {}
+            }
+        }
+        HirStmt::While(while_statement) => {
+            validate_expression_effects(
+                &while_statement.condition,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_block_effects(
+                &while_statement.body,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirStmt::For(for_statement) => {
+            match &for_statement.initializer {
+                Some(HirForInitializer::Define(define)) => validate_initializer_effects(
+                    &define.initializer,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                ),
+                Some(HirForInitializer::Assign(assign)) => {
+                    validate_assignment_target_effects(
+                        &assign.target,
+                        source,
+                        types,
+                        effects,
+                        symbols,
+                        prelude_scope,
+                        reports,
+                    );
+                    validate_expression_effects(
+                        &assign.value,
+                        source,
+                        types,
+                        effects,
+                        symbols,
+                        prelude_scope,
+                        reports,
+                    );
+                }
+                None => {}
+            }
+            if let Some(condition) = &for_statement.condition {
+                validate_expression_effects(
+                    condition,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+            if let Some(update) = &for_statement.update {
+                validate_assignment_target_effects(
+                    &update.target,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+                if target_contains_heap_index(&update.target)
+                    && expression_may_release(&update.value, types, effects, symbols, prelude_scope)
+                {
+                    reports.push((
+                        source,
+                        SemanticMessage::HeapIndexAssignmentMayInvalidate,
+                        update.value.span,
+                    ));
+                }
+                validate_expression_effects(
+                    &update.value,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+            validate_block_effects(
+                &for_statement.body,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirStmt::DoWhile(do_while) => {
+            validate_block_effects(
+                &do_while.body,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                &do_while.condition,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirStmt::SimplifiedLoop(loop_statement) => {
+            validate_expression_effects(
+                &loop_statement.start,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                &loop_statement.end,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            if let Some(step) = &loop_statement.step {
+                validate_expression_effects(
+                    step,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+            validate_block_effects(
+                &loop_statement.body,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirStmt::Break(_) | HirStmt::Continue(_) => {}
+    }
+}
+
+fn validate_assignment_target_effects(
+    target: &HirAssignTarget,
+    source: usize,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    match target {
+        HirAssignTarget::Variable { .. } => {}
+        HirAssignTarget::PointerValue { operand, .. } => validate_expression_effects(
+            operand,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirAssignTarget::Expression { expression, .. } => validate_expression_effects(
+            expression,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+    }
+}
+
+fn validate_initializer_effects(
+    initializer: &HirInitializer,
+    source: usize,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    match initializer {
+        HirInitializer::None => {}
+        HirInitializer::Expr(expression) => validate_expression_effects(
+            expression,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirInitializer::List(elements) => {
+            for element in elements {
+                validate_initializer_effects(
+                    element,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+    }
+}
+
+fn validate_expression_effects(
+    expression: &HirExpr,
+    source: usize,
+    types: &TypeTable,
+    effects: &HashMap<SymbolId, FunctionEffects>,
+    symbols: &SymbolTable,
+    prelude_scope: ScopeId,
+    reports: &mut Vec<(usize, SemanticMessage, Span)>,
+) {
+    match &expression.kind {
+        HirExprKind::Call { args, .. } => {
+            for index in 0..args.len() {
+                if !expression_contains_pointer_value(&args[index], types) {
+                    continue;
+                }
+                let later_release = args[index + 1..].iter().any(|later| {
+                    expression_may_release(later, types, effects, symbols, prelude_scope)
+                });
+                if later_release {
+                    reports.push((
+                        source,
+                        SemanticMessage::EvaluationOrderMayInvalidate,
+                        args[index + 1].span,
+                    ));
+                    break;
+                }
+            }
+            for argument in args {
+                validate_expression_effects(
+                    argument,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+        HirExprKind::HeapIndex { base, index, .. } => {
+            if expression_may_release(index, types, effects, symbols, prelude_scope) {
+                reports.push((
+                    source,
+                    SemanticMessage::HeapIndexExpressionMayInvalidate,
+                    index.span,
+                ));
+            }
+            validate_expression_effects(
+                base,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                index,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::MemoryReallocate { pointer, count, .. } => {
+            if expression_may_release(count, types, effects, symbols, prelude_scope) {
+                reports.push((
+                    source,
+                    SemanticMessage::ReallocationCountMayInvalidate,
+                    count.span,
+                ));
+            }
+            validate_expression_effects(
+                pointer,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                count,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::Unary { operand, .. }
+        | HirExprKind::Convert { value: operand, .. }
+        | HirExprKind::PointerAddress { operand }
+        | HirExprKind::PointerValue { operand }
+        | HirExprKind::Member { base: operand, .. }
+        | HirExprKind::Parenthesized { inner: operand } => validate_expression_effects(
+            operand,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::Binary { left, right, .. } => {
+            validate_expression_effects(
+                left,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                right,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::Index { base, index } => {
+            validate_expression_effects(
+                base,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                index,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::InitializerList { elements } => {
+            for element in elements {
+                validate_expression_effects(
+                    element,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+        HirExprKind::NamedInitializer { fields, .. } => {
+            for (_, initializer) in fields {
+                validate_initializer_effects(
+                    initializer,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
+        HirExprKind::MemoryAllocate { count, .. } => validate_expression_effects(
+            count,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::MemoryFree { pointer } => validate_expression_effects(
+            pointer,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::Error
+        | HirExprKind::IntegerLiteral { .. }
+        | HirExprKind::FloatLiteral { .. }
+        | HirExprKind::BooleanLiteral { .. }
+        | HirExprKind::CharacterLiteral { .. }
+        | HirExprKind::StringLiteral { .. }
+        | HirExprKind::Null
+        | HirExprKind::Identifier { .. } => {}
     }
 }
 

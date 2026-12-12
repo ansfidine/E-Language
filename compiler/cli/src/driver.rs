@@ -33,6 +33,9 @@ impl BuildProfile {
 pub struct Failure {
     pub exit: u8,
     pub message: String,
+    /// Stable diagnostic code when the failure came from a localized check.
+    #[allow(dead_code)]
+    pub code: Option<&'static str>,
 }
 
 impl Failure {
@@ -40,6 +43,7 @@ impl Failure {
         Self {
             exit: 1,
             message: String::new(),
+            code: None,
         }
     }
 
@@ -47,6 +51,7 @@ impl Failure {
         Self {
             exit: 2,
             message: message.into(),
+            code: None,
         }
     }
 }
@@ -70,6 +75,7 @@ pub fn initialize() -> Result<(), Failure> {
     ec_semantic::validate_prelude().map_err(|message| Failure {
         exit: 2,
         message: format!("compiler initialization failed: {message}"),
+        code: None,
     })
 }
 
@@ -87,7 +93,8 @@ pub fn analyze_path(path: &str, diagnostic_locale: Locale) -> Result<Checked, Fa
             implementation: module
                 .implementation_file
                 .map(|index| &project.programs[index]),
-            dependencies: module.dependencies.clone(),
+            header_dependencies: module.header_dependencies.clone(),
+            implementation_dependencies: module.implementation_dependencies.clone(),
             source_paths: module.source_paths.clone(),
             is_root: module.is_root,
         })
@@ -283,6 +290,7 @@ fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
     let prelude = PreludeProgram::load().map_err(|error| Failure {
         exit: 2,
         message: format!("compiler initialization failed: {error}"),
+        code: None,
     })?;
     generate(CodegenInput {
         program: &checked.semantic.program,
@@ -432,6 +440,7 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
             "native compiler reported success but did not produce `{}`: {error}",
             path.display()
         ),
+        code: None,
     })?;
     if !metadata.is_file() || metadata.len() == 0 {
         return Err(Failure {
@@ -440,6 +449,7 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
                 "native compiler produced an invalid artifact `{}`",
                 path.display()
             ),
+            code: None,
         });
     }
     #[cfg(unix)]
@@ -452,6 +462,7 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
                     "native compiler produced a non-executable artifact `{}`",
                     path.display()
                 ),
+                code: None,
             });
         }
     }
