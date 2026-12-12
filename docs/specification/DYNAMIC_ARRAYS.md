@@ -1,8 +1,8 @@
 # Dynamic Arrays and Extended Memory — DO017
 
-**Status:** Implemented restricted subset. Exact permanent signatures, nonzero
-capacity creation, pointer-valued elements, nested arrays, stable element
-addresses and deep-copy semantics remain pending owner decisions.
+**Status:** Restricted subset with stable DO018 contracts. Nonzero capacity
+creation, pointer-valued elements, nested arrays, stable element addresses and
+deep-copy semantics remain pending owner decisions.
 
 ## 1. Collection module
 
@@ -49,7 +49,25 @@ type. It is not a general user-defined generic.
 - Length increases only after successful storage or initialization.
 - Release requires explicit mutable access and resets the descriptor.
 
-## 4. Mutable access and copying restrictions
+## 4. Stable query, resize and release rules
+
+`ArrayLength(numbers)` and `ArrayCapacity(numbers)` are non-copying queries
+returning signed 64-bit `long`. They accept a descriptor variable or a
+dereferenced typed descriptor pointer; arbitrary by-value descriptor expressions
+are rejected.
+
+`ArrayResize(PointerAddress(numbers), length, fill)` returns boolean. The fill
+expression is evaluated exactly once whether the operation grows, shrinks or
+needs no capacity change. Growing initializes every newly exposed element with
+the fill value; shrinking retains capacity and does not release element
+resources. Failure preserves the descriptor.
+
+`ArrayFree(PointerAddress(numbers))` returns void and resets data to null,
+length to zero and capacity to zero. Releasing the valid empty/released
+descriptor again is a no-op, and the descriptor may be reused through append or
+resize. This does not make stale descriptor pointers valid.
+
+## 5. Mutable access and copying restrictions
 
 ```c
 TableauAjouter(PointeurAdresse(nombres), 10);
@@ -74,14 +92,14 @@ fixed arrays, produced by memory copy/fill, or addressed as persistent element
 storage. Pointer-valued elements and pointer-containing structures are rejected
 initially. Release does not recursively release elements.
 
-## 5. Bounds and evaluation order
+## 6. Bounds and evaluation order
 
 Indexing checks the logical length in debug and release. The index is evaluated
 exactly once. Writing beyond logical length does not implicitly append.
 Growth or release during evaluation is covered by the conservative effect
 analysis. Persistent element addresses are not promised.
 
-## 6. Example
+## 7. Example
 
 French:
 
@@ -185,7 +203,7 @@ Expected output:
 20
 ```
 
-## 7. Extended memory operations
+## 8. Extended memory operations
 
 `elib.memory` also provides:
 
@@ -215,7 +233,7 @@ Initialization is still the programmer's responsibility for direct heap element
 reads: allocation produces uninitialized storage. `MemoryFill`, `MemoryCopy` and
 `MemoryMove` do not add a general initialization tracker.
 
-## 8. Deferred
+## 9. Deferred
 
 General user generics, nested dynamic arrays, pointer-valued elements, stable
 element addresses, descriptor fields in aggregates, deep copy/move semantics,

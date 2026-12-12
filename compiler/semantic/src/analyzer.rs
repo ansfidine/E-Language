@@ -4206,7 +4206,7 @@ impl Analyzer {
             if is_null_literal(&args[0]) {
                 self.report(
                     SemanticMessage::InvalidMemoryOperation {
-                        problem: MemoryProblem::NullQueryPending,
+                        problem: MemoryProblem::NullQuery,
                     },
                     args[0].span(),
                 );

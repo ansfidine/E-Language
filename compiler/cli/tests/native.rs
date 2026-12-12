@@ -4171,3 +4171,81 @@ fn documentation_dynamic_array_example_executes_bilingually() {
         assert_stdout(&output, "0\n10\n20\n");
     }
 }
+
+#[test]
+fn collection_release_is_repeatable_and_the_descriptor_is_reusable() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "collection-release-reuse",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<collection.eh>\nfunction main() {\n define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n ArrayFree(PointerAddress(numbers));\n display ArrayLength(numbers);\n display ArrayCapacity(numbers);\n ArrayFree(PointerAddress(numbers));\n if (not ArrayAppend(PointerAddress(numbers), 2)) { return 2; }\n display ArrayLength(numbers);\n display numbers[0];\n ArrayFree(PointerAddress(numbers));\n return 0;\n}\n",
+        )],
+    );
+    assert_stdout(&output, "0\n0\n1\n2\n");
+}
+
+#[test]
+fn collection_resize_evaluates_fill_exactly_once_even_without_growth() {
+    if !ensure_native() {
+        return;
+    }
+    let output = run_project_files(
+        "collection-fill-once",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<collection.eh>\nfunction integer nextFill(Pointer<integer> counter) {\n PointerValue(counter) = PointerValue(counter) + 1;\n return 100;\n}\nfunction main() {\n define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n define integer count = 0;\n if (not ArrayResize(PointerAddress(numbers), 3, nextFill(PointerAddress(count)))) { return 1; }\n display count;\n display numbers[2];\n if (not ArrayResize(PointerAddress(numbers), 2, nextFill(PointerAddress(count)))) { return 2; }\n display count;\n display numbers[1];\n ArrayFree(PointerAddress(numbers));\n return 0;\n}\n",
+        )],
+    );
+    assert_stdout(&output, "1\n100\n2\n100\n");
+}
+
+#[test]
+fn extended_memory_zero_count_and_null_free_contracts_hold() {
+    if !ensure_native() {
+        return;
+    }
+    let success = run_project_files(
+        "extended-memory-zero",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(2);\n if (values == null) { return 1; }\n MemoryFill(values, 0, 2, 7);\n MemoryCopy(values, 2, values, 0, 0);\n MemoryMove(values, 0, values, 2, 0);\n display values[0];\n display values[1];\n MemoryFree(values);\n define Pointer<integer> empty = null;\n MemoryFree(empty);\n return 0;\n}\n",
+        )],
+    );
+    assert_stdout(&success, "7\n7\n");
+
+    let failure = run_project_files(
+        "extended-memory-zero-range",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(2);\n if (values == null) { return 1; }\n MemoryCopy(values, 3, values, 0, 0);\n MemoryFree(values);\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(failure.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&failure.stderr).contains("E-R0023"),
+        "{}",
+        String::from_utf8_lossy(&failure.stderr)
+    );
+
+    let maximum = run_project_files(
+        "extended-memory-max-count",
+        "main.e",
+        &[(
+            "main.e",
+            "@lang en;\n#include<memory.eh>\nfunction main() {\n define Pointer<integer> values = MemoryAllocate<integer>(1);\n if (values == null) { return 1; }\n MemoryFill(values, 0, 9223372036854775807, 1);\n MemoryFree(values);\n return 0;\n}\n",
+        )],
+    );
+    assert_eq!(maximum.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&maximum.stderr).contains("E-R0023"),
+        "{}",
+        String::from_utf8_lossy(&maximum.stderr)
+    );
+}

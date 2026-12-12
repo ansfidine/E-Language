@@ -189,9 +189,14 @@ overlapping-safe semantics; `MemoryFill` performs typed value assignment. Range
 validation subtracts offset from allocation count instead of computing an
 overflowing sum. Validation completes before destination modification.
 
-Null `MemorySize` queries, negative ranges, interior pointers, unregistered
-bases, type/layout mismatches and unrepresentable sizes are controlled errors.
-Zero-count operations validate their ranges and perform no modification.
+DO018 stabilizes null and zero-count behavior: `MemoryFree(null)` is a no-op;
+`MemorySize`, `MemoryCopy`, `MemoryMove` and `MemoryFill` reject null with a
+controlled diagnostic. Negative ranges, interior pointers, unregistered bases,
+type/layout mismatches and unrepresentable sizes are controlled errors.
+Zero-count operations still validate allocation identity, canonical type,
+layout, nonnegative count and offset range, then perform no modification.
+`offset == allocationCount` is valid for a zero-length range; a larger offset is
+invalid.
 Pointer-containing aggregate copy/fill elements and dynamic-array descriptors
 are rejected initially.
 

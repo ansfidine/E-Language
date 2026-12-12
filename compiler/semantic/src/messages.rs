@@ -32,7 +32,7 @@ pub(crate) enum LoopControl {
 pub(crate) enum MemoryProblem {
     SizeRequiresTypedPointer,
     PointerRequired,
-    NullQueryPending,
+    NullQuery,
     PointerMismatch,
     UnsupportedElement,
     NegativeRange,
@@ -733,9 +733,8 @@ impl SemanticMessage {
                 MemoryProblem::PointerRequired => {
                     "extended memory operations require typed pointer arguments".to_string()
                 }
-                MemoryProblem::NullQueryPending => {
-                    "MemorySize(null) behavior is pending; query a registered non-null allocation"
-                        .to_string()
+                MemoryProblem::NullQuery => {
+                    "MemorySize requires a registered non-null allocation".to_string()
                 }
                 MemoryProblem::PointerMismatch => {
                     "MemoryCopy and MemoryMove require source and destination pointers of the same element type"
@@ -1110,9 +1109,8 @@ impl SemanticMessage {
                 MemoryProblem::PointerRequired => {
                     "les opérations mémoire étendues exigent des arguments pointeurs typés".to_string()
                 }
-                MemoryProblem::NullQueryPending => {
-                    "le comportement de MemoireTaille(nul) est en attente ; interrogez une allocation non nulle enregistrée"
-                        .to_string()
+                MemoryProblem::NullQuery => {
+                    "MemoireTaille exige une allocation non nulle enregistrée".to_string()
                 }
                 MemoryProblem::PointerMismatch => {
                     "MemoireCopier et MemoireDeplacer exigent des pointeurs source et destination du même type d'élément"

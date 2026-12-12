@@ -203,6 +203,11 @@ The authoritative contract is `elib/memory/module.toml`. The added exports are
 They use exact registered allocation bases, canonical element identity,
 element size and alignment. Offsets and counts are signed 64-bit element units.
 Validation precedes destination modification; copy rejects overlap, move
-permits it, and fill performs typed assignment. The shared runtime reports
+permits it, and fill performs typed assignment.
+
+DO018 stabilizes the contracts: `MemorySize` returns `long`; copy/move/fill
+return void; `MemoryFree(null)` is a no-op; null size/copy/move/fill arguments
+are controlled diagnostics; zero-count operations validate identity/type/layout
+and range before performing no modification. The shared runtime reports
 `E-R0021`–`E-R0025` for invalid queries, unrepresentable sizes, invalid ranges,
 overlap and base/type/layout mismatches.

@@ -4526,3 +4526,90 @@ fn descriptor_pointers_cannot_escape_through_returns_fields_or_indirection() {
     assert_has_code(&indirect, "E-T0069");
     assert_has_code(&fixed, "E-T0069");
 }
+
+// --- DO018 Phase B: stabilized contract matrix ----------------------------
+
+#[test]
+fn collection_operations_are_language_mode_and_import_scoped() {
+    let english_in_french = analyze_source(
+        "@lang fr;\n#inclure<collection.eh>\nfonction principal() { definir TableauDynamique<entier> a = TableauCreer<entier>(0); TableauLiberer(PointeurAdresse(a)); returner ArrayLength(a); }\n",
+    );
+    assert_has_code(&english_in_french, "E-S0002");
+
+    let french_in_english = analyze_source(
+        "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); ArrayFree(PointerAddress(a)); return TableauTaille(a); }\n",
+    );
+    assert_has_code(&french_in_english, "E-S0002");
+
+    let missing_collection = analyze_source(
+        "@lang en;\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); return 0; }\n",
+    );
+    assert_has_code(&missing_collection, "E-T0066");
+
+    let missing_memory = analyze_source(
+        "@lang en;\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); return 0; }\n",
+    );
+    assert_has_code(&missing_memory, "E-S0002");
+}
+
+#[test]
+fn collection_arity_and_argument_types_are_stable() {
+    let cases = [
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(); return 0; }\n",
+            "E-T0070",
+        ),
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayAppend(PointerAddress(a))) { return 1; } return 0; }\n",
+            "E-T0070",
+        ),
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); display ArrayLength(a, a); return 0; }\n",
+            "E-T0070",
+        ),
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayResize(PointerAddress(a), 2)) { return 1; } return 0; }\n",
+            "E-T0070",
+        ),
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); ArrayFree(PointerAddress(a), a); return 0; }\n",
+            "E-T0070",
+        ),
+        (
+            "@lang en;\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); if (not ArrayAppend(PointerAddress(a), \"text\")) { return 1; } return 0; }\n",
+            "E-T0002",
+        ),
+    ];
+    for (source, code) in cases {
+        let output = analyze_source(source);
+        assert_has_code(&output, code);
+    }
+}
+
+#[test]
+fn extended_memory_arity_null_and_type_contracts_are_stable() {
+    let arity = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); if (a == null) { return 1; } MemoryCopy(a, 0, a, 0); return 0; }\n",
+    );
+    assert_has_code(&arity, "E-T0005");
+
+    let null_size = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { display MemorySize(null); return 0; }\n",
+    );
+    assert_has_code(&null_size, "E-T0074");
+
+    let null_copy = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); if (a == null) { return 1; } MemoryCopy(a, 0, null, 0, 0); return 0; }\n",
+    );
+    assert_has_code(&null_copy, "E-T0047");
+
+    let wrong_fill = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { define Pointer<integer> a = MemoryAllocate<integer>(1); if (a == null) { return 1; } MemoryFill(a, 0, 1, \"text\"); return 0; }\n",
+    );
+    assert_has_code(&wrong_fill, "E-T0002");
+
+    let wrong_size = analyze_source(
+        "@lang en;\n#include<memory.eh>\nfunction main() { display MemorySize(1); return 0; }\n",
+    );
+    assert_has_code(&wrong_size, "E-T0074");
+}
