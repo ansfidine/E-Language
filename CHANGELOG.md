@@ -48,8 +48,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
   examples; formatting, clippy, workspace build and ASan/UBSan pass locally.
 - Gate A CI `49063389507`, Gate B CI `49065184856`, Gate C CI `49065327393`
   and Gate D CI `49066359668` are tri-platform green; report CI `49066599609`
-  is also tri-platform green. The final evidence commit is the branch head and
-  its CI run is green before review.
+  and final evidence CI `49066787262` are also tri-platform green.
 
 ## [Unreleased] — Development Order 018 (ELib stabilization and reliability foundation)
 
