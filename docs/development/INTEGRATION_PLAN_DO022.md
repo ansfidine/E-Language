@@ -9,8 +9,8 @@
 | E | Approved standard-input implementation | Gate D approval | Implemented |
 | F | Dynamic-text writing contract package | Mandatory approval | Implemented/approved |
 | G | Approved owned-text writing | Gate F approval | Implemented |
-| H | Integrated verification/benchmarks | No new feature approval implied | Pending |
-| I | Final report | Independent review | Pending |
+| H | Integrated verification/benchmarks | No new feature approval implied | Implemented |
+| I | Final report | Independent review | In preparation |
 
 File-reading, standard-input and dynamic-text-writing implementation began only
 after their corresponding Gate B, Gate D and Gate F approvals.
