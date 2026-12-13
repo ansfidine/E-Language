@@ -166,7 +166,7 @@ fn traditional_c17_references_compile_and_execute() {
             "examples/reference/c17/modular/calculation/calculation.c",
             "examples/reference/c17/modular/calculation/main.c",
         ],
-        "25\\n27\\n",
+        "25\n27\n",
     );
     run_case(
         &compiler,

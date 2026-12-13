@@ -423,7 +423,9 @@ fn validate_calculation_guide_links(guide: &str, examples: &[Example]) -> Result
         let mut actual = HashSet::new();
         for line in block.lines().map(str::trim).filter(|line| !line.is_empty()) {
             if !line.starts_with("- [") {
-                return Err(format!("{id}: unexpected content in canonical link section"));
+                return Err(format!(
+                    "{id}: unexpected content in canonical link section"
+                ));
             }
             let (_, target) = line
                 .split_once("](")
@@ -487,7 +489,10 @@ fn calculation_walkthrough_link_drift_is_rejected() {
         )),
     ];
     for (label, changed) in cases {
-        assert_ne!(changed, guide, "{label}: test mutation must change the guide");
+        assert_ne!(
+            changed, guide,
+            "{label}: test mutation must change the guide"
+        );
         assert!(
             validate_calculation_guide_links(&changed, &examples).is_err(),
             "{label}: documentation link drift was accepted"
