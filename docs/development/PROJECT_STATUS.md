@@ -254,7 +254,8 @@ unit.
   at `c74be0b` run `49063389507`; Gate B CI green at `1493abf` run
   `49065184856`; Gate C CI green at `9d91d13` run `49065327393`; Gate D CI green
   at `03f311e` run `49066359668`; report CI `49066599609` and final evidence CI
-  `49066787262` are tri-platform green.
+  `49066787262` are tri-platform green; the current branch head, including
+  post-report documentation corrections, is verified in CI before review.
 
 ### DO018 — ELib stabilization and reliability foundation (2026-12-12)
 

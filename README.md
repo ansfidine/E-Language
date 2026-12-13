@@ -283,9 +283,11 @@ Bonjour le monde !
 ```
 
 The approved design reserves `afficher` / `display` for screen output and
-`ecrire` / `write` for file writing. File I/O syntax and implementation are
-pending; the compiler rejects file writing explicitly until its specification is
-approved. `ecrire` / `write` must never silently print to the console.
+`ecrire` / `write` for file writing. DO019 implements the boolean path helper
+`ecrire(path, contenu)` / `write(path, content) -> boolean` when
+`fichier.eh`/`file.eh` is imported. Advanced handles, reading, modes and typed
+error statuses are still pending. `ecrire` / `write` never silently print to the
+console.
 
 ### Type system and ELib Prelude
 
@@ -419,15 +421,17 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
-unions/enums/aliases, dynamic strings, file I/O, package management and
-dependency downloading, unrestricted pointer
+unions/enums/aliases, dynamic strings, advanced file handles/reading, package
+management and dependency downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
 restricted `DynamicArray<T>` collections, extended typed memory operations and
 validated ELib module metadata **are** implemented. Native C interoperability
-and file operations remain proposed designs, not available syntax. Null pointers, mandatory null dereference checks, typed pointer fields,
+and advanced file resources remain proposed designs, not available syntax.
+Path-based file writing is implemented. Null pointers, mandatory null dereference
+checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**
 implemented. Direct and block-scoped local-address escapes are

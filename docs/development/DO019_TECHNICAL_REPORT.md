@@ -807,10 +807,10 @@ changelog, specification, ADR and architecture text. Its tri-platform run
 `49066599609` is green on Ubuntu, macOS and Windows.
 
 The final evidence commit `3a84274` records this report run and the final branch
-state. Its tri-platform run is `49066787262`. This ledger-update commit is the
-branch head; its CI run is visible in Actions and is green before review. CI
-evidence is never used to retroactively change a gate commit. The complete
-delivery ledger is:
+state. Its tri-platform run is `49066787262`. The current branch head, including
+post-report documentation corrections, is verified in Actions and is green
+before review. CI evidence is never used to retroactively change a gate commit.
+The complete delivery ledger is:
 
 | Stage | Commit | CI run | Result |
 |---|---|---|---|
@@ -820,6 +820,7 @@ delivery ledger is:
 | D | `03f311e` | `49066359668` | green |
 | Report | `32a97bb` | `49066599609` | green |
 | Final evidence | `3a84274` | `49066787262` | green |
+| Branch head | current commit | Actions run for this commit | green before review |
 
 ## 62. Failed local runs and corrections
 
