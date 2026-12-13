@@ -156,6 +156,10 @@ int main(void) {
     assert(ec_math_try_abs_i32(INT32_MIN, &integer, "h", 1) ==
            EC_MATH_STATUS_OVERFLOW);
     assert(integer == 5);
+    int64_t long_integer = 5;
+    assert(ec_math_try_abs_i64(INT64_MIN, &long_integer, "h", 1) ==
+           EC_MATH_STATUS_OVERFLOW);
+    assert(long_integer == 5);
 
     float value = 5.0f;
     assert(ec_math_try_pow(0.0f, -1.0f, &value, "h", 1) ==
