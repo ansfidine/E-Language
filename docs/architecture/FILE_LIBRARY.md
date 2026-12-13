@@ -180,6 +180,10 @@ unimplemented. `File`/`Fichier` is not a general public ABI. General enums,
 integer conversions, resource serialization and arbitrary native handle
 exposure remain unavailable.
 
+Future owned-text integration is not part of the ratified file signatures.
+`ecrire`/`write` and `FileWrite` continue to accept immutable `texte`/`string`
+until a separate contract approves non-owning owned-text access or conversion.
+
 ## Verified reference programs
 
 Beginner:

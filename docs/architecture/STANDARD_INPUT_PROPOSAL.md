@@ -30,9 +30,17 @@ operations). No name is frozen.
 - Does input share an error-status vocabulary with file operations, or use a
   separate console-input status?
 
+## Future owned-text integration
+
+DO021 defines an approved `DynamicString` architecture but not its exact public
+signatures. Future input may append into an owned string, return a bounded view
+or fill a caller buffer. Allocation failure, view invalidation, embedded NULs,
+UTF-8 validity and Windows/POSIX console encoding must be specified first.
+
 ## Recommendation
 
 Defer implementation until the hybrid string ownership model in
-`STRING_OWNERSHIP_MODEL.md` has an approved bounded caller-buffer subset.
+`STRING_OWNERSHIP_MODEL.md` has an approved bounded caller-buffer subset and the
+DO021 owned-string contract is ratified.
 Console input must remain separate from file reading and must not reuse the file
 resource type implicitly. No public input syntax is introduced by DO020.

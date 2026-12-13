@@ -1,7 +1,10 @@
 # String Ownership Model — Architecture Foundations
 
-**Status:** Architecture direction only (DO020). No owned-string type, borrowed
-view, public file reading or standard-input syntax is implemented.
+**Status:** DO021 moves the owned layer to an approved `elib.string` architecture;
+exact public signatures remain at the mandatory focused owner checkpoint. No
+owned-string implementation, borrowed-view type, public file reading or
+standard-input syntax is claimed until that approval and the corresponding
+gates are complete.
 
 ## Current representation
 
@@ -118,3 +121,27 @@ Start with a research prototype for caller-provided bounded reading, then design
 one owned UTF-8 buffer with explicit allocation/release and a read-only view
 conversion. Do not introduce public reading or string indexing until ownership,
 failure and lifetime rules are approved and executable references exist.
+
+
+## DO021 owned-string candidate
+
+`TexteDynamique`/`DynamicString` is the explicit owned UTF-8 layer. Candidate
+creation is allocation-free and yields a valid empty value with length and
+capacity zero. Append/reserve perform checked geometric growth; clear retains
+capacity; free releases and resets to valid empty. Descriptors are opaque,
+non-copyable and never expose storage as an unrestricted pointer. Allocation
+failure preserves content, length, capacity and allocation identity. Embedded
+NUL bytes are logical content. Length/capacity are bytes, not scalar or grapheme
+counts.
+
+The exact eight operation signatures, query expression forms, comparison operand
+domain, negative-reserve behavior, maximum capacity, invalid-UTF-8 classification
+and display expression forms are in `STRING_API_CONTRACT_DO021.md` and require
+explicit owner approval before permanent implementation.
+
+## Borrowed layer status
+
+Borrowed views remain research only and are specified in
+`BORROWED_TEXT_VIEW_PROPOSAL.md`. They must not outlive backing storage and are
+invalidated by append/reserve/reallocation/free/scope termination. No public view
+type is authorized in DO021.
