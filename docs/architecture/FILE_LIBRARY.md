@@ -1,9 +1,7 @@
 # ELib File Library — `elib.file`
 
-**Status:** Approved for DO019 implementation. Gate B defines metadata, headers
-and contracts; the path-writing runtime and parser support land in Gates C/D of
-this branch. Advanced resource operations are architecture/contract proposals
-only.
+**Status:** Path-based writing implemented (DO019). Advanced resource operations
+are architecture/contract proposals only.
 
 ## Module
 
@@ -18,7 +16,7 @@ only.
 Metadata lives in `elib/file/module.toml` and is validated by the ELib schema-v2
 registry. `ecrire`/`write` are ELib names, not console output.
 
-## Approved path-writing API
+## Implemented API
 
 | Français | English | Contract |
 |---|---|---|
@@ -71,3 +69,15 @@ open; concurrency/races/symlinks remain filesystem concerns. Durability sync,
 locking, atomic replacement, deletion, renaming and directory management are
 deferred.
 
+
+## Verified reference programs
+
+- French: `examples/fr/ecriture_fichier.e`
+- English: `examples/en/file_writing.e`
+- Traditional C17: `examples/reference/c17/file_writing.c`
+
+The E programs write `rapport.txt` / `report.txt` in the application working
+directory and print a single success line.
+
+<!-- verified-example: file-fr -->
+<!-- verified-example: file-en -->

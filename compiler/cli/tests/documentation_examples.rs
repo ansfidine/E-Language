@@ -234,11 +234,22 @@ fn ec() -> Command {
 }
 
 fn run_example(example: &Example, profile: &str) -> Output {
-    ec().arg("run")
+    let working = std::env::temp_dir().join(format!(
+        "ec-doc-{}-{}-{profile}",
+        example.id,
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&working);
+    fs::create_dir_all(&working).expect("documentation working directory");
+    let output = ec()
+        .arg("run")
         .arg(repo_root().join(&example.root))
         .arg(format!("--{profile}"))
+        .current_dir(&working)
         .output()
-        .unwrap_or_else(|error| panic!("{} run {profile}: {error}", example.id))
+        .unwrap_or_else(|error| panic!("{} run {profile}: {error}", example.id));
+    let _ = fs::remove_dir_all(&working);
+    output
 }
 
 #[test]

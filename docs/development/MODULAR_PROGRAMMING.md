@@ -234,3 +234,17 @@ All variants output `100` and use the same canonical collection element type.
 <!-- verified-example: mod-mixed -->
 
 <!-- verified-example: mod-reverse -->
+
+
+## DO019 file-writing modular references
+
+- `examples/modular/fr/rapport_etudiant/`
+- `examples/modular/en/student_report/`
+- `examples/modular/mixed/student_report/`
+- `examples/modular/mixed/student_report_reverse/`
+- `examples/reference/c17/modular/student_report/`
+
+<!-- verified-example: report-fr -->
+<!-- verified-example: report-en -->
+<!-- verified-example: report-mixed -->
+<!-- verified-example: report-reverse -->

@@ -1,8 +1,7 @@
 # DO019 Focused File Contract Decision Package
 
-**Status:** Pending owner approval for advanced operations. All advanced rows
-below are proposals; `ecrire`/`write` is approved for implementation by the
-DO019 file-operations gate.
+**Status:** Pending owner approval. All rows below are proposals; only
+`ecrire`/`write` is implemented.
 
 | # | Decision | Proposed contract | Status |
 |---:|---|---|---|
@@ -25,8 +24,7 @@ DO019 file-operations gate.
 
 `ecrire(path, content) -> boolean` / `write(path, content) -> boolean` with
 create-or-truncate, length-aware UTF-8 writing, no implicit newline, checked
-partial writes/close and recoverable false failures is approved for
-implementation in DO019.
+partial writes/close and recoverable false failures is implemented.
 
 ## Recommendation
 

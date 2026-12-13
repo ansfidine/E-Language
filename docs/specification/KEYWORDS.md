@@ -179,8 +179,9 @@ The superseded verb names (`additionner`, `add`, etc.) are not registered.
 ## 8. Reserved future features — tokenized and rejected
 
 These spellings are reserved so programs cannot silently use them with a
-different meaning. Their grammar is rejected with a dedicated `E-P` diagnostic
-until the relevant milestone.
+different meaning. Most grammar is rejected with a dedicated `E-P` diagnostic
+until the relevant milestone; `ecrire`/`write` now parse only as the implemented
+`elib.file` operation and still require its explicit header.
 
 | French | English | Token / identity | Scope | Status | Milestone | Identifier conflicts |
 |---|---|---|---|---|---|---|
@@ -191,7 +192,7 @@ until the relevant milestone.
 | `enumeration` | `enum` | `TokenKind::Enum` | global | reserved | M09 | Enums deferred. |
 | `union` | `union` | `TokenKind::Union` | global | reserved | M09 | Unions deferred. |
 | `alias` | `alias` | `TokenKind::Alias` | global | reserved | M09 | Aliases deferred. |
-| `ecrire` | `write` | `TokenKind::Write` | global | reserved | OQ-27 | File writing only; never console output. |
+| `ecrire` | `write` | `TokenKind::Write` | global | implemented (file module) | DO019 | File writing only; requires `fichier.eh`/`file.eh`; never console output. |
 | `lire` | `read` | `TokenKind::Read` | global | reserved | OQ-08 | Input grammar pending. |
 | `fixe` | `const` | `TokenKind::Const` | global | reserved | OQ-07 | Constant grammar pending. |
 

@@ -365,6 +365,11 @@ pub enum HirExprKind {
         source_offset: Box<HirExpr>,
         count: Box<HirExpr>,
     },
+    /// DO019 path-based file writing.
+    FileWritePath {
+        path: Box<HirExpr>,
+        content: Box<HirExpr>,
+    },
     /// Typed value fill over a validated registered range.
     MemoryFill {
         element_ty: TypeId,

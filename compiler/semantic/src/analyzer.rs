@@ -3621,6 +3621,9 @@ impl Analyzer {
         span: Span,
         scope: ScopeId,
     ) -> HirExpr {
+        if is_file_write_name(callee, self.language()) {
+            return self.check_file_write(args, span, scope);
+        }
         if let Some(operation) = collection::operation(callee, self.language()) {
             return self.check_collection_call(operation, type_arguments, args, span, scope);
         }
@@ -3847,6 +3850,47 @@ impl Analyzer {
                 self.pointer_slot_target(value, state)
             }
             _ => None,
+        }
+    }
+
+    fn check_file_write(&mut self, args: &[ast::Expr], span: Span, scope: ScopeId) -> HirExpr {
+        if !self.file_module {
+            self.report(SemanticMessage::FileWriteRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if args.len() != 2 {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: "write".to_string(),
+                    expected: 2,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let string = self.types.primitive(Primitive::String);
+        let path = self.check_expr(&args[0], scope, Some(string));
+        let path = self.coerce(path, string, TypeContext::Argument, args[0].span());
+        let content = self.check_expr(&args[1], scope, Some(string));
+        let content = self.coerce(content, string, TypeContext::Argument, args[1].span());
+        if self.types.is_error(path.ty) || self.types.is_error(content.ty) {
+            return self.error_expr(span);
+        }
+        let boolean = self.types.primitive(Primitive::Boolean);
+        HirExpr {
+            kind: HirExprKind::FileWritePath {
+                path: Box::new(path),
+                content: Box::new(content),
+            },
+            ty: boolean,
+            span,
         }
     }
 
@@ -7115,6 +7159,16 @@ fn scan_expression_direct_effects(
                 );
             }
         }
+        HirExprKind::FileWritePath { path, content } => {
+            scan_expression_direct_effects(path, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(
+                content,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -7517,6 +7571,13 @@ fn initializer_may_release(
     }
 }
 
+fn is_file_write_name(name: &str, language: LanguageMode) -> bool {
+    match language {
+        LanguageMode::French => name == "ecrire",
+        LanguageMode::English => name == "write",
+    }
+}
+
 fn expression_may_mutate_collection(
     expression: &HirExpr,
     effects: &HashMap<SymbolId, FunctionEffects>,
@@ -7613,6 +7674,10 @@ fn expression_may_mutate_collection(
         }
         HirExprKind::MemoryFree { pointer } => {
             expression_may_mutate_collection(pointer, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileWritePath { path, content } => {
+            expression_may_mutate_collection(path, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(content, effects, symbols, prelude_scope)
         }
         HirExprKind::DynamicArrayCreate { capacity, .. }
         | HirExprKind::DynamicArrayLength { array: capacity }
@@ -8268,6 +8333,26 @@ fn validate_expression_effects(
             prelude_scope,
             reports,
         ),
+        HirExprKind::FileWritePath { path, content } => {
+            validate_expression_effects(
+                path,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                content,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => validate_expression_effects(
             capacity,
             source,

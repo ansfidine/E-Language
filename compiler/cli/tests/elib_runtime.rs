@@ -89,4 +89,32 @@ fn runtime_capabilities_follow_imported_modules() {
     assert!(both.contains("ec_memory_fill"));
     assert_eq!(both.matches("void ec_init_runtime").count(), 1);
     assert_eq!(both.matches("typedef struct {\n    void *data;").count(), 1);
+
+    let file = translate(
+        "file",
+        "@lang en;\n#include<file.eh>\nfunction main() { if (not write(\"a.txt\", \"x\")) { return 1; } return 0; }\n",
+    );
+    assert!(file.contains("ec_file_write_text"));
+    assert!(!file.contains("ec_dynarray"));
+    assert!(!file.contains("ec_memory_allocate_core"));
+
+    let memory_file = translate(
+        "memory-file",
+        "@lang en;\n#include<file.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); if (not write(\"a.txt\", \"x\")) { return 2; } return 0; }\n",
+    );
+    assert!(memory_file.contains("ec_file_write_text"));
+    assert!(memory_file.contains("ec_memory_allocate_core"));
+    assert_eq!(
+        memory_file.matches("ec_file_write_text(ec_string").count(),
+        1
+    );
+
+    let all = translate(
+        "all",
+        "@lang en;\n#include<file.eh>\n#include<collection.eh>\n#include<memory.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); if (not write(\"a.txt\", \"x\")) { return 2; } ArrayFree(PointerAddress(a)); return 0; }\n",
+    );
+    assert!(all.contains("ec_file_write_text"));
+    assert!(all.contains("ec_dynarray"));
+    assert!(all.contains("ec_memory_allocate_core"));
+    assert_eq!(all.matches("ec_file_write_text(ec_string").count(), 1);
 }

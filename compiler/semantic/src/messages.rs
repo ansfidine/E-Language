@@ -290,6 +290,7 @@ pub(crate) enum SemanticMessage {
         problem: MemoryProblem,
     },
     CollectionRangeMayInvalidate,
+    FileWriteRequiresModule,
     DuplicateModule {
         module: String,
     },
@@ -414,6 +415,7 @@ impl SemanticMessage {
             Self::DynamicArrayPointerMisuse => "E-T0073",
             Self::InvalidMemoryOperation { .. } => "E-T0074",
             Self::CollectionRangeMayInvalidate => "E-T0075",
+            Self::FileWriteRequiresModule => "E-T0076",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -733,6 +735,9 @@ impl SemanticMessage {
             Self::CollectionRangeMayInvalidate => {
                 "the assignment RHS may append, resize or release a dynamic array, invalidating an indexed assignment target; use a temporary value in a separate statement"
                     .to_string()
+            }
+            Self::FileWriteRequiresModule => {
+                "file writing requires an explicit `file.eh` import".to_string()
             }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {
@@ -1112,6 +1117,9 @@ impl SemanticMessage {
             Self::CollectionRangeMayInvalidate => {
                 "le membre droit de l'affectation peut ajouter, redimensionner ou libérer un tableau dynamique, ce qui invalide la cible d'affectation indexée ; utilisez une valeur temporaire dans une instruction séparée"
                     .to_string()
+            }
+            Self::FileWriteRequiresModule => {
+                "l'écriture de fichier exige un import explicite de `fichier.eh`".to_string()
             }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {

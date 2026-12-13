@@ -195,7 +195,7 @@ future work.
 | ADR-017 arithmetic architecture | Named math resolution and operator equivalence |
 | ADR-018 library architecture | Prelude resolution, exports, includes, native dependencies |
 | OQ-01/OQ-02/OQ-09/OQ-17/OQ-18 | Types, strings, null, characters |
-| OQ-27 file writing | `ecrire`/`write` semantics (remains `E-P0109`) |
+| OQ-27 file writing | Boolean path writing implemented in DO019; advanced handles/reading remain pending |
 | OQ-28 arithmetic implementation | Integer Prelude/type checking implemented; overloads/division details/C lowering pending |
 | OQ-29 Prelude bootstrap/export metadata | Implemented in M05; package metadata format remains proposed |
 | OQ-30 include resolution/native dependencies | Module resolution, FFI and compiler-managed C dependencies pending |

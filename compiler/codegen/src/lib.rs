@@ -1600,6 +1600,17 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::Index { .. }
             | HirExprKind::HeapIndex { .. }
             | HirExprKind::Member { .. } => self.lower_lvalue(expression),
+            HirExprKind::FileWritePath { path, content } => {
+                let path_value = self.lower_expr(path)?;
+                let path_value = self.spill(path_value, path.ty)?;
+                let content_value = self.lower_expr(content)?;
+                let content_value = self.spill(content_value, content.ty)?;
+                Ok(format!(
+                    "ec_file_write_text({path_value}, {content_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
             HirExprKind::DynamicArrayCreate { .. } => Ok("ec_dyn_create()".to_string()),
             HirExprKind::DynamicArrayLength { array } => {
                 Ok(format!("({}).length", self.lower_lvalue(array)?))

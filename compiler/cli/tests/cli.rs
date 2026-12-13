@@ -209,7 +209,7 @@ fn equivalent_parser_errors_share_code_and_exit_status() {
 }
 
 #[test]
-fn file_writing_is_rejected_with_localized_diagnostic() {
+fn file_writing_requires_the_localized_file_module() {
     let french = ec()
         .arg("check")
         .arg(fixture("tests/parser/fixtures/invalid/file_write_fr.e"))
@@ -217,9 +217,8 @@ fn file_writing_is_rejected_with_localized_diagnostic() {
         .expect("run ec");
     assert_eq!(french.status.code(), Some(1));
     let french_stderr = String::from_utf8_lossy(&french.stderr);
-    assert!(french_stderr.contains("E-P0109"));
-    assert!(french_stderr.contains("écriture de fichiers"));
-    assert!(french_stderr.contains("ecrire"));
+    assert!(french_stderr.contains("E-T0076"));
+    assert!(french_stderr.contains("fichier.eh"));
 
     let english = ec()
         .arg("check")
@@ -228,9 +227,8 @@ fn file_writing_is_rejected_with_localized_diagnostic() {
         .expect("run ec");
     assert_eq!(english.status.code(), Some(1));
     let english_stderr = String::from_utf8_lossy(&english.stderr);
-    assert!(english_stderr.contains("E-P0109"));
-    assert!(english_stderr.contains("file writing"));
-    assert!(english_stderr.contains("write"));
+    assert!(english_stderr.contains("E-T0076"));
+    assert!(english_stderr.contains("file.eh"));
 }
 
 #[test]

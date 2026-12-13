@@ -184,11 +184,13 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
-(* RESERVED — NOT IMPLEMENTED (ADR-016):
-   ecrire/write are reserved for file writing. File creation, overwrite/append,
-   handles, encoding, resource management, error handling, closing and return
-   values require an approved specification (OQ-27). Until then the parser
-   rejects their use with E-P0109. They MUST NOT print to the console. *)
+(* FILE WRITING (DO019, ADR-016/077/078):
+   ecrire(path, content) / write(path, content) is an ordinary call expression
+   available only with an explicit fichier.eh/file.eh import. The implemented
+   operation creates or truncates, writes exact UTF-8 bytes without an implicit
+   newline, checks partial writes and close, and returns boolean. Advanced
+   handles, append/read modes, error statuses and resource lifetime remain
+   pending (OQ-27). File operations MUST NOT print to the console. *)
 
 (* --------------------------- Expressions ----------------------------- *)
 

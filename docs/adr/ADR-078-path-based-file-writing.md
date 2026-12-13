@@ -1,6 +1,6 @@
 # ADR-078: Path-based file writing
 
-- **Status:** **Approved (DO019; implementation follows in this branch)**
+- **Status:** **Approved and implemented (DO019)**
 - **Date:** 2026-12-13
 - **Related:** ADR-016, ADR-077, ADR-079
 

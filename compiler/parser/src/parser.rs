@@ -631,11 +631,9 @@ impl<'s> Parser<'s> {
             }
             TokenKind::PointerValue => self.parse_assignment().map(Stmt::Assign),
             TokenKind::Write => {
-                let keyword = self.keyword_spelling();
-                let span = self.peek_span();
-                self.report(ParserMessage::UnsupportedFileWrite { keyword }, span);
-                self.synchronize_statement();
-                None
+                let expression = self.parse_expr()?;
+                self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+                Some(Stmt::Expression(expression))
             }
             TokenKind::Const => {
                 let span = self.peek_span();
@@ -1498,6 +1496,22 @@ impl<'s> Parser<'s> {
                     span: token.span,
                 })
             }
+            TokenKind::Write => {
+                let name = self.keyword_spelling().to_string();
+                self.bump();
+                if self.check(&TokenKind::OpenParen) {
+                    self.parse_call_after_callee(name, token.span, Vec::new())
+                } else {
+                    self.report(
+                        ParserMessage::Expected {
+                            what: ExpectedWhat::OpenParen,
+                            found: self.describe_here(),
+                        },
+                        token.span,
+                    );
+                    None
+                }
+            }
             TokenKind::Identifier => {
                 let name = self.text(token.span).to_string();
                 self.bump();
@@ -2067,21 +2081,18 @@ function main(integer argumentC, string argumentV[]) {
     }
 
     #[test]
-    fn file_writing_is_rejected_in_both_modes() {
+    fn file_writing_calls_parse_in_both_modes() {
         let french = parse_source(
-            "@lang fr;\nfonction principal() { ecrire(\"data.txt\", age); returner 0; }\n",
+            "@lang fr;\nfonction principal() { si (non ecrire(\"data.txt\", \"ok\")) { returner 1; } returner 0; }\n",
         );
-        assert_eq!(codes(&french), vec!["E-P0109"]);
-        assert!(french.diagnostics.as_slice()[0]
-            .message
-            .contains("`ecrire`"));
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert!(french.program.canonical().contains("(call ecrire"));
 
-        let english =
-            parse_source("@lang en;\nfunction main() { write(\"data.txt\", age); return 0; }\n");
-        assert_eq!(codes(&english), vec!["E-P0109"]);
-        assert!(english.diagnostics.as_slice()[0]
-            .message
-            .contains("`write`"));
+        let english = parse_source(
+            "@lang en;\nfunction main() { if (not write(\"data.txt\", \"ok\")) { return 1; } return 0; }\n",
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        assert!(english.program.canonical().contains("(call write"));
     }
 
     #[test]
@@ -2508,4 +2519,25 @@ fn header_prototypes_and_quoted_imports_parse() {
     let missing_semicolon =
         parse_module_test("@lang en;\nfunction integer square(integer number)\n");
     assert!(!missing_semicolon.diagnostics.is_empty());
+}
+
+#[cfg(test)]
+mod do019_parser_tests {
+    use ec_lexer::lex_str;
+
+    #[test]
+    fn path_reading_remains_explicitly_unsupported() {
+        for source in [
+            "@lang en;\nfunction main() { read(\"a.txt\"); return 0; }\n",
+            "@lang fr;\nfonction principal() { lire(\"a.txt\"); returner 0; }\n",
+        ] {
+            let lexed = lex_str(source);
+            let parsed = crate::parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
+            assert!(
+                parsed.diagnostics.iter().any(|d| d.code == "E-P0104"),
+                "{:?}",
+                parsed.diagnostics
+            );
+        }
+    }
 }

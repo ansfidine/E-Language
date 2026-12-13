@@ -150,7 +150,7 @@ casually.
 | `E-P0106` | Binary operator not supported yet (precedence pending) |
 | `E-P0107` | Reserved (floating-point literals are now supported) |
 | `E-P0108` | Top-level declaration not supported (OQ-12) |
-| `E-P0109` | File writing (`ecrire`/`write`) not supported yet (ADR-016) |
+| `E-P0109` | Historical: file writing was unsupported before DO019 (ADR-016); the approved boolean path helper is now implemented |
 | `E-P0110` | Nesting too deep (stack-safety guard) |
 
 ### 5.2 Implemented semantic codes (M04.1)
@@ -281,10 +281,11 @@ design (`OQ-16`). A lexer regression test locks the token contract.
 ### 5.7 Console output vs file writing
 
 Per ADR-016, `afficher`/`display` is the only console-output statement.
-`ecrire`/`write` are reserved for future file writing and are rejected with
-`E-P0109`; they must never print to the console. The parser AST has
-`DisplayStmt`/`Stmt::Display`; no file-writing AST node exists until the file I/O
-grammar is approved.
+`ecrire`/`write` are file operations and never print to the console. DO019
+implements the approved boolean path helper; the parser parses it as a call and
+the semantic HIR uses `FileWritePath`. Advanced file resources/reading remain
+proposals. The parser AST still has `DisplayStmt`/`Stmt::Display` with no
+dedicated file-write statement node.
 
 The ELib Prelude is injected by the semantic analyzer into a dedicated prelude
 scope (parent of the program scope), per ADR-018/019/020. User declarations

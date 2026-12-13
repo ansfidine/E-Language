@@ -2,8 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.8 — DO018 stabilized collections/memory, validated ELib
-metadata and executable documentation (pre-alpha).
+**Status:** Draft v0.9 — DO019 adds bilingual path-based file writing, hardened
+schema-v2 ELib metadata and executable documentation (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -298,7 +298,7 @@ Approved for the initial compiler line:
 | Assignment | `x = 2;`, `p.x = 2;`, `a[i] = 2;`, `p = q;`, `a = b;` | Approved; field/index/aggregate copy |
 | Return | `returner expr;` / `return expr;` | Approved; type-checked |
 | Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
-| File writing | `ecrire(...)` / `write(...)` | Reserved and explicitly rejected (`E-P0109`) until the file I/O specification (`OQ-27`) |
+| File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019)**; explicit `fichier.eh`/`file.eh`; `(string, string) -> boolean` |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
@@ -342,9 +342,9 @@ at runtime with `E-R0011`. Counter assignment/address-taking is rejected
 (`E-T0041`/`E-T0042`).
 
 **M05 implementation status:** declarations, assignment, return, display and
-blocks are parsed, type-checked and lowered to native C17. File writing remains
-explicitly rejected (`E-P0109`). Pending rows (input, conditionals, loops) and
-`fixe`/`const` remain explicit `E-P` rejections.
+blocks are parsed, type-checked and lowered to native C17. File writing was
+explicitly rejected at M05 (`E-P0109`) and is implemented in DO019. Pending rows
+(input) and `fixe`/`const` remain explicit `E-P` rejections.
 
 Display policy in M05: one newline per statement; booleans are `vrai`/`faux` in
 French and `true`/`false` in English; integers use portable `inttypes.h`
@@ -577,10 +577,24 @@ zero-count behavior, return conventions and pointer-containing element support
 remain pending. See `MEMORY_SAFETY.md` and `MEMORY_LIBRARY.md`.
 
 
-## DO018 proposed future boundaries (not implemented)
+### Path-based file writing
 
-Native C interoperability and `elib.file` file operations are designed in
-`docs/architecture/NATIVE_C_INTEROPERABILITY.md` and
-`docs/architecture/FILE_LIBRARY_PROPOSAL.md`. Their syntax is not part of the
-implemented language. `ecrire`/`write` remain reserved for future file output;
-they are never console-output aliases.
+`elib.file` provides `ecrire(chemin, contenu)` / `write(path, content) ->
+boolean`. The function requires an explicit `fichier.eh`/`file.eh` import,
+creates or truncates the target, writes the exact UTF-8 byte length without an
+implicit newline, closes the file and returns true only when writing and closing
+succeed. Empty content is valid; recoverable filesystem failures return false.
+Relative paths resolve against the application working directory. Advanced
+handles, reading, append mode, existence/size queries and typed error statuses
+are not implemented and remain pending owner approval.
+
+## DO019 implemented boundary and deferred proposals
+
+Path-based file writing is implemented. Native C interoperability and advanced
+file resources/modes are design proposals in
+`docs/architecture/NATIVE_C_INTEROPERABILITY.md`,
+`docs/architecture/FILE_LIBRARY.md` and
+`docs/architecture/FILE_RESOURCE_MODEL.md`. `ecrire`/`write` are never
+console-output aliases. `lire`/`read` remain reserved with no implemented
+grammar. `File`/`Fichier` is not a `TypeKind`; advanced signatures are not
+frozen.

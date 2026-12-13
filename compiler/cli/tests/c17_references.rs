@@ -83,7 +83,12 @@ fn compile_reference(compiler: &(String, bool), sources: &[PathBuf], executable:
     let (program, msvc) = compiler;
     let mut command = Command::new(program);
     if *msvc {
-        command.arg("/nologo").arg("/std:c17").arg("/W4").arg("/WX");
+        command
+            .arg("/nologo")
+            .arg("/std:c17")
+            .arg("/W4")
+            .arg("/WX")
+            .arg("/D_CRT_SECURE_NO_WARNINGS=1");
         command.arg(format!("/Fe:{}", executable.display()));
         for source in sources {
             command.arg(source);
@@ -130,6 +135,7 @@ fn run_case(compiler: &(String, bool), label: &str, sources: &[&str], expected: 
         "{label}: strict C17 compilation failed"
     );
     let output: Output = Command::new(&executable)
+        .current_dir(&temp.path)
         .output()
         .expect("run C17 reference");
     assert!(
@@ -194,6 +200,21 @@ fn traditional_c17_references_compile_and_execute() {
             "examples/reference/c17/modular/stabilized_collection/main.c",
         ],
         "100\n",
+    );
+    run_case(
+        &compiler,
+        "file-writing",
+        &["examples/reference/c17/file_writing.c"],
+        "File saved.\n",
+    );
+    run_case(
+        &compiler,
+        "modular-student-report",
+        &[
+            "examples/reference/c17/modular/student_report/report.c",
+            "examples/reference/c17/modular/student_report/main.c",
+        ],
+        "Report saved.\n",
     );
     run_case(
         &compiler,

@@ -5096,3 +5096,59 @@ fn collection_range_diagnostic_is_bilingual() {
         .expect("English E-T0075");
     assert_ne!(french_message, english_message);
 }
+
+// --- DO019 Phase B/D: file module semantics --------------------------------
+
+#[test]
+fn file_module_import_and_bilingual_write_calls_type_check() {
+    let english = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() {\n if (not write(\"report.txt\", \"hello\")) { return 1; }\n define boolean ok = write(\"other.txt\", \"x\");\n return 0;\n}\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\nfonction principal() {\n si (non ecrire(\"rapport.txt\", \"bonjour\")) { returner 1; }\n returner 0;\n}\n",
+    );
+    assert_clean(&french);
+
+    let missing = analyze_source(
+        "@lang en;\nfunction main() { if (not write(\"a.txt\", \"x\")) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&missing, "E-T0076");
+
+    let wrong_header = analyze_source(
+        "@lang fr;\n#inclure<file.eh>\nfonction principal() { si (non ecrire(\"a.txt\", \"x\")) { returner 1; } returner 0; }\n",
+    );
+    assert_has_code(&wrong_header, "E-S0011");
+
+    let wrong_language = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\nfonction principal() { si (non write(\"a.txt\", \"x\")) { returner 1; } returner 0; }\n",
+    );
+    assert_has_code(&wrong_language, "E-S0002");
+
+    let wrong_arity = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { if (not write(\"a.txt\")) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&wrong_arity, "E-T0005");
+
+    let wrong_types = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { if (not write(\"a.txt\", 1)) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&wrong_types, "E-T0002");
+
+    let ignored = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { write(\"a.txt\", \"x\"); return 0; }\n",
+    );
+    assert_has_code(&ignored, "E-T0053");
+}
+
+#[test]
+fn advanced_file_vocabulary_and_path_reading_remain_deferred() {
+    let deferred_open = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File report = FileOpen(\"a.txt\", WriteMode); return 0; }\n",
+    );
+    assert_has_code(&deferred_open, "E-T0028");
+    let deferred_read = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { display FileRead(\"a.txt\"); return 0; }\n",
+    );
+    assert_has_code(&deferred_read, "E-S0002");
+}

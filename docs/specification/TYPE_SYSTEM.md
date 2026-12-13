@@ -315,7 +315,9 @@ distinguished.
 - Pointer arithmetic, ordering and casts (`OQ-16`), beyond null equality.
 - Ownership/borrowing types and the deferred `MemorySize/Copy/Move/Fill` surface.
 - General function overloading/generics.
-- File I/O, include/module resolution, package format.
+- Advanced file resources/read I/O, include/module resolution, package format.
+  DO019 adds only `ecrire`/`write` returning `boolean`; `File`/`Fichier` is not
+  an implemented `TypeKind`.
 - Complete conversion matrices for pending types.
 - Bitwise operators and `switch`.
 - General pointer lifetime/escape analysis beyond the direct local-return check.

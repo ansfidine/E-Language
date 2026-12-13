@@ -61,6 +61,7 @@ adjusted through project governance.
 | DO016 | DO015 correctness corrections, semantic modular compilation, typed headers, cross-module identities, mixed-language projects and C17 multi-file builds | **Implemented and locally verified**; Phase A CI green (`48925398241`); feature CI green (`48930054032`); report CI green (`48930355570`); final evidence CI green (`48930846432`); independently accepted with findings (Development Order 016) |
 | DO017 | Seven DO016 audit corrections, public modular structures, restricted bilingual dynamic arrays, extended typed memory operations and reference projects | **Implemented and locally verified**; Phase A, Gate B, Gate C and Gate D CI green; report CI green (`48940907217`); final evidence CI green (`48941104572`); independently accepted with findings (Development Order 017) |
 | DO018 | Six DO017 audit corrections, stable collection/memory contracts, unified ELib metadata, heap-initialization investigation, executable documentation and native/file architecture proposals | **Implemented and locally verified**; Gates A–F CI green; report CI green (`48950316504`); independent review pending (Development Order 018) |
+| DO019 | Six DO018 audit corrections, hardened schema-v2 metadata/documentation, canonical `elib.file`, bilingual path-based UTF-8 writing, shared native file runtime, deterministic fault tests and executable references | **Implemented and locally verified**; Gate A CI green (`49063389507`); Gates B–D and report evidence recorded in the DO019 technical report; advanced file APIs remain deferred pending owner approval (Development Order 019) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -97,16 +98,20 @@ dynamic allocation, memory release, pointer arithmetic and educational memory
 diagnostics. Null pointers, mandatory null checks, allocation, release, typed
 reallocation, registry checks, typed pointer fields, self/mutually recursive
 structures, shallow aggregate copies, fixed-size pointer arrays, checked
-exact-base heap indexing and multi-file modular compilation are implemented;
-unrestricted pointer arithmetic, ordering/subtraction, dynamic arrays and general
-interior indexing remain future work.
+exact-base heap indexing, restricted dynamic arrays, extended typed memory
+operations, path-based file writing and multi-file modular compilation are
+implemented; unrestricted pointer arithmetic, ordering/subtraction, advanced
+file handles/reading and general interior indexing remain future work.
 
 **Deliverable:** v0.4.0.
 
 ## Phase 5 — Modular programming (M11–M12)
 
 Headers (`.eh`), multiple source files, separate compilation, object files
-(`.eo`), linking, standard library (ELib), native C interoperability.
+(`.eo`), linking, standard library (ELib), native C interoperability. Typed
+headers, mixed-language modules, `elib.memory`, `elib.collection` and the
+implemented `elib.file` write subset are delivered; package management and
+advanced file resources/reading remain open.
 
 **Deliverable:** v0.5.0.
 

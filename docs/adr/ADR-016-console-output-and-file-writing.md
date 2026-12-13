@@ -1,6 +1,9 @@
 # ADR-016: Separation of console output and file writing
 
-- **Status:** **Approved** — language-design decision (Development Order 003)
+- **Status:** **Approved** — language-design decision (Development Order 003).
+  **DO019 amendment:** the approved boolean path helper
+  `ecrire(chemin, contenu)` / `write(path, content) -> boolean` is implemented;
+  advanced file resources/reading remain pending under `OQ-27`.
 - **Date:** 2026-12-10
 - **Authority:** Development Order 003 §5 and §12
 - **Supersedes:** The earlier decision that `ecrire` / `write` represented
@@ -55,9 +58,10 @@ write("data.txt", age);
 - File I/O semantics require a separate approved specification covering file
   creation, overwrite/append, handles, encoding, resource management, error
   handling, closing and return values (`OQ-27`).
-- Until that specification is approved and implemented, the compiler rejects
-  `ecrire` / `write` explicitly with the localized unsupported-feature
-  diagnostic `E-P0109`.
+- At M03.1 the compiler rejected `ecrire` / `write` explicitly with the
+  localized unsupported-feature diagnostic `E-P0109`. DO019 supersedes that
+  rejection for the approved boolean path helper; advanced file semantics
+  remain pending under `OQ-27`.
 - Under no circumstances may `ecrire` / `write` silently generate console
   output.
 
@@ -66,8 +70,10 @@ write("data.txt", age);
 - The keyword registry contains **39** approved entries at M04.2 (38 when this
   ADR was written; the conversion keyword was added by ADR-014): `afficher`/`display`
   was added, while `ecrire`/`write` keeps its own `Write` token kind.
-- The AST uses a `DisplayStmt` node (`Stmt::Display`); no file-writing AST node
-  exists until its grammar is approved.
+- The AST uses a `DisplayStmt` node (`Stmt::Display`). DO019 represents file
+  writing as an ordinary typed call and lowers it through
+  `HirExprKind::FileWritePath`; no separate file-writing statement node was
+  added.
 - The canonical AST renders console output as `(display ...)`.
 - Existing console-output fixtures and examples were migrated to
   `afficher`/`display`; the old behavior is covered by negative tests.

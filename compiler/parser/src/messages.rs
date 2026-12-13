@@ -36,7 +36,6 @@ pub(crate) enum ParserMessage {
     UnsupportedStructure { keyword: String },
     UnsupportedConst,
     UnsupportedRead,
-    UnsupportedFileWrite { keyword: String },
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
     InvalidAssignmentTarget,
@@ -54,7 +53,6 @@ impl ParserMessage {
             Self::UnsupportedStructure { .. } => "E-P0102",
             Self::UnsupportedConst => "E-P0103",
             Self::UnsupportedRead => "E-P0104",
-            Self::UnsupportedFileWrite { .. } => "E-P0109",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::InvalidAssignmentTarget => "E-P0111",
@@ -102,9 +100,6 @@ impl ParserMessage {
             Self::UnsupportedRead => {
                 "`lire`/`read` statements are not supported yet (grammar pending)".to_string()
             }
-            Self::UnsupportedFileWrite { keyword } => format!(
-                "file writing with `{keyword}` is not supported yet (file I/O specification pending)"
-            ),
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "operator `{operator}` is not supported yet (only arithmetic operators `+ - * / %` are implemented)"
             ),
@@ -146,9 +141,6 @@ impl ParserMessage {
             Self::UnsupportedRead => {
                 "les instructions `lire`/`read` ne sont pas encore prises en charge (grammaire en attente)".to_string()
             }
-            Self::UnsupportedFileWrite { keyword } => format!(
-                "l'écriture de fichiers avec `{keyword}` n'est pas encore prise en charge (spécification d'E/S de fichiers en attente)"
-            ),
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "l'opérateur `{operator}` n'est pas encore pris en charge (seuls les opérateurs arithmétiques `+ - * / %` sont implémentés)"
             ),
@@ -387,13 +379,6 @@ mod tests {
         assert_eq!(
             ParserMessage::UnsupportedTopLevelDeclaration.code(),
             "E-P0108"
-        );
-        assert_eq!(
-            ParserMessage::UnsupportedFileWrite {
-                keyword: "write".to_string()
-            }
-            .code(),
-            "E-P0109"
         );
         assert_eq!(ParserMessage::NestingTooDeep.code(), "E-P0110");
     }

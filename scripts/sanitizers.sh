@@ -180,6 +180,15 @@ run_success tests/native/sanitizer_extended_memory.e \
 run_runtime_error tests/native/extended_memory_overlap.e E-R0024 sanitizer-extended-memory-overlap
 run_runtime_error tests/native/extended_memory_range.e E-R0023 sanitizer-extended-memory-range
 
+"$EC" translate tests/native/sanitizer_file.e --to c -o "$TMP/sanitizer-file.c"
+compile "$TMP/sanitizer-file.c" "$TMP/sanitizer-file"
+mkdir -p "$TMP/sanitizer-file.dir"
+(cd "$TMP/sanitizer-file.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file") >"$TMP/sanitizer-file.out" 2>"$TMP/sanitizer-file.err"
+printf 'file ok\n' >"$TMP/sanitizer-file.expected"
+diff -u "$TMP/sanitizer-file.expected" "$TMP/sanitizer-file.out"
+printf 'sanitize\n' >"$TMP/sanitizer-file.content"
+diff -u "$TMP/sanitizer-file.content" "$TMP/sanitizer-file.dir/sanitizer-output.txt"
+
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

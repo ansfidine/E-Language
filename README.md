@@ -32,14 +32,17 @@ concepts to learn.
 > memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate),
 > multi-file project modules with typed headers and public nominal structures,
 > restricted dynamic arrays via `collection.eh`, typed extended memory operations,
-> mixed French/English sources, and the integer ELib Prelude.
+> path-based UTF-8 file writing via `fichier.eh`/`file.eh`, mixed French/English
+> sources, and the integer ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, dynamic arrays, unions/enums, dynamic strings, file I/O,
-> package management, floating-point ranges and unrestricted pointer operations
-> (arithmetic, ordering, subtraction, casts, array decay) remain future
-> milestones. Project-local and standard ELib module imports are implemented. The built-in `elib.memory` module
-> and its two headers are implemented.
+> Switch statements, unions/enums, dynamic strings, advanced file handles and
+> file reading, package management, floating-point ranges and unrestricted
+> pointer operations (arithmetic, ordering, subtraction, casts, array decay)
+> remain future milestones. Project-local and standard ELib module imports are
+> implemented. The built-in `elib.memory`, `elib.collection` and `elib.file`
+> modules and their bilingual headers are implemented for their approved
+> subsets.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -161,6 +164,33 @@ Typed size/copy/move/fill require explicit `memory.eh`/`memoire.eh` and use
 registered allocation bases, checked ranges and controlled runtime diagnostics.
 `MemoryFree(null)` is a no-op; null size/copy/move/fill and zero-count ranges
 follow the stable DO018 contracts.
+
+### File writing
+
+`ecrire`/`write` are file operations, never console-output aliases. They require
+an explicit `fichier.eh`/`file.eh` import and return `boolean`.
+
+```c
+@lang en;
+#include<file.eh>
+
+function main() {
+    define string content = "Hello, World!\n";
+    if (not write("report.txt", content)) {
+        display "Unable to write the file.";
+        return 1;
+    }
+    display "File saved.";
+    return 0;
+}
+```
+
+The operation creates or truncates the file, writes the exact UTF-8 byte
+length, never appends an implicit newline, closes the file and returns true only
+when writing and closing succeed. Empty content is valid. Relative paths use the
+application working directory. Advanced handles, reading, append mode,
+existence/size queries and an error-status type remain deferred. See
+[file library](docs/architecture/FILE_LIBRARY.md).
 
 ## Philosophy
 

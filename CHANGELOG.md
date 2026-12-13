@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 019 (file operations and audit hardening)
+
+### Added
+
+- Canonical `elib.file` module with `fichier.eh`/`file.eh`, schema-v2 metadata,
+  generated contract constants and standard-module resolution.
+- Bilingual `ecrire(path, content)` / `write(path, content) -> boolean` path
+  writing with explicit file-module import, create-or-truncate semantics,
+  length-aware UTF-8 input, partial-write progress, checked close, empty-content
+  support and recoverable false failures.
+- One shared POSIX/Win32 native file runtime selected only by `elib.file`
+  imports, including UTF-8 validation, embedded-NUL rejection and Windows
+  wide-character path conversion.
+- Deterministic internal fault hooks and tests for path allocation, open,
+  partial progress, zero progress, write failure and close failure.
+- French, English, mixed-language, reverse-language and traditional C17 file
+  writing references, plus executable documentation manifest entries.
+- File resource, mode, error-contract, standard-input and string-ownership
+  proposals with a focused owner decision package.
+
+### Fixed
+
+- DO018 audit findings: duplicate metadata fields, documentation drift,
+  required/typed metadata, collection-effect coverage, heap-initialization
+  research claims and non-causal performance claims.
+- Metadata schema v2 now requires explicit arguments/return contracts and
+  rejects duplicate singleton/export fields and semantic contract mismatches.
+- Documentation examples are manifest-owned, marked and strictly validated in
+  source, profile and C17 form without duplicated complete programs.
+
+### Deferred
+
+- `File`/`Fichier`, `FileOpen`, `FileClose`, `FileWrite`, `FileExists`,
+  `FileSize`, `FileRead`, `FileEnd`, file modes, path reading, standard input and
+  dynamic strings remain unimplemented and are not frozen as signatures.
+
+### Verified
+
+- 608 tests pass, including 134 native execution tests and 14 documented
+  examples; formatting, clippy, workspace build and ASan/UBSan pass locally.
+- Gate A CI `49063389507`, Gate B CI `49065184856` and Gate C CI
+  `49065327393` are tri-platform green. Gate D and report evidence are recorded
+  in the final DO019 evidence commit.
+
 ## [Unreleased] — Development Order 018 (ELib stabilization and reliability foundation)
 
 ### Added
