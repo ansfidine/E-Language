@@ -3,7 +3,7 @@
 **Development Order:** 022 — file reading and input  
 **Branch:** `feature/do022-file-reading-input`  
 **Baseline:** `d5e635a161d60b4bcb95acbe4a82cdb5f6ae4d6e`  
-**Gate H head:** `ea33759`  
+**Gate H head:** `ea33759` · **Gate I report head:** `f1743fa`  
 **Date:** 2026-12-14  
 **Status:** Prepared for independent review. No merge, tag or release.
 
@@ -25,8 +25,9 @@ tag, release or publication.
 The branch starts directly from `d5e635a` and has not been rebased or merged.
 Baseline evidence independently confirmed 636 tests, 40 executable-documentation
 entries, 24 C17 reference programs, four ELib modules and 28 exports. The DO022
-head at Gate H is `ea33759` with 652 tests, 50 documentation entries, 26 C17
-reference programs, five ELib modules and 31 exports.
+head at Gate H is `ea33759`; the Gate I report head is `f1743fa`. Both have 652
+tests, 50 documentation entries, 26 C17 reference programs, five ELib modules and
+31 exports.
 
 ## 3. Executive summary
 
@@ -641,6 +642,7 @@ string fault harnesses compile with `-O3 -fstrict-aliasing`.
 | F | `e853170` | `49129974055` | green |
 | G | `25ad254` | `49134628708` | green |
 | H | `ea33759` | `49135499312` | green |
+| I | `f1743fa` | `49136088207` | green |
 
 All listed runs include Ubuntu, macOS and Windows quality jobs.
 
@@ -805,8 +807,9 @@ follows. No merge, tag, release, force-push or branch deletion occurred.
 
 Gate runs `49113827623`, `49114338214`, `49118347859`, `49118715326`,
 `49129113690` (failed Windows harness assertion), `49129538294`, `49129974055`,
-`49134628708` and `49135499312`. The only failure was corrected test-harness
-output normalization; all functional checks passed after the fix.
+`49134628708`, `49135499312` and `49136088207` (Gate I report). The only failure
+was corrected test-harness output normalization; all functional checks passed
+after the fix.
 
 ## 108. Reproduction commands
 
