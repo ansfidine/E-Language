@@ -390,3 +390,107 @@ fn malformed_documentation_manifests_are_rejected() {
         .expect_err("diagnostic without code");
     assert!(error.contains("E- code"), "{error}");
 }
+
+fn validate_calculation_guide_links(guide: &str, examples: &[Example]) -> Result<(), String> {
+    for id in ["calc-fr", "calc-en"] {
+        let example = examples
+            .iter()
+            .find(|example| example.id == id)
+            .ok_or_else(|| format!("{id}: missing executable manifest entry"))?;
+        if example.documentation != "docs/development/MODULAR_PROGRAMMING.md" {
+            return Err(format!("{id}: calculation guide association changed"));
+        }
+        if example.c17 != "examples/reference/c17/modular/calculation" {
+            return Err(format!("{id}: C17 reference association changed"));
+        }
+        let start = format!("<!-- verified-links: {id} -->");
+        let end = format!("<!-- /verified-links: {id} -->");
+        let block = guide
+            .split_once(&start)
+            .ok_or_else(|| format!("{id}: missing verified link section"))?
+            .1
+            .split_once(&end)
+            .ok_or_else(|| format!("{id}: unterminated verified link section"))?
+            .0;
+        let mut expected: HashSet<String> = example
+            .files
+            .iter()
+            .map(|path| format!("../../{path}"))
+            .collect();
+        for name in ["calculation.h", "calculation.c", "main.c"] {
+            expected.insert(format!("../../{}/{name}", example.c17));
+        }
+        let mut actual = HashSet::new();
+        for line in block.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            if !line.starts_with("- [") {
+                return Err(format!("{id}: unexpected content in canonical link section"));
+            }
+            let (_, target) = line
+                .split_once("](")
+                .ok_or_else(|| format!("{id}: malformed Markdown source link"))?;
+            let target = target
+                .strip_suffix(')')
+                .ok_or_else(|| format!("{id}: malformed Markdown link target"))?;
+            if !expected.contains(target) {
+                return Err(format!("{id}: unverified source link: {target}"));
+            }
+            if !actual.insert(target.to_string()) {
+                return Err(format!("{id}: duplicate source link: {target}"));
+            }
+        }
+        if actual != expected {
+            return Err(format!("{id}: missing verified source or C17 links"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn calculation_walkthrough_links_match_executed_files() {
+    let root = repo_root();
+    let examples = load_and_validate(&root).expect("documentation manifest");
+    let guide = fs::read_to_string(root.join("docs/development/MODULAR_PROGRAMMING.md"))
+        .expect("modular programming guide");
+    validate_calculation_guide_links(&guide, &examples)
+        .expect("calculation links must match the exact tested source files");
+}
+
+#[test]
+fn calculation_walkthrough_link_drift_is_rejected() {
+    let root = repo_root();
+    let examples = load_and_validate(&root).expect("documentation manifest");
+    let guide = fs::read_to_string(root.join("docs/development/MODULAR_PROGRAMMING.md"))
+        .expect("modular programming guide");
+    validate_calculation_guide_links(&guide, &examples).expect("unmodified guide");
+
+    let english_entry = "../../examples/modular/en/calculation/main.e";
+    let french_entry = "../../examples/modular/fr/calcul/principal.e";
+    let c17_header = "../../examples/reference/c17/modular/calculation/calculation.h";
+    let wrong_c17_header = "../../examples/reference/c17/modular/storage/storage.h";
+    let cases = [
+        ("wrong existing language source", guide.replacen(english_entry, french_entry, 1)),
+        ("missing source link", guide.replacen(
+            "- [English entry point — main.e](../../examples/modular/en/calculation/main.e)\n",
+            "",
+            1,
+        )),
+        ("wrong existing C17 source", guide.replacen(c17_header, wrong_c17_header, 1)),
+        ("missing verified section", guide.replacen(
+            "<!-- verified-links: calc-fr -->",
+            "",
+            1,
+        )),
+        ("unexpected source link", guide.replacen(
+            "<!-- /verified-links: calc-en -->",
+            "- [Unverified](../../examples/modular/fr/calcul/principal.e)\n<!-- /verified-links: calc-en -->",
+            1,
+        )),
+    ];
+    for (label, changed) in cases {
+        assert_ne!(changed, guide, "{label}: test mutation must change the guide");
+        assert!(
+            validate_calculation_guide_links(&changed, &examples).is_err(),
+            "{label}: documentation link drift was accepted"
+        );
+    }
+}

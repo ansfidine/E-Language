@@ -20,6 +20,8 @@ explicitly classified as a fragment/proposal below.
 
 | Identifier | Documentation | Class | Files | Expected |
 |---|---|---|---|---|
+| calc-fr | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/fr/calcul/` | 25/27 |
+| calc-en | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/en/calculation/` | 25/27 |
 | dyn-fr | DYNAMIC_ARRAYS.md | runnable | `examples/fr/collection_stabilisee.e` | 5/10/20/35/40/50/100/100/100/455/0 |
 | dyn-en | DYNAMIC_ARRAYS.md | runnable | `examples/en/stabilized_collection.e` | same numeric output |
 | mem-fr | MEMORY_SAFETY.md | runnable | `examples/fr/memoire_stabilisee.e` | 20/99/10/10/50/10 |
@@ -65,3 +67,16 @@ Prefer repository source files over duplicated documentation code. If a code
 block is embedded directly, it must match a tested file or be explicitly labeled
 as a fragment/proposal. Output comparisons normalize Windows CRLF only, never
 meaningful content.
+
+## Calculation walkthrough link integrity
+
+The calculation guide links directly to all three canonical French source files,
+all three English source files, and the three handwritten traditional C17 files.
+These links are checked against the executable manifest, not merely checked for
+existence. Replacing a source link with an unrelated existing file causes CI to
+fail. The actual C17 calculation reference is compiled and run by
+`compiler/cli/tests/c17_references.rs`.
+
+Do not duplicate the complete calculation programs in the guide. If another
+complete walkthrough is added, give it an authoritative source association and
+an integrity test before claiming it is verified.

@@ -935,3 +935,26 @@ This work is submitted for independent review. No merge, tag, release or
 publication has been performed. The next order (DO020) should not begin until
 the review accepts this report and the deferred file/input/string decisions are
 explicitly authorized.
+
+
+## DO019-C01 — Post-report calculation walkthrough integrity correction
+
+A further independent GitHub review found that the original calculation
+walkthrough in `docs/development/MODULAR_PROGRAMMING.md` duplicated standalone
+code blocks not compared against the canonical executable fixtures. Although
+the original 14-entry documentation manifest verified other examples, it did
+not include the English/French calculation walkthrough, and the existing strict
+C17 reference test did not execute its traditional C equivalent. Therefore the
+earlier claim of complete documentation-drift prevention was too broad.
+
+The correction replaces independently maintained complete calculation listings
+with direct Markdown links to the three canonical English, three canonical French
+and three traditional C17 source files. Two new manifest entries (`calc-en` and
+`calc-fr`) execute both E modular projects, and a strict C17 reference test
+compiles and executes the exact linked C17 calculation sources. An additional
+integrity test compares the exact source-link destinations against manifest-owned
+paths and rejects missing, swapped, unrelated-but-existing and extra links.
+
+This is documentation/test hardening, not a compiler-language defect. The
+correction extends the report's earlier sections on documentation integrity;
+final test totals and CI evidence must be updated only after actual execution.
