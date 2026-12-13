@@ -20,6 +20,15 @@ EC = pathlib.Path(os.environ.get("EC", ROOT / "target/debug/ec"))
 CC = os.environ.get("EC_CC") or os.environ.get("CC") or "cc"
 
 PROGRAMS = {
+    "beginner-write-1000": r'''@lang en;
+#include<file.eh>
+function main() {
+    loop (from 0 to 999) {
+        if (not write("bench-beginner.txt", "x")) { return 1; }
+    }
+    return 0;
+}
+''',
     "open-close-1000": r'''@lang en;
 #include<file.eh>
 function main() {
