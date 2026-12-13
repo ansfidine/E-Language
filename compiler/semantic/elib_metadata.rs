@@ -74,6 +74,7 @@ const CATEGORIES: &[&str] = &[
     "move",
     "fill",
     "collection",
+    "file",
     "prelude",
 ];
 const IMPLEMENTATIONS: &[&str] = &["compiler-runtime", "compiler-assisted", "e-authored"];
@@ -529,6 +530,14 @@ fn validate_operation_contract(
             other => {
                 return Err(format!(
                     "elib.memory has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        "elib.file" => match export.operation.as_str() {
+            "write" => (0, 2, &["string", "string"], "boolean"),
+            other => {
+                return Err(format!(
+                    "elib.file has no supported semantic contract for operation `{other}`"
                 ))
             }
         },

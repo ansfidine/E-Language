@@ -4631,11 +4631,14 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     let collection =
         crate::elib_metadata::parse_module(&metadata_source("../../elib/collection/module.toml"))
             .expect("collection metadata");
-    crate::elib_metadata::validate_modules(&[memory.clone(), collection.clone()])
+    let file = crate::elib_metadata::parse_module(&metadata_source("../../elib/file/module.toml"))
+        .expect("file metadata");
+    assert_eq!(file.exports.len(), 1);
+    crate::elib_metadata::validate_modules(&[memory.clone(), collection.clone(), file.clone()])
         .expect("module registry");
 
-    assert_eq!(crate::ELIB_MODULES.len(), 2);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 13);
+    assert_eq!(crate::ELIB_MODULES.len(), 3);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 14);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
     assert_eq!(
@@ -4674,6 +4677,10 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     assert_eq!(
         crate::resolve_standard_module("collection.eh").map(|module| module.canonical()),
         Some("elib.collection")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("file.eh").map(|module| module.canonical()),
+        Some("elib.file")
     );
 }
 

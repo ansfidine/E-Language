@@ -1,6 +1,7 @@
 # ADR-073: File operations remain a proposal for DO019
 
-- **Status:** **Proposed — preparation only (DO018)**
+- **Status:** **Superseded in DO019 by ADR-077/078 for metadata and path
+  writing; advanced operations remain covered by ADR-079/080**
 - **Date:** 2026-12-12
 - **Related:** ADR-016, ADR-018, ADR-070, ADR-072
 

@@ -8,6 +8,7 @@ use crate::memory::{ElibModuleSpec, ELIB_MODULES};
 pub enum StandardModule {
     Memory,
     Collection,
+    File,
 }
 
 impl StandardModule {
@@ -15,6 +16,7 @@ impl StandardModule {
         let canonical = match self {
             Self::Memory => "elib.memory",
             Self::Collection => "elib.collection",
+            Self::File => "elib.file",
         };
         ELIB_MODULES
             .iter()
@@ -46,6 +48,7 @@ pub fn resolve(path: &str) -> Option<StandardModule> {
     match module.canonical {
         "elib.memory" => Some(StandardModule::Memory),
         "elib.collection" => Some(StandardModule::Collection),
+        "elib.file" => Some(StandardModule::File),
         _ => None,
     }
 }

@@ -1,0 +1,33 @@
+# Authoritative declaration of the DO019 elib.file module.
+# Advanced resource operations remain deferred pending focused owner approval.
+
+[module]
+schema = 2
+canonical = "elib.file"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "fichier.eh"
+english = "file.eh"
+
+[types]
+french = "Fichier"
+english = "File"
+canonical = "elib.file.file-resource"
+
+[[exports]]
+operation = "write"
+canonical = "elib.file.write"
+french = "ecrire"
+english = "write"
+type_arguments = 0
+arguments = ["string", "string"]
+value_arguments = 2
+return_contract = "boolean"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]

@@ -1,7 +1,9 @@
 # File Library Proposal — Preparation for DO019
 
-**Status:** Proposed design only. DO018 does not implement `ecrire`/`write` or
-any file operation. Names, headers, metadata and syntax require owner approval.
+**Status:** Superseded for the implemented path-writing subset by
+`FILE_LIBRARY.md` and ADR-077/078. Advanced resource, mode and error contracts
+remain proposals in `FILE_RESOURCE_MODEL.md`,
+`FILE_ERROR_CONTRACT_PROPOSAL.md` and ADR-079/080.
 
 ## 1. Console versus files
 

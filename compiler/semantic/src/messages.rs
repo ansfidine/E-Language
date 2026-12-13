@@ -90,6 +90,10 @@ pub(crate) enum SemanticMessage {
         path: String,
         expected: String,
     },
+    FileHeaderLanguageMismatch {
+        path: String,
+        expected: String,
+    },
     ShadowedDeclaration {
         name: String,
     },
@@ -337,6 +341,7 @@ impl SemanticMessage {
             Self::UnresolvedInclude { .. } => "E-S0005",
             Self::DuplicateMemoryImport { .. } => "E-S0008",
             Self::MemoryHeaderLanguageMismatch { .. } => "E-S0009",
+            Self::FileHeaderLanguageMismatch { .. } => "E-S0011",
             Self::ShadowedDeclaration { .. } => "E-S0006",
             Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
@@ -487,6 +492,9 @@ impl SemanticMessage {
             ),
             Self::MemoryHeaderLanguageMismatch { path, expected } => format!(
                 "memory module header `{path}` does not match the program language; use `{expected}`"
+            ),
+            Self::FileHeaderLanguageMismatch { path, expected } => format!(
+                "file module header `{path}` does not match the program language; use `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
@@ -858,6 +866,9 @@ impl SemanticMessage {
             ),
             Self::MemoryHeaderLanguageMismatch { path, expected } => format!(
                 "l'en-tête `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
+            ),
+            Self::FileHeaderLanguageMismatch { path, expected } => format!(
+                "l'en-tête du module fichier `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"

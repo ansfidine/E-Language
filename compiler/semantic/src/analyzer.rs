@@ -251,6 +251,7 @@ struct Analyzer {
     modules: Vec<crate::hir::HirModule>,
     memory_module: bool,
     collection_module: bool,
+    file_module: bool,
 }
 
 impl Analyzer {
@@ -301,6 +302,7 @@ impl Analyzer {
             modules: Vec::new(),
             memory_module: false,
             collection_module: false,
+            file_module: false,
         }
     }
 
@@ -455,6 +457,7 @@ impl Analyzer {
         self.module_scopes.insert(module.id.clone(), module_scope);
         self.memory_module = false;
         self.collection_module = false;
+        self.file_module = false;
         self.header_declaration_context = false;
         self.prepare_structure_imports(module);
 
@@ -524,6 +527,9 @@ impl Analyzer {
                     crate::standard_modules::StandardModule::Collection => {
                         self.process_collection_include(include, standard);
                     }
+                    crate::standard_modules::StandardModule::File => {
+                        self.process_file_include(include, standard);
+                    }
                 }
             } else {
                 self.includes.push(HirInclude {
@@ -537,6 +543,40 @@ impl Analyzer {
                     include.span,
                 );
             }
+        }
+    }
+
+    fn process_file_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        let expected_header = match self.language() {
+            LanguageMode::French => standard.french_header(),
+            LanguageMode::English => standard.english_header(),
+        };
+        if include.path != expected_header {
+            self.report(
+                SemanticMessage::FileHeaderLanguageMismatch {
+                    path: include.path.clone(),
+                    expected: expected_header.to_string(),
+                },
+                include.span,
+            );
+        }
+        if self.file_module {
+            return;
+        }
+        self.file_module = true;
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
         }
     }
 
