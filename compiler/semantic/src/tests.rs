@@ -4633,12 +4633,21 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
             .expect("collection metadata");
     let file = crate::elib_metadata::parse_module(&metadata_source("../../elib/file/module.toml"))
         .expect("file metadata");
+    let string =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/string/module.toml"))
+            .expect("string metadata");
     assert_eq!(file.exports.len(), 7);
-    crate::elib_metadata::validate_modules(&[memory.clone(), collection.clone(), file.clone()])
-        .expect("module registry");
+    assert_eq!(string.exports.len(), 8);
+    crate::elib_metadata::validate_modules(&[
+        memory.clone(),
+        collection.clone(),
+        file.clone(),
+        string.clone(),
+    ])
+    .expect("module registry");
 
-    assert_eq!(crate::ELIB_MODULES.len(), 3);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 20);
+    assert_eq!(crate::ELIB_MODULES.len(), 4);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 28);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
     assert_eq!(
@@ -4656,6 +4665,15 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
         }));
     }
     for export in &file.exports {
+        assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
+            generated.canonical == export.canonical
+                && generated.french == export.french
+                && generated.english == export.english
+                && generated.implemented
+                && generated.runtime == export.runtime.as_slice()
+        }));
+    }
+    for export in &string.exports {
         assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
             generated.canonical == export.canonical
                 && generated.french == export.french
@@ -4690,6 +4708,14 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     assert_eq!(
         crate::resolve_standard_module("file.eh").map(|module| module.canonical()),
         Some("elib.file")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("string.eh").map(|module| module.canonical()),
+        Some("elib.string")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("texte.eh").map(|module| module.canonical()),
+        Some("elib.string")
     );
 }
 
@@ -4989,6 +5015,47 @@ fn metadata_runtime_and_shape_consistency_is_enforced() {
     for (source, expected) in cases {
         let error = crate::elib_metadata::parse_module(&source)
             .expect_err(&format!("metadata mutation must fail: {expected}"));
+        assert!(
+            error.contains(expected),
+            "expected `{expected}`, got `{error}`"
+        );
+    }
+
+    let string = metadata_source("../../elib/string/module.toml");
+    let string_cases = [
+        (
+            string.replace("runtime = [\"string\"]", "runtime = [\"memory\"]"),
+            "runtime capabilities",
+        ),
+        (
+            string.replace(
+                "implementation = \"compiler-runtime\"",
+                "implementation = \"e-authored\"",
+            ),
+            "implementation",
+        ),
+        (
+            string.replace("status = \"implemented\"", "status = \"deferred\""),
+            "must be implemented",
+        ),
+        (
+            string.replace(
+                "runtime = [\"string\"]",
+                "runtime = [\"string\", \"string\"]",
+            ),
+            "duplicate runtime capability",
+        ),
+        (
+            string.replace(
+                "canonical = \"elib.string.dynamic-string\"",
+                "canonical = \"elib.other.dynamic-string\"",
+            ),
+            "must belong exactly",
+        ),
+    ];
+    for (source, expected) in string_cases {
+        let error = crate::elib_metadata::parse_module(&source)
+            .expect_err(&format!("string metadata mutation must fail: {expected}"));
         assert!(
             error.contains(expected),
             "expected `{expected}`, got `{error}`"
@@ -5373,4 +5440,62 @@ fn file_output_pointer_parentheses_do_not_bypass_restrictions() {
         "@lang fr;\n#inclure<fichier.eh>\nstructure Boite { long octets; }\nfonction principal() { definir Fichier f = FichierInitialiser(); definir Boite b = {0}; definir StatutFichier s = FichierEcrire(PointeurAdresse(f), \"x\", (PointeurAdresse(b.octets))); returner 0; }\n",
     );
     assert_has_code(&french_member, "E-T0083");
+}
+
+// --- DO021 dynamic strings -------------------------------------------------
+
+#[test]
+fn dynamic_string_operations_type_check_in_both_languages() {
+    let english = analyze_source(
+        "@lang en;\n#include<string.eh>\nfunction void add(Pointer<DynamicString> value) {\n    if (not StringAppend(value, \"x\")) { return; }\n}\nfunction main() {\n    define DynamicString a = StringCreate();\n    define DynamicString b = StringCreate();\n    if (not StringAppend(PointerAddress(a), \"Bonjour\")) { return 1; }\n    add(PointerAddress(b));\n    if (StringLength(a) != 7) { return 2; }\n    if (StringCapacity(a) < 7) { return 3; }\n    if (StringCompare(a, a) != 0) { return 4; }\n    if (not StringReserve(PointerAddress(a), 100)) { return 5; }\n    StringClear(PointerAddress(a));\n    display a;\n    StringFree(PointerAddress(a));\n    StringFree(PointerAddress(b));\n    return 0;\n}\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<texte.eh>\nfonction principal() {\n    definir TexteDynamique a = TexteCreer();\n    si (non TexteAjouter(PointeurAdresse(a), \"Bonjour\")) { returner 1; }\n    afficher a;\n    afficher TexteLongueur(a);\n    TexteVider(PointeurAdresse(a));\n    TexteLiberer(PointeurAdresse(a));\n    returner 0;\n}\n",
+    );
+    assert_clean(&french);
+
+    let missing_operation =
+        analyze_source("@lang en;\nfunction main() { StringCreate(); return 0; }\n");
+    assert_has_code(&missing_operation, "E-T0087");
+    let missing_type =
+        analyze_source("@lang en;\nfunction main() { define DynamicString value; return 0; }\n");
+    assert_has_code(&missing_type, "E-T0088");
+    let wrong_header =
+        analyze_source("@lang fr;\n#inclure<string.eh>\nfonction principal() { returner 0; }\n");
+    assert_has_code(&wrong_header, "E-S0012");
+    let wrong_language = analyze_source("@lang fr;\n#inclure<texte.eh>\nfonction principal() { definir TexteDynamique a = StringCreate(); returner 0; }\n");
+    assert_has_code(&wrong_language, "E-S0002");
+}
+
+#[test]
+fn dynamic_string_ownership_lifetime_and_query_rules_are_enforced() {
+    let copy = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { define DynamicString a = StringCreate(); define DynamicString b = a; return 0; }\n");
+    assert_has_code(&copy, "E-T0089");
+    let assignment = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { define DynamicString a = StringCreate(); a = StringCreate(); return 0; }\n");
+    assert_has_code(&assignment, "E-T0089");
+    let parameter = analyze_source("@lang en;\n#include<string.eh>\nfunction void take(DynamicString value) { return; }\nfunction main() { define DynamicString a = StringCreate(); take(a); return 0; }\n");
+    assert_has_code(&parameter, "E-T0089");
+    let result = analyze_source("@lang en;\n#include<string.eh>\nfunction DynamicString make() { define DynamicString a = StringCreate(); return a; }\nfunction main() { return 0; }\n");
+    assert_has_code(&result, "E-T0092");
+    let struct_field = analyze_source("@lang en;\n#include<string.eh>\nstruct Holder { DynamicString value; }\nfunction main() { return 0; }\n");
+    assert_has_code(&struct_field, "E-T0090");
+    let pointer_field = analyze_source("@lang en;\n#include<string.eh>\nstruct Holder { Pointer<DynamicString> value; }\nfunction main() { return 0; }\n");
+    assert_has_code(&pointer_field, "E-T0091");
+    let array = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { define DynamicString values[2]; return 0; }\n");
+    assert_has_code(&array, "E-T0090");
+    let pointer_array = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { define Pointer<DynamicString> values[2]; return 0; }\n");
+    assert_has_code(&pointer_array, "E-T0091");
+    let pointer_return = analyze_source("@lang en;\n#include<string.eh>\nfunction Pointer<DynamicString> expose(Pointer<DynamicString> value) { return value; }\nfunction main() { return 0; }\n");
+    assert_has_code(&pointer_return, "E-T0092");
+    let nested_pointer = analyze_source("@lang en;\n#include<string.eh>\nfunction void bad(Pointer<Pointer<DynamicString>> value) { return; }\nfunction main() { return 0; }\n");
+    assert_has_code(&nested_pointer, "E-T0091");
+    let length_temporary = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { display StringLength(StringCreate()); return 0; }\n");
+    assert_has_code(&length_temporary, "E-T0093");
+    let display_temporary = analyze_source(
+        "@lang en;\n#include<string.eh>\nfunction main() { display StringCreate(); return 0; }\n",
+    );
+    assert_has_code(&display_temporary, "E-T0093");
+    let compare_immutable = analyze_source("@lang en;\n#include<string.eh>\nfunction main() { define DynamicString a = StringCreate(); display StringCompare(a, \"x\"); return 0; }\n");
+    assert_has_code(&compare_immutable, "E-T0093");
 }

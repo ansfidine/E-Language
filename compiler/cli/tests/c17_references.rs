@@ -224,6 +224,57 @@ fn traditional_c17_references_compile_and_execute() {
     );
     run_case(
         &compiler,
+        "combined-elib",
+        &["examples/reference/c17/combined_elib.c"],
+        "Bonjour Easy C\n14\n3\n8\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-create",
+        &["examples/reference/c17/dynamic_strings/create_display.c"],
+        "Bonjour Easy C\n14\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-reserve",
+        &["examples/reference/c17/dynamic_strings/reserve_clear.c"],
+        "7\n0\nEasy C\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-compare",
+        &["examples/reference/c17/dynamic_strings/compare.c"],
+        "0\n-1\n1\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-utf8",
+        &["examples/reference/c17/dynamic_strings/utf8_lengths.c"],
+        "7\n5\n6\n10\n4\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-nul",
+        &["examples/reference/c17/dynamic_strings/embedded_nul.c"],
+        "A\0B\n3\n",
+    );
+    run_case(
+        &compiler,
+        "dynamic-string-reset",
+        &["examples/reference/c17/dynamic_strings/reset_reuse.c"],
+        "Bonjour\nagain\n",
+    );
+    run_case(
+        &compiler,
+        "modular-dynamic-string",
+        &[
+            "examples/reference/c17/modular/dynamic_strings/text.c",
+            "examples/reference/c17/modular/dynamic_strings/main.c",
+        ],
+        "Bonjour Easy C\n14\n",
+    );
+    run_case(
+        &compiler,
         "file-resource-append",
         &["examples/reference/c17/file_resources/append.c"],
         "14\n",

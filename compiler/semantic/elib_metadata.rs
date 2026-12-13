@@ -75,11 +75,12 @@ const CATEGORIES: &[&str] = &[
     "fill",
     "collection",
     "file",
+    "string",
     "prelude",
 ];
 const IMPLEMENTATIONS: &[&str] = &["compiler-runtime", "compiler-assisted", "e-authored"];
 const STATUSES: &[&str] = &["implemented", "deferred"];
-const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file"];
+const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file", "string"];
 const EXPORT_REQUIRED: &[&str] = &[
     "operation",
     "canonical",
@@ -253,7 +254,7 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
 /// Validate one module and its exports.
 fn expected_module_shape(module: &ModuleMetadata) -> Result<(), String> {
     match module.canonical.as_str() {
-        "elib.memory" | "elib.collection" | "elib.file" => {
+        "elib.memory" | "elib.collection" | "elib.file" | "elib.string" => {
             if module.kind != "specialized-native" {
                 return Err(format!(
                     "module `{}` must use kind `specialized-native`",
@@ -312,6 +313,19 @@ fn expected_export_shape(
             other => {
                 return Err(format!(
                     "elib.collection has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        "elib.string" => match export.operation.as_str() {
+            "create" | "length" | "capacity" | "clear" | "compare" => {
+                (&["string"][..], "compiler-runtime", "string")
+            }
+            "append" | "reserve" | "free" => {
+                (&["memory", "string"][..], "compiler-runtime", "string")
+            }
+            other => {
+                return Err(format!(
+                    "elib.string has no supported metadata shape for operation `{other}`"
                 ))
             }
         },
@@ -594,6 +608,7 @@ fn normalize_contract(contract: &str) -> String {
         .replace("descriptorreference", "descriptor_reference")
         .replace("filemode", "file_mode")
         .replace("filestatus", "file_status")
+        .replace("dynamicstring", "dynamic_string")
 }
 
 fn valid_contract_type(contract: &str) -> bool {
@@ -615,6 +630,7 @@ fn valid_contract_type(contract: &str) -> bool {
                 | "file"
                 | "file_mode"
                 | "file_status"
+                | "dynamic_string"
         );
     };
     if !contract.ends_with('>') {
@@ -653,6 +669,19 @@ fn validate_operation_contract(
             other => {
                 return Err(format!(
                     "elib.memory has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        "elib.string" => match export.operation.as_str() {
+            "create" => (0, 0, &[], "dynamic_string"),
+            "append" => (0, 2, &["pointer<dynamic_string>", "string"], "boolean"),
+            "length" | "capacity" => (0, 1, &["dynamic_string"], "long"),
+            "reserve" => (0, 2, &["pointer<dynamic_string>", "long"], "boolean"),
+            "clear" | "free" => (0, 1, &["pointer<dynamic_string>"], "void"),
+            "compare" => (0, 2, &["dynamic_string", "dynamic_string"], "integer"),
+            other => {
+                return Err(format!(
+                    "elib.string has no supported semantic contract for operation `{other}`"
                 ))
             }
         },

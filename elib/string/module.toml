@@ -1,0 +1,130 @@
+# Authoritative declaration of the DO021 elib.string module.
+
+[module]
+schema = 2
+canonical = "elib.string"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "texte.eh"
+english = "string.eh"
+
+[types]
+french = "TexteDynamique"
+english = "DynamicString"
+canonical = "elib.string.dynamic-string"
+
+[[exports]]
+operation = "create"
+canonical = "elib.string.create"
+french = "TexteCreer"
+english = "StringCreate"
+type_arguments = 0
+arguments = []
+value_arguments = 0
+return_contract = "DynamicString"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["string"]
+
+[[exports]]
+operation = "append"
+canonical = "elib.string.append"
+french = "TexteAjouter"
+english = "StringAppend"
+type_arguments = 0
+arguments = ["pointer<DynamicString>", "string"]
+value_arguments = 2
+return_contract = "boolean"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["memory", "string"]
+
+[[exports]]
+operation = "length"
+canonical = "elib.string.length"
+french = "TexteLongueur"
+english = "StringLength"
+type_arguments = 0
+arguments = ["DynamicString"]
+value_arguments = 1
+return_contract = "long"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["string"]
+
+[[exports]]
+operation = "capacity"
+canonical = "elib.string.capacity"
+french = "TexteCapacite"
+english = "StringCapacity"
+type_arguments = 0
+arguments = ["DynamicString"]
+value_arguments = 1
+return_contract = "long"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["string"]
+
+[[exports]]
+operation = "reserve"
+canonical = "elib.string.reserve"
+french = "TexteReserver"
+english = "StringReserve"
+type_arguments = 0
+arguments = ["pointer<DynamicString>", "long"]
+value_arguments = 2
+return_contract = "boolean"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["memory", "string"]
+
+[[exports]]
+operation = "clear"
+canonical = "elib.string.clear"
+french = "TexteVider"
+english = "StringClear"
+type_arguments = 0
+arguments = ["pointer<DynamicString>"]
+value_arguments = 1
+return_contract = "void"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["string"]
+
+[[exports]]
+operation = "free"
+canonical = "elib.string.free"
+french = "TexteLiberer"
+english = "StringFree"
+type_arguments = 0
+arguments = ["pointer<DynamicString>"]
+value_arguments = 1
+return_contract = "void"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["memory", "string"]
+
+[[exports]]
+operation = "compare"
+canonical = "elib.string.compare"
+french = "TexteComparer"
+english = "StringCompare"
+type_arguments = 0
+arguments = ["DynamicString", "DynamicString"]
+value_arguments = 2
+return_contract = "integer"
+category = "string"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["string"]

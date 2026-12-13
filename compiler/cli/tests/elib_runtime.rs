@@ -126,14 +126,51 @@ fn runtime_capabilities_follow_imported_modules() {
 
     let all = translate(
         "all",
-        "@lang en;\n#include<file.eh>\n#include<collection.eh>\n#include<memory.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); if (not write(\"a.txt\", \"x\")) { return 2; } ArrayFree(PointerAddress(a)); return 0; }\n",
+        "@lang en;\n#include<file.eh>\n#include<collection.eh>\n#include<memory.eh>\n#include<string.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); if (not write(\"a.txt\", \"x\")) { return 2; } ArrayFree(PointerAddress(a)); return 0; }\n",
     );
     assert!(all.contains("ec_file_write_text"));
     assert!(all.contains("ec_file_open"));
     assert!(all.contains("ec_dynarray"));
     assert!(all.contains("ec_memory_allocate_core"));
+    assert!(all.contains("ec_string_create"));
     assert_eq!(all.matches("ec_file_write_text(ec_string").count(), 1);
     assert_eq!(all.matches("ec_file_status ec_file_open(").count(), 1);
+
+    let string = translate(
+        "string",
+        "@lang en;\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not StringAppend(PointerAddress(s), \"x\")) { return 1; } if (StringLength(s) != 1) { return 2; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert!(string.contains("ec_string_create"));
+    assert!(string.contains("ec_dynamic_string"));
+    assert!(string.contains("ec_memory_allocate_core"));
+    assert_eq!(
+        string
+            .matches("ec_dynamic_string ec_string_create(")
+            .count(),
+        1
+    );
+    assert!(!string.contains("ec_file_open"));
+
+    let string_memory = translate(
+        "string-memory",
+        "@lang en;\n#include<string.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert!(string_memory.contains("ec_string_create"));
+    assert!(string_memory.contains("ec_memory_allocate_core"));
+
+    let string_collection = translate(
+        "string-collection",
+        "@lang en;\n#include<string.eh>\n#include<collection.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); ArrayFree(PointerAddress(a)); return 0; }\n",
+    );
+    assert!(string_collection.contains("ec_string_create"));
+    assert!(string_collection.contains("ec_dynarray"));
+
+    let string_file = translate(
+        "string-file",
+        "@lang en;\n#include<string.eh>\n#include<file.eh>\nfunction main() { define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); define File f = FileInit(); if (FileClose(PointerAddress(f)) != FileSuccess) { return 1; } return 0; }\n",
+    );
+    assert!(string_file.contains("ec_string_create"));
+    assert!(string_file.contains("ec_file_open"));
 
     let advanced = translate(
         "advanced",

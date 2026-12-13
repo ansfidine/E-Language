@@ -198,6 +198,13 @@ diff -u "$TMP/sanitizer-file-resources.expected" "$TMP/sanitizer-file-resources.
 printf 'resource' >"$TMP/sanitizer-file-resources.content"
 diff -u "$TMP/sanitizer-file-resources.content" "$TMP/sanitizer-file-resources.dir/sanitizer-resource.txt"
 
+"$EC" translate tests/native/sanitizer_strings.e --to c -o "$TMP/sanitizer-strings.c"
+compile "$TMP/sanitizer-strings.c" "$TMP/sanitizer-strings"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-strings" >"$TMP/sanitizer-strings.out" 2>"$TMP/sanitizer-strings.err"
+printf 'A\0B\n3\nagain\n' >"$TMP/sanitizer-strings.expected"
+diff -u "$TMP/sanitizer-strings.expected" "$TMP/sanitizer-strings.out"
+
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

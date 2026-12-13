@@ -1,8 +1,8 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-13
-**Branch of record for this work:** `feature/do020-file-resources` from
-`83ce067` (DO019 final baseline; DO018 implementation; DO017 implementation; DO016 implementation; DO015 implementation;
+**Branch of record for this work:** `feature/do021-dynamic-strings` from
+`ff30392` (DO020 final baseline; DO019 final baseline; DO018 implementation; DO017 implementation; DO016 implementation; DO015 implementation;
 DO014 implementation; DO013 implementation; DO012 implementation `1a0dc24`;
 DO011 `7dd91df`; DO010 `12a8af1`; DO009 `537296a`; M07 `931157f`; M06
 corrections `74b4d96`)
@@ -36,7 +36,10 @@ audit corrections, hardened metadata/documentation, canonical `elib.file`,
 bilingual path-based UTF-8 writing, shared native file runtime and executable
 file references) + DO020 (six DO019 audit corrections, opaque native file
 resources, generation identities, typed modes/statuses, advanced file
-operations, ownership/lifetime restrictions and string ownership foundations).
+operations, ownership/lifetime restrictions and string ownership foundations) +
+DO021 (DO020 ratification and audit corrections, explicit owned dynamic UTF-8
+strings, checked capacity/allocation, comparison, display and beginner/borrowed
+architecture).
 
 ## 1. Snapshot
 
@@ -46,16 +49,17 @@ operations, ownership/lifetime restrictions and string ownership foundations).
 | Project identity | Updated | **E Language** (primary), **EC (Easy C)** (secondary), compiler `ec` |
 | Console output vs file writing | Separated (ADR-016) | `afficher`/`display` own console output; `ecrire`/`write` are implemented file operations (DO019), never aliases |
 | File library | Implemented subset (DO019/DO020) | `elib.file`, `fichier.eh`/`file.eh`, `ecrire`/`write` boolean helper plus opaque resources, modes, statuses, append, existence and size; public reading deferred |
-| File resource safety | Implemented (DO020) | non-copyable `Fichier`/`File`, `FileInit`, generation registry, explicit close, non-owning `Pointer<File>`, typed modes/statuses, partial-progress output |
+| File resource safety | Implemented (DO020/DO021) | non-copyable `Fichier`/`File`, generation registry, explicit close, fatal invariant validation, typed modes/statuses, checked progress |
+| Dynamic string library | Implemented (DO021) | `elib.string`, `TexteDynamique`/`DynamicString`, eight approved operations, direct display, UTF-8/NUL preservation, checked growth, explicit free |
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 12 unit tests |
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 80 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 8 file-resource + 1 file-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 10 documentation tests |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 8 file-resource + 5 dynamic-string + 1 string-runtime-fault + 1 file-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 10 documentation tests |
 | Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017, DO019, DO020) | **Implemented** | `ec-ast` + `ec-parser`; 50 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax/bilingual file-write calls and ELib-resolved file operations |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018/DO019/DO020) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (194 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects, validated ELib metadata, bilingual file writing and opaque resource ownership |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018/DO019/DO020/DO021) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (196 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects, validated ELib metadata, bilingual file writing, opaque resource ownership and dynamic-string ownership/query rules |
 | C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO019/DO020) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, shared file-resource runtime, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
 | Native execution | **Implemented and tested locally** | 134 native execution tests plus 5 beginner-file and 8 advanced-resource integration tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, path-based writing, explicit file resources and modular French/English/mixed projects |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
@@ -64,28 +68,29 @@ operations, ownership/lifetime restrictions and string ownership foundations).
 | Aggregate correctness (DO010) | **Implemented** | Ordered initialization, lvalue location temporaries, native layout/limits, resource controls, recovery reporting, ADR-038 |
 | Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
-| Specification | Draft v1.0 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-092 (mixed accepted/pending status per ADR) | `docs/adr/` |
+| Specification | Draft v1.1 (implemented subset documented) | `docs/specification/` |
+| ADRs | ADR-001 … ADR-101 (mixed accepted/pending status per ADR) | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
-Quality gates — all passing locally at the DO020 implementation head:
+Quality gates — all passing locally at the DO021 implementation head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  627 tests PASS
+cargo test --workspace                                  636 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
 Test detail: 38 CLI integration, 11 CLI unit, 8 modular audit, 1 C17
-reference, 10 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
-8 file-resource, 1 file-runtime fault, 1 collection fault, 1 extended-memory
-fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
-134 native execution, 42 codegen unit, 12 diagnostics unit, 80 lexer unit,
-5 lexer parity, 50 parser unit, 9 parser bilingual parity, 194 semantic unit,
-10 type-table unit.
+reference test (24 reference programs), 10 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
+8 file-resource, 5 dynamic-string integration, 1 string-runtime fault,
+1 file-runtime fault, 1 collection fault, 1 extended-memory fault, 2
+memory-module contract, 1 memory-runtime fault, 1 linked-list fault, 134 native
+execution, 42 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity,
+50 parser unit, 9 parser bilingual parity, 196 semantic unit, 10 type-table
+unit. Documentation entries: 40.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -234,6 +239,28 @@ fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
   Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
+
+### DO021 — Dynamic strings and ownership foundations (2026-12-13)
+
+- Ratified the DO020 file API and corrected eight independent audit findings:
+  fatal resource invariants, authoritative reset validation, output-pointer
+  parentheses, write-progress bounds, close-failure accounting, Windows
+  existence and baseline benchmarks.
+- Added `elib.string` with `TexteDynamique`/`DynamicString`, allocation-free
+  creation, append, byte length/capacity, reserve, clear, free, comparison and
+  direct display.
+- Enforced non-copyable ownership, non-owning `Pointer<DynamicString>` mutation,
+  identifier-only queries/display and rejection of aggregate/nested/return
+  ownership escapes.
+- Reused recoverable memory allocation cores and registry; allocation failure
+  preserves content, length, capacity and allocation identity.
+- Preserved UTF-8 validity and embedded NUL bytes; added checked growth and
+  deterministic allocation/registry/capacity fault tests.
+- Added French/English/mixed/reverse and C17 dynamic-string references,
+  sanitizer coverage, executable documentation and beginner/borrowed-view
+  architecture records.
+- Gates: 636 tests, fmt, clippy, build and sanitizers locally; exact-commit CI
+  evidence is recorded in the DO021 technical report.
 
 ### DO020 — Native file resources and ownership foundations (2026-12-13)
 
@@ -713,7 +740,7 @@ main native/library limitations. Remaining OQs stay open.
 
 | ID | Question | Blocks |
 |---|---|---|
-| OQ-01 | `string`/`texte` representation: approved immutable UTF-8 with explicit length; dynamic ownership/lifetime pending. | Dynamic strings, codegen |
+| OQ-01 | `string`/`texte` representation: immutable UTF-8 with explicit length is preserved; owned `DynamicString` create/append/length/capacity/reserve/clear/free/compare/display is implemented in DO021. Borrowed views, runtime concatenation, formatting and Unicode indexing remain pending. | Implemented subset / views milestone |
 | OQ-02 | Numeric widths/overflow: fixed widths + checked constants and runtime helpers implemented; wrapping operators remain future work. | Wrapping operators |
 | OQ-03 | Approve or amend ADR-009 lexical defaults (comments, escapes, char literals). | Lexical stability |
 | OQ-04 | Missing-directive recovery: is English fallback acceptable for diagnostics, or should compilation stop at the directive? | Error recovery policy |
@@ -796,9 +823,9 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Independent review of DO020 audit corrections, opaque resource identity,
-   ownership/lifetime restrictions, typed modes/statuses and the shared runtime.
-2. Verify tri-platform CI on the DO020 gate, report and final evidence commits.
+1. Independent review of DO021 audit corrections, owned dynamic-string
+   ownership, UTF-8/NUL behavior, capacity/allocation failures and display.
+2. Verify tri-platform CI on the DO021 gate, report and final evidence commits.
    No merge has been performed.
 3. Review/merge only after independent verification and explicit owner
    authorization; retarget each stacked branch in order and re-run CI.
@@ -806,7 +833,7 @@ main native/library limitations. Remaining OQs stay open.
 5. Obtain owner decisions for remaining deferrals: advanced file resources,
    path reading, standard input, pointer/default initialization and pointer
    arithmetic.
-6. Resolve remaining gated items: dynamic strings (OQ-01), general include
+6. Resolve remaining gated items: borrowed text views/runtime concatenation (OQ-01), general include
    resolution (OQ-13/30), advanced file resources/reading and standard input
    (OQ-27), pointer arithmetic/casts (OQ-16), overloads (OQ-28), switch
    statements and package metadata.

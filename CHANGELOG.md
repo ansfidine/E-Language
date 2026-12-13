@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 021 (dynamic strings and ownership foundations)
+
+### Added
+
+- `elib.string` with `TexteDynamique`/`DynamicString`, French `texte.eh` and
+  English `string.eh`.
+- Allocation-free `StringCreate`, exact-byte `StringAppend`, byte
+  `StringLength`/`StringCapacity`, checked `StringReserve`, capacity-retaining
+  `StringClear`, explicit `StringFree`, length-aware `StringCompare` and direct
+  owned-text display.
+- UTF-8 validation, embedded-NUL preservation, checked geometric growth,
+  recoverable allocation failures, stale-identity validation and debug leak
+  reporting through the shared memory runtime.
+- Compiler ownership restrictions for dynamic strings, non-owning
+  `Pointer<DynamicString>` mutation, identifier-only queries and display.
+- French, English, mixed/reverse and traditional C17 dynamic-string references,
+  sanitizer coverage and executable documentation.
+- Beginner/advanced library architecture, borrowed-view research and future
+  input/file-reading integration proposals.
+
+### Fixed
+
+- DO020 public file API ratified by the owner; historical approval bypass
+  recorded rather than rewritten.
+- Corrupted/stale file resource invariants are controlled fatal diagnostics;
+  reset descriptors use one authoritative validator.
+- Parenthesized member/index output addresses no longer bypass restrictions.
+- Native write progress is checked against chunk/remaining bounds.
+- Close failure distinguishes resolved closure from unresolved ownership.
+- Windows existence follows the resolved target with directory support.
+- DO019/DO020 benchmark baselines reconstructed without worktrees.
+
+### Verified
+
+- 636 tests pass, including 134 native, 5 dynamic-string integration, 1 string
+  runtime fault, 10 documentation tests and 24 C17 reference programs; formatting,
+  clippy, build and sanitizers pass locally.
+- Exact-commit gate and report CI evidence is recorded in the DO021 technical
+  report.
+
 ## [Unreleased] — Development Order 020 (native file resources and ownership foundations)
 
 ### Added

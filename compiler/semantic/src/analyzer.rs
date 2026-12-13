@@ -32,6 +32,7 @@ use crate::messages::{
     CollectionProblem, LoopControl, MemoryProblem, PointerProblem, SemanticMessage, TypeContext,
 };
 use crate::prelude::PRELUDE_EXPORTS;
+use crate::string;
 use crate::symbols::{ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable};
 
 /// Conservative semantic expression-recursion limit. The CLI also uses a
@@ -253,6 +254,7 @@ struct Analyzer {
     memory_module: bool,
     collection_module: bool,
     file_module: bool,
+    string_module: bool,
 }
 
 impl Analyzer {
@@ -304,6 +306,7 @@ impl Analyzer {
             memory_module: false,
             collection_module: false,
             file_module: false,
+            string_module: false,
         }
     }
 
@@ -459,6 +462,7 @@ impl Analyzer {
         self.memory_module = false;
         self.collection_module = false;
         self.file_module = false;
+        self.string_module = false;
         self.header_declaration_context = false;
         self.prepare_structure_imports(module);
 
@@ -531,6 +535,9 @@ impl Analyzer {
                     crate::standard_modules::StandardModule::File => {
                         self.process_file_include(include, standard);
                     }
+                    crate::standard_modules::StandardModule::String => {
+                        self.process_string_include(include, standard);
+                    }
                 }
             } else {
                 self.includes.push(HirInclude {
@@ -582,6 +589,40 @@ impl Analyzer {
                 Some(ty),
             );
         }
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
+        }
+    }
+
+    fn process_string_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        let expected_header = match self.language() {
+            LanguageMode::French => standard.french_header(),
+            LanguageMode::English => standard.english_header(),
+        };
+        if include.path != expected_header {
+            self.report(
+                SemanticMessage::StringHeaderLanguageMismatch {
+                    path: include.path.clone(),
+                    expected: expected_header.to_string(),
+                },
+                include.span,
+            );
+        }
+        if self.string_module {
+            return;
+        }
+        self.string_module = true;
         if !self
             .modules
             .iter()
@@ -806,6 +847,22 @@ impl Analyzer {
                 param_types.push(self.types.error());
                 continue;
             }
+            if self.types.is_dynamic_string(ty) {
+                self.report(SemanticMessage::StringResourceCopyForbidden, param.ty.span);
+                param_types.push(self.types.error());
+                continue;
+            }
+            if self.types.contains_dynamic_string_reference(ty)
+                && self.types.pointer_target(ty) != Some(self.types.dynamic_string())
+            {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::StringPointerPosition { type_name },
+                    param.ty.span,
+                );
+                param_types.push(self.types.error());
+                continue;
+            }
             if self.types.contains_file_reference(ty)
                 && self.types.pointer_target(ty) != Some(self.types.file())
             {
@@ -831,6 +888,15 @@ impl Analyzer {
         if self.types.is_file(return_type) || self.types.contains_file_reference(return_type) {
             self.report(
                 SemanticMessage::FileResourceReturnForbidden,
+                return_type_span,
+            );
+            return_type = self.types.error();
+        }
+        if self.types.is_dynamic_string(return_type)
+            || self.types.contains_dynamic_string_reference(return_type)
+        {
+            self.report(
+                SemanticMessage::StringResourceReturnForbidden,
                 return_type_span,
             );
             return_type = self.types.error();
@@ -1323,6 +1389,24 @@ impl Analyzer {
                 invalid = true;
                 continue;
             }
+            if self.types.contains_dynamic_string(ty) {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::StringAggregatePosition { type_name },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
+            if self.types.contains_dynamic_string_reference(ty) {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::StringPointerPosition { type_name },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
             if self
                 .types
                 .pointer_target(ty)
@@ -1662,6 +1746,7 @@ impl Analyzer {
                 !self.types.contains_pointer(ty)
                     && !self.types.contains_dynamic_array(ty)
                     && !self.types.contains_file_reference(ty)
+                    && !self.types.contains_dynamic_string_reference(ty)
             }
             _ => false,
         }
@@ -1773,6 +1858,13 @@ impl Analyzer {
                 self.types.dynamic_array(element)
             }
             ast::TypeKind::Named(name) => {
+                if name == string::type_name(self.language()) {
+                    if !self.string_module {
+                        self.report(SemanticMessage::StringTypeRequiresModule, syntax.span);
+                        return self.types.error();
+                    }
+                    return self.types.dynamic_string();
+                }
                 if name == file::type_name(self.language())
                     || name == file::mode_type_name(self.language())
                     || name == file::status_type_name(self.language())
@@ -1916,6 +2008,9 @@ impl Analyzer {
                     let found = self.type_name(value.ty);
                     self.report(SemanticMessage::InvalidDisplayType { found }, value.span);
                 }
+                if self.types.is_dynamic_string(value.ty) && hir_identifier(&value).is_none() {
+                    self.report(SemanticMessage::StringQueryExpressionInvalid, value.span);
+                }
                 HirStmt::Display(value)
             }
             ast::Stmt::Return(ret) => {
@@ -1980,6 +2075,18 @@ impl Analyzer {
                 .unwrap_or(false)
         {
             self.report(SemanticMessage::FileResourceCopyForbidden, define.name_span);
+        }
+        if self.types.is_dynamic_string(ty)
+            && !define
+                .value
+                .as_ref()
+                .map(|value| is_string_create_expr(value, self.language()))
+                .unwrap_or(false)
+        {
+            self.report(
+                SemanticMessage::StringResourceCopyForbidden,
+                define.name_span,
+            );
         }
         if self.types.is_dynamic_array(ty) {
             let creation = match define.value.as_ref() {
@@ -2178,6 +2285,9 @@ impl Analyzer {
         let (target, target_ty) = self.check_assign_target(&assign.target, scope);
         if self.types.is_file(target_ty) {
             self.report(SemanticMessage::FileResourceCopyForbidden, assign.span);
+        }
+        if self.types.is_dynamic_string(target_ty) {
+            self.report(SemanticMessage::StringResourceCopyForbidden, assign.span);
         }
         if self.types.is_dynamic_array(target_ty) {
             self.report(SemanticMessage::DynamicArrayDescriptorCopy, assign.span);
@@ -2711,6 +2821,25 @@ impl Analyzer {
         {
             let type_name = self.type_name(ty);
             self.report(SemanticMessage::FilePointerPosition { type_name }, ty_span);
+            return self.types.error();
+        }
+        if self.types.contains_dynamic_string(ty) && !self.types.is_dynamic_string(ty) {
+            let type_name = self.type_name(ty);
+            self.report(
+                SemanticMessage::StringAggregatePosition { type_name },
+                ty_span,
+            );
+            return self.types.error();
+        }
+        if self.types.contains_dynamic_string_reference(ty)
+            && !self.types.is_dynamic_string(ty)
+            && self.types.pointer_target(ty) != Some(self.types.dynamic_string())
+        {
+            let type_name = self.type_name(ty);
+            self.report(
+                SemanticMessage::StringPointerPosition { type_name },
+                ty_span,
+            );
             return self.types.error();
         }
         if let Some(target) = self.types.pointer_target(ty) {
@@ -3752,6 +3881,9 @@ impl Analyzer {
         if let Some(operation) = file::operation(callee, self.language()) {
             return self.check_file_operation(operation, callee, args, span, scope);
         }
+        if let Some(operation) = string::operation(callee, self.language()) {
+            return self.check_string_operation(operation, callee, args, span, scope);
+        }
         if let Some(operation) = collection::operation(callee, self.language()) {
             return self.check_collection_call(operation, type_arguments, args, span, scope);
         }
@@ -4020,6 +4152,200 @@ impl Analyzer {
             ty: boolean,
             span,
         }
+    }
+
+    fn check_string_operation(
+        &mut self,
+        operation: string::StringOperation,
+        callee: &str,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if !self.string_module {
+            self.report(SemanticMessage::StringOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let expected = match operation {
+            string::StringOperation::Create => 0,
+            string::StringOperation::Append => 2,
+            string::StringOperation::Length | string::StringOperation::Capacity => 1,
+            string::StringOperation::Reserve => 2,
+            string::StringOperation::Clear | string::StringOperation::Free => 1,
+            string::StringOperation::Compare => 2,
+        };
+        if args.len() != expected {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let dynamic = self.types.dynamic_string();
+        let string_ty = self.types.primitive(Primitive::String);
+        let long = self.types.primitive(Primitive::Long);
+        let integer = self.types.primitive(Primitive::Integer);
+        let void = self.types.primitive(Primitive::Void);
+        match operation {
+            string::StringOperation::Create => HirExpr {
+                kind: HirExprKind::DynamicStringCreate,
+                ty: dynamic,
+                span,
+            },
+            string::StringOperation::Append => {
+                let Some(target) = self.check_dynamic_string_pointer(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let text = self.check_expr(&args[1], scope, Some(string_ty));
+                let text = self.coerce(text, string_ty, TypeContext::Argument, args[1].span());
+                if self.types.is_error(text.ty) {
+                    return self.error_expr(span);
+                }
+                HirExpr {
+                    kind: HirExprKind::DynamicStringAppend {
+                        string: Box::new(target),
+                        text: Box::new(text),
+                    },
+                    ty: self.types.primitive(Primitive::Boolean),
+                    span,
+                }
+            }
+            string::StringOperation::Length | string::StringOperation::Capacity => {
+                let Some(value) = self.check_dynamic_string_query(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let kind = if operation == string::StringOperation::Length {
+                    HirExprKind::DynamicStringLength {
+                        string: Box::new(value),
+                    }
+                } else {
+                    HirExprKind::DynamicStringCapacity {
+                        string: Box::new(value),
+                    }
+                };
+                HirExpr {
+                    kind,
+                    ty: long,
+                    span,
+                }
+            }
+            string::StringOperation::Reserve => {
+                let Some(target) = self.check_dynamic_string_pointer(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let requested = self.check_expr(&args[1], scope, Some(long));
+                let requested = self.coerce(requested, long, TypeContext::Argument, args[1].span());
+                if self.types.is_error(requested.ty) {
+                    return self.error_expr(span);
+                }
+                HirExpr {
+                    kind: HirExprKind::DynamicStringReserve {
+                        string: Box::new(target),
+                        requested: Box::new(requested),
+                    },
+                    ty: self.types.primitive(Primitive::Boolean),
+                    span,
+                }
+            }
+            string::StringOperation::Clear | string::StringOperation::Free => {
+                let Some(target) = self.check_dynamic_string_pointer(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let kind = if operation == string::StringOperation::Clear {
+                    HirExprKind::DynamicStringClear {
+                        string: Box::new(target),
+                    }
+                } else {
+                    HirExprKind::DynamicStringFree {
+                        string: Box::new(target),
+                    }
+                };
+                HirExpr {
+                    kind,
+                    ty: void,
+                    span,
+                }
+            }
+            string::StringOperation::Compare => {
+                let Some(left) = self.check_dynamic_string_query(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                let Some(right) = self.check_dynamic_string_query(&args[1], scope) else {
+                    return self.error_expr(span);
+                };
+                HirExpr {
+                    kind: HirExprKind::DynamicStringCompare {
+                        left: Box::new(left),
+                        right: Box::new(right),
+                    },
+                    ty: integer,
+                    span,
+                }
+            }
+        }
+    }
+
+    fn check_dynamic_string_pointer(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        if is_null_literal(argument) {
+            self.report(
+                SemanticMessage::StringOperationRequiresModule,
+                argument.span(),
+            );
+            return None;
+        }
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        let dynamic = self.types.dynamic_string();
+        if self.types.pointer_target(expression.ty) != Some(dynamic) {
+            self.report(
+                SemanticMessage::StringQueryExpressionInvalid,
+                argument.span(),
+            );
+            return None;
+        }
+        if !dynamic_string_pointer_valid(&expression, dynamic, &self.symbols) {
+            self.report(
+                SemanticMessage::StringQueryExpressionInvalid,
+                argument.span(),
+            );
+            return None;
+        }
+        Some(expression)
+    }
+
+    fn check_dynamic_string_query(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        if !self.types.is_dynamic_string(expression.ty) || hir_identifier(&expression).is_none() {
+            self.report(
+                SemanticMessage::StringQueryExpressionInvalid,
+                argument.span(),
+            );
+            return None;
+        }
+        Some(expression)
     }
 
     fn check_file_operation(
@@ -4837,6 +5163,7 @@ impl Analyzer {
             && !self.types.is_array(ty)
             && !self.types.contains_dynamic_array(ty)
             && !self.types.contains_file_reference(ty)
+            && !self.types.contains_dynamic_string_reference(ty)
             && self
                 .types
                 .native_layout(ty)
@@ -6861,6 +7188,7 @@ impl Analyzer {
                     | TypeKind::Boolean
                     | TypeKind::Character
                     | TypeKind::String
+                    | TypeKind::DynamicString
             )
         )
     }
@@ -6884,6 +7212,7 @@ impl Analyzer {
             Some(TypeKind::File) => file::type_name(self.language()).to_string(),
             Some(TypeKind::FileMode) => file::mode_type_name(self.language()).to_string(),
             Some(TypeKind::FileStatus) => file::status_type_name(self.language()).to_string(),
+            Some(TypeKind::DynamicString) => string::type_name(self.language()).to_string(),
             Some(TypeKind::Pointer(target)) => {
                 format!(
                     "{}<{}>",
@@ -7549,7 +7878,44 @@ fn scan_expression_direct_effects(
         }
         HirExprKind::FileInit
         | HirExprKind::FileModeConstant { .. }
-        | HirExprKind::FileStatusConstant { .. } => {}
+        | HirExprKind::FileStatusConstant { .. }
+        | HirExprKind::DynamicStringCreate => {}
+        HirExprKind::DynamicStringAppend { string, text } => {
+            scan_expression_direct_effects(
+                string,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(text, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::DynamicStringLength { string }
+        | HirExprKind::DynamicStringCapacity { string }
+        | HirExprKind::DynamicStringClear { string }
+        | HirExprKind::DynamicStringFree { string } => {
+            scan_expression_direct_effects(string, summary, on_call, function_symbols, pure_symbols)
+        }
+        HirExprKind::DynamicStringReserve { string, requested } => {
+            scan_expression_direct_effects(
+                string,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                requested,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirExprKind::DynamicStringCompare { left, right } => {
+            scan_expression_direct_effects(left, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(right, summary, on_call, function_symbols, pure_symbols);
+        }
         HirExprKind::FileOpen { resource, path, .. } => {
             scan_expression_direct_effects(
                 resource,
@@ -8024,6 +8390,26 @@ fn hir_identifier(expression: &HirExpr) -> Option<&HirExpr> {
     }
 }
 
+fn dynamic_string_pointer_valid(
+    expression: &HirExpr,
+    dynamic: TypeId,
+    symbols: &SymbolTable,
+) -> bool {
+    match &expression.kind {
+        HirExprKind::PointerAddress { operand } => {
+            operand.ty == dynamic && hir_identifier(operand).is_some()
+        }
+        HirExprKind::Identifier { symbol, .. } => symbol
+            .and_then(|symbol| symbols.symbol(symbol))
+            .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
+            .unwrap_or(false),
+        HirExprKind::Parenthesized { inner } => {
+            dynamic_string_pointer_valid(inner, dynamic, symbols)
+        }
+        _ => false,
+    }
+}
+
 fn file_output_pointer_valid(
     expression: &HirExpr,
     expected: TypeId,
@@ -8052,6 +8438,16 @@ fn file_resource_pointer_valid(expression: &HirExpr, file: TypeId, symbols: &Sym
             .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
             .unwrap_or(false),
         HirExprKind::Parenthesized { inner } => file_resource_pointer_valid(inner, file, symbols),
+        _ => false,
+    }
+}
+
+fn is_string_create_expr(expression: &ast::Expr, language: LanguageMode) -> bool {
+    match expression {
+        ast::Expr::Call { callee, .. } => {
+            string::operation(callee, language) == Some(string::StringOperation::Create)
+        }
+        ast::Expr::Parenthesized { inner, .. } => is_string_create_expr(inner, language),
         _ => false,
     }
 }
@@ -8176,7 +8572,26 @@ fn expression_may_mutate_collection(
         }
         HirExprKind::FileInit
         | HirExprKind::FileModeConstant { .. }
-        | HirExprKind::FileStatusConstant { .. } => false,
+        | HirExprKind::FileStatusConstant { .. }
+        | HirExprKind::DynamicStringCreate => false,
+        HirExprKind::DynamicStringAppend { string, text } => {
+            expression_may_mutate_collection(string, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(text, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicStringLength { string }
+        | HirExprKind::DynamicStringCapacity { string }
+        | HirExprKind::DynamicStringClear { string }
+        | HirExprKind::DynamicStringFree { string } => {
+            expression_may_mutate_collection(string, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicStringReserve { string, requested } => {
+            expression_may_mutate_collection(string, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(requested, effects, symbols, prelude_scope)
+        }
+        HirExprKind::DynamicStringCompare { left, right } => {
+            expression_may_mutate_collection(left, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(right, effects, symbols, prelude_scope)
+        }
         HirExprKind::FileOpen { resource, path, .. } => {
             expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
                 || expression_may_mutate_collection(path, effects, symbols, prelude_scope)
@@ -8877,7 +9292,80 @@ fn validate_expression_effects(
         }
         HirExprKind::FileInit
         | HirExprKind::FileModeConstant { .. }
-        | HirExprKind::FileStatusConstant { .. } => {}
+        | HirExprKind::FileStatusConstant { .. }
+        | HirExprKind::DynamicStringCreate => {}
+        HirExprKind::DynamicStringAppend { string, text } => {
+            validate_expression_effects(
+                string,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                text,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::DynamicStringLength { string }
+        | HirExprKind::DynamicStringCapacity { string }
+        | HirExprKind::DynamicStringClear { string }
+        | HirExprKind::DynamicStringFree { string } => validate_expression_effects(
+            string,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::DynamicStringReserve { string, requested } => {
+            validate_expression_effects(
+                string,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                requested,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::DynamicStringCompare { left, right } => {
+            validate_expression_effects(
+                left,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                right,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
         HirExprKind::FileOpen { resource, path, .. } => {
             validate_expression_effects(
                 resource,

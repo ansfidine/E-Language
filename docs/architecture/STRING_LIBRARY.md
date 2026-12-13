@@ -1,7 +1,8 @@
 # ELib String Library — `elib.string`
 
-**Status:** Architecture approved; exact public signatures are pending the
-focused DO021 owner checkpoint. No `elib.string` implementation is claimed yet.
+**Status:** Implemented in DO021 after explicit owner approval of the focused
+contract. `StringCreate`, append, length, capacity, reserve, clear, free,
+compare and direct display are available through `texte.eh`/`string.eh`.
 
 ## Module
 
@@ -44,7 +45,8 @@ immutable strings.
 | `TexteComparer` | `StringCompare` | `(DynamicString, DynamicString) -> integer` |
 
 The exact contract, query expression forms, comparison domain and edge cases
-are in `STRING_API_CONTRACT_DO021.md` and are not frozen until owner approval.
+are frozen in `STRING_API_CONTRACT_DO021.md` and were approved at the mandatory
+Gate B checkpoint.
 
 ## Representation and ownership
 
@@ -87,3 +89,19 @@ strings.
 Borrowed views, automatic conversions, runtime concatenation, Unicode indexing/
 grapheme segmentation, normalization, locale collation, formatting, file reading,
 standard input, FFI exposure and a stable external ABI.
+
+<!-- verified-example: string-en -->
+<!-- verified-example: string-fr -->
+<!-- verified-example: reserve-en -->
+<!-- verified-example: reserve-fr -->
+<!-- verified-example: compare-en -->
+<!-- verified-example: compare-fr -->
+<!-- verified-example: utf8-en -->
+<!-- verified-example: utf8-fr -->
+<!-- verified-example: nul-en -->
+<!-- verified-example: nul-fr -->
+<!-- verified-example: reset-en -->
+<!-- verified-example: reset-fr -->
+
+<!-- verified-example: combined-en -->
+<!-- verified-example: combined-fr -->

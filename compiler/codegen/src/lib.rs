@@ -31,6 +31,7 @@ use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
 use runtime::{
     collection_runtime, extended_memory_runtime, file_runtime, memory_runtime, runtime_preamble,
+    string_runtime,
 };
 
 /// Conservative cumulative local/temporary storage per generated function.
@@ -293,6 +294,7 @@ struct Generator<'a> {
     uses_memory: bool,
     uses_collection: bool,
     uses_file: bool,
+    uses_string: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -306,7 +308,13 @@ impl<'a> Generator<'a> {
             .modules
             .iter()
             .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL);
+        let uses_string = input
+            .program
+            .modules
+            .iter()
+            .any(|module| module.canonical == ec_semantic::STRING_MODULE_CANONICAL);
         let uses_memory = uses_collection
+            || uses_string
             || input
                 .program
                 .modules
@@ -325,7 +333,7 @@ impl<'a> Generator<'a> {
         ] {
             dependencies.insert(dependency);
         }
-        if uses_memory || uses_collection || uses_file {
+        if uses_memory || uses_collection || uses_file || uses_string {
             dependencies.insert("string.h");
         }
         Self {
@@ -338,6 +346,7 @@ impl<'a> Generator<'a> {
             uses_memory,
             uses_collection,
             uses_file,
+            uses_string,
         }
     }
 
@@ -413,6 +422,9 @@ impl<'a> Generator<'a> {
         if self.uses_memory {
             out.push_str(&memory_runtime(self.input.program.language))?;
             out.push_str(extended_memory_runtime())?;
+        }
+        if self.uses_string {
+            out.push_str(string_runtime())?;
         }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
@@ -814,6 +826,7 @@ impl<'a> Generator<'a> {
             Some(TypeKind::File) => "ec_file".to_string(),
             Some(TypeKind::FileMode) => "ec_file_mode".to_string(),
             Some(TypeKind::FileStatus) => "ec_file_status".to_string(),
+            Some(TypeKind::DynamicString) => "ec_dynamic_string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
             Some(TypeKind::Array(_, _)) => format!("ec_array_{}", ty.index()),
@@ -1428,6 +1441,15 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
     }
 
     fn lower_display(&mut self, expression: &HirExpr) -> Result<(), BackendError> {
+        if self.types.is_dynamic_string(expression.ty) {
+            let target = self.lower_lvalue(expression)?;
+            self.push_fmt_line(format_args!(
+                "ec_display_dynamic_string(&({target}), {}, {});",
+                c_source_literal(self.source.name()),
+                self.source.line_col(expression.span.start).0
+            ));
+            return Ok(());
+        }
         let value = self.lower_expr(expression)?;
         let helper = match self.types.kind(expression.ty) {
             Some(TypeKind::Byte) => "ec_display_u8",
@@ -1690,6 +1712,72 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             }),
             HirExprKind::FileStatusConstant { status } => {
                 Ok(file_status_macro(*status).to_string())
+            }
+            HirExprKind::DynamicStringCreate => Ok("ec_string_create()".to_string()),
+            HirExprKind::DynamicStringAppend { string, text } => {
+                let target = self.lower_expr(string)?;
+                let target = self.spill(target, string.ty)?;
+                let text_value = self.lower_expr(text)?;
+                let text_value = self.spill(text_value, text.ty)?;
+                Ok(format!(
+                    "ec_string_append({target}, {text_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringLength { string } => {
+                let target = self.lower_lvalue(string)?;
+                Ok(format!(
+                    "ec_string_length(&({target}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringCapacity { string } => {
+                let target = self.lower_lvalue(string)?;
+                Ok(format!(
+                    "ec_string_capacity(&({target}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringReserve { string, requested } => {
+                let target = self.lower_expr(string)?;
+                let target = self.spill(target, string.ty)?;
+                let requested_value = self.lower_expr(requested)?;
+                let requested_value = self.spill(requested_value, requested.ty)?;
+                Ok(format!(
+                    "ec_string_reserve({target}, {requested_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringClear { string } => {
+                let target = self.lower_expr(string)?;
+                let target = self.spill(target, string.ty)?;
+                Ok(format!(
+                    "ec_string_clear({target}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringFree { string } => {
+                let target = self.lower_expr(string)?;
+                let target = self.spill(target, string.ty)?;
+                Ok(format!(
+                    "ec_string_free({target}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringCompare { left, right } => {
+                let left_value = self.lower_lvalue(left)?;
+                let right_value = self.lower_lvalue(right)?;
+                Ok(format!(
+                    "ec_string_compare(&({left_value}), &({right_value}), {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
             }
             HirExprKind::DynamicArrayCreate { .. } => Ok("ec_dyn_create()".to_string()),
             HirExprKind::DynamicArrayLength { array } => {
@@ -1974,6 +2062,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             Some(TypeKind::File) => "File".to_string(),
             Some(TypeKind::FileMode) => "FileMode".to_string(),
             Some(TypeKind::FileStatus) => "FileStatus".to_string(),
+            Some(TypeKind::DynamicString) => "DynamicString".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Struct(id)) => self
                 .types

@@ -199,6 +199,8 @@ pub enum TypeKind {
     FileMode,
     /// Restricted file-operation status value.
     FileStatus,
+    /// Explicitly owned dynamic UTF-8 text descriptor.
+    DynamicString,
 }
 
 impl From<Primitive> for TypeKind {
@@ -246,6 +248,7 @@ impl TypeTable {
         kinds.push(TypeKind::File);
         kinds.push(TypeKind::FileMode);
         kinds.push(TypeKind::FileStatus);
+        kinds.push(TypeKind::DynamicString);
         Self {
             kinds,
             structures: Vec::new(),
@@ -275,6 +278,11 @@ impl TypeTable {
     /// Restricted file-status type.
     pub fn file_status(&self) -> TypeId {
         TypeId((Primitive::ALL.len() + 3) as u32)
+    }
+
+    /// Explicitly owned dynamic UTF-8 text type.
+    pub fn dynamic_string(&self) -> TypeId {
+        TypeId((Primitive::ALL.len() + 4) as u32)
     }
 
     /// Intern a pointer type; structurally equal pointers share one ID.
@@ -366,6 +374,51 @@ impl TypeTable {
             }
             match self.kind(current) {
                 Some(TypeKind::File) => return true,
+                Some(TypeKind::Pointer(target)) => {
+                    if include_pointers {
+                        stack.push(target);
+                    }
+                }
+                Some(TypeKind::Array(element, _)) | Some(TypeKind::DynamicArray(element)) => {
+                    stack.push(element)
+                }
+                Some(TypeKind::Struct(struct_id)) => {
+                    if let Some(structure) = self.structure_info(struct_id) {
+                        for field in &structure.fields {
+                            stack.push(field.ty);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether the type is explicitly owned dynamic text.
+    pub fn is_dynamic_string(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::DynamicString))
+    }
+
+    /// Whether a type stores a dynamic string by value anywhere.
+    pub fn contains_dynamic_string(&self, id: TypeId) -> bool {
+        self.contains_dynamic_string_inner(id, false)
+    }
+
+    /// Whether a type stores or points at dynamic text anywhere.
+    pub fn contains_dynamic_string_reference(&self, id: TypeId) -> bool {
+        self.contains_dynamic_string_inner(id, true)
+    }
+
+    fn contains_dynamic_string_inner(&self, id: TypeId, include_pointers: bool) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            match self.kind(current) {
+                Some(TypeKind::DynamicString) => return true,
                 Some(TypeKind::Pointer(target)) => {
                     if include_pointers {
                         stack.push(target);
@@ -602,6 +655,10 @@ impl TypeTable {
             TypeKind::FileMode | TypeKind::FileStatus => Some(NativeLayout {
                 size: 4,
                 alignment: 4,
+            }),
+            TypeKind::DynamicString => Some(NativeLayout {
+                size: 40,
+                alignment: 8,
             }),
             TypeKind::Void | TypeKind::Error => None,
             TypeKind::Array(element, length) => {
@@ -860,8 +917,10 @@ mod tests {
         assert_eq!(table.file().index(), 11);
         assert_eq!(table.file_mode().index(), 12);
         assert_eq!(table.file_status().index(), 13);
+        assert_eq!(table.dynamic_string().index(), 14);
         assert!(table.is_error(table.error()));
         assert!(table.is_file(table.file()));
+        assert!(table.is_dynamic_string(table.dynamic_string()));
     }
 
     #[test]

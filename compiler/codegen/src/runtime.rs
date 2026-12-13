@@ -44,6 +44,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_STALE_FILE_RESOURCE: return "identité de ressource fichier périmée ou incohérente";
         case EC_R_FILE_REGISTRY_FAILURE: return "invariant interne du registre de fichiers violé";
         case EC_R_FILE_PROGRESS: return "progression d'écriture native impossible";
+        case EC_R_INVALID_DYNAMIC_STRING: return "descripteur de texte dynamique invalide ou corrompu";
+        case EC_R_STALE_DYNAMIC_STRING: return "identité de stockage de texte dynamique périmée";
+        case EC_R_STRING_REGISTRY_FAILURE: return "invariant interne du registre de textes violé";
+        case EC_R_INVALID_STRING_STATE: return "longueur ou capacité de texte dynamique invalide";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -77,6 +81,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_STALE_FILE_RESOURCE: return "stale or inconsistent file resource identity";
         case EC_R_FILE_REGISTRY_FAILURE: return "internal file registry invariant failure";
         case EC_R_FILE_PROGRESS: return "impossible native write progress";
+        case EC_R_INVALID_DYNAMIC_STRING: return "invalid or corrupted dynamic-string descriptor";
+        case EC_R_STALE_DYNAMIC_STRING: return "stale dynamic-string storage identity";
+        case EC_R_STRING_REGISTRY_FAILURE: return "internal dynamic-string registry invariant failure";
+        case EC_R_INVALID_STRING_STATE: return "invalid dynamic-string length or capacity state";
         default: return "unknown runtime error";
 "#
         }
@@ -200,7 +208,11 @@ enum {
     EC_R_INVALID_FILE_RESOURCE,
     EC_R_STALE_FILE_RESOURCE,
     EC_R_FILE_REGISTRY_FAILURE,
-    EC_R_FILE_PROGRESS
+    EC_R_FILE_PROGRESS,
+    EC_R_INVALID_DYNAMIC_STRING,
+    EC_R_STALE_DYNAMIC_STRING,
+    EC_R_STRING_REGISTRY_FAILURE,
+    EC_R_INVALID_STRING_STATE
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -234,6 +246,10 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_STALE_FILE_RESOURCE: return "E-R0027";
         case EC_R_FILE_REGISTRY_FAILURE: return "E-R0028";
         case EC_R_FILE_PROGRESS: return "E-R0029";
+        case EC_R_INVALID_DYNAMIC_STRING: return "E-R0030";
+        case EC_R_STALE_DYNAMIC_STRING: return "E-R0031";
+        case EC_R_STRING_REGISTRY_FAILURE: return "E-R0032";
+        case EC_R_INVALID_STRING_STATE: return "E-R0033";
         default: return "E-R9999";
     }
 }
@@ -1770,6 +1786,423 @@ EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
     status = ec_file_write(&resource, content, &completed, file, line);
     ec_file_status close_status = ec_file_close(&resource, file, line);
     return status == EC_FILE_STATUS_SUCCESS && close_status == EC_FILE_STATUS_SUCCESS;
+}
+"#
+}
+
+/// DO021 owned dynamic UTF-8 text runtime. Emitted only when `elib.string` is
+/// imported; storage uses the shared memory runtime's recoverable allocation
+/// cores and registry.
+pub(crate) fn string_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: owned dynamic UTF-8 strings --- */
+
+#define EC_STRING_MAGIC UINT32_C(0x45435354)
+#define EC_STRING_STATE_VALID 0
+#define EC_STRING_STORAGE_TAG UINT64_C(0xFFFFFFFFFFF00001)
+
+typedef struct {
+    uint32_t magic;
+    uint32_t state;
+    uint64_t allocation_identity;
+    int64_t length;
+    int64_t capacity;
+    char *storage;
+} ec_dynamic_string;
+
+_Static_assert(sizeof(ec_dynamic_string) == 40, "EC dynamic-string ABI mismatch");
+_Static_assert(_Alignof(ec_dynamic_string) == 8, "EC dynamic-string alignment mismatch");
+_Static_assert(offsetof(ec_dynamic_string, length) == 16,
+               "EC dynamic-string length offset mismatch");
+_Static_assert(offsetof(ec_dynamic_string, capacity) == 24,
+               "EC dynamic-string capacity offset mismatch");
+_Static_assert(offsetof(ec_dynamic_string, storage) == 32,
+               "EC dynamic-string storage offset mismatch");
+
+typedef struct {
+    uint64_t identity;
+    char *base;
+    int64_t capacity;
+    const ec_dynamic_string *owner;
+} ec_string_record;
+
+static ec_string_record *ec_string_records = NULL;
+static size_t ec_string_record_capacity = 0;
+static size_t ec_string_record_count = 0;
+static uint64_t ec_string_next_identity = 1;
+
+#if defined(EC_STRING_TEST_FAULTS) && EC_STRING_TEST_FAULTS
+static int ec_string_test_fail_registry = 0;
+static int ec_string_test_fail_alloc = 0;
+static int ec_string_test_fail_realloc = 0;
+static int ec_string_test_capacity_overflow = 0;
+
+EC_RUNTIME_FN void ec_string_test_fail_registry_next(void) { ec_string_test_fail_registry = 1; }
+EC_RUNTIME_FN void ec_string_test_fail_alloc_next(void) { ec_string_test_fail_alloc = 1; }
+EC_RUNTIME_FN void ec_string_test_fail_realloc_next(void) { ec_string_test_fail_realloc = 1; }
+EC_RUNTIME_FN void ec_string_test_capacity_overflow_next(void) {
+    ec_string_test_capacity_overflow = 1;
+}
+EC_RUNTIME_FN size_t ec_string_test_active_count(void) { return ec_string_record_count; }
+EC_RUNTIME_FN size_t ec_string_test_registry_capacity(void) { return ec_string_record_capacity; }
+EC_RUNTIME_FN void ec_string_test_reset(void) {
+    ec_string_test_fail_registry = 0;
+    ec_string_test_fail_alloc = 0;
+    ec_string_test_fail_realloc = 0;
+    ec_string_test_capacity_overflow = 0;
+}
+#endif
+
+EC_RUNTIME_FN int ec_string_valid_utf8(const char *data, size_t length) {
+    size_t index = 0;
+    while (index < length) {
+        unsigned char first = (unsigned char)data[index];
+        if (first < 0x80) {
+            index++;
+        } else if (first >= 0xC2 && first <= 0xDF) {
+            if (index + 1 >= length) return 0;
+            if (((unsigned char)data[index + 1] & 0xC0) != 0x80) return 0;
+            index += 2;
+        } else if (first == 0xE0) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if (second < 0xA0 || second > 0xBF || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first >= 0xE1 && first <= 0xEC) {
+            if (index + 2 >= length) return 0;
+            if ((((unsigned char)data[index + 1]) & 0xC0) != 0x80 ||
+                (((unsigned char)data[index + 2]) & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first == 0xED) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if (second < 0x80 || second > 0x9F || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first >= 0xEE && first <= 0xEF) {
+            if (index + 2 >= length) return 0;
+            if ((((unsigned char)data[index + 1]) & 0xC0) != 0x80 ||
+                (((unsigned char)data[index + 2]) & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first == 0xF0) {
+            if (index + 3 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            unsigned char fourth = (unsigned char)data[index + 3];
+            if (second < 0x90 || second > 0xBF ||
+                (third & 0xC0) != 0x80 || (fourth & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else if (first >= 0xF1 && first <= 0xF3) {
+            if (index + 3 >= length) return 0;
+            if ((((unsigned char)data[index + 1]) & 0xC0) != 0x80 ||
+                (((unsigned char)data[index + 2]) & 0xC0) != 0x80 ||
+                (((unsigned char)data[index + 3]) & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else if (first == 0xF4) {
+            if (index + 3 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            unsigned char fourth = (unsigned char)data[index + 3];
+            if (second < 0x80 || second > 0x8F ||
+                (third & 0xC0) != 0x80 || (fourth & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+EC_RUNTIME_FN ec_dynamic_string ec_string_create(void) {
+    ec_dynamic_string value;
+    value.magic = EC_STRING_MAGIC;
+    value.state = EC_STRING_STATE_VALID;
+    value.allocation_identity = 0;
+    value.length = 0;
+    value.capacity = 0;
+    value.storage = NULL;
+    return value;
+}
+
+EC_RUNTIME_FN int ec_string_registry_prepare(void) {
+#if defined(EC_STRING_TEST_FAULTS) && EC_STRING_TEST_FAULTS
+    if (ec_string_test_fail_registry) {
+        ec_string_test_fail_registry = 0;
+        return 0;
+    }
+#endif
+    if (ec_string_record_count < ec_string_record_capacity) return 1;
+    size_t new_capacity = ec_string_record_capacity == 0 ? 4 : ec_string_record_capacity * 2;
+    if (new_capacity < ec_string_record_capacity) return 0;
+    if (new_capacity > SIZE_MAX / sizeof(ec_string_record)) return 0;
+    ec_string_record *records = (ec_string_record *)realloc(
+        ec_string_records, new_capacity * sizeof(ec_string_record));
+    if (records == NULL) return 0;
+    ec_string_records = records;
+    ec_string_record_capacity = new_capacity;
+    return 1;
+}
+
+EC_RUNTIME_FN ec_string_record *ec_string_registry_find(uint64_t identity) {
+    for (size_t index = 0; index < ec_string_record_count; index++) {
+        if (ec_string_records[index].identity == identity) {
+            return &ec_string_records[index];
+        }
+    }
+    return NULL;
+}
+
+EC_RUNTIME_FN int ec_string_registry_insert(char *base, int64_t capacity,
+                                            const ec_dynamic_string *owner,
+                                            uint64_t *identity_out) {
+    if (!ec_string_registry_prepare()) return 0;
+    if (ec_string_next_identity == 0) return 0;
+    uint64_t identity = ec_string_next_identity++;
+    ec_string_records[ec_string_record_count].identity = identity;
+    ec_string_records[ec_string_record_count].base = base;
+    ec_string_records[ec_string_record_count].capacity = capacity;
+    ec_string_records[ec_string_record_count].owner = owner;
+    ec_string_record_count++;
+    *identity_out = identity;
+    return 1;
+}
+
+EC_RUNTIME_FN void ec_string_registry_update(uint64_t identity, char *base,
+                                             int64_t capacity,
+                                             const ec_dynamic_string *owner) {
+    ec_string_record *record = ec_string_registry_find(identity);
+    if (record == NULL) {
+        ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, "string", 0);
+    }
+    record->base = base;
+    record->capacity = capacity;
+    record->owner = owner;
+}
+
+EC_RUNTIME_FN void ec_string_registry_remove(uint64_t identity) {
+    for (size_t index = 0; index < ec_string_record_count; index++) {
+        if (ec_string_records[index].identity == identity) {
+            ec_string_records[index] = ec_string_records[ec_string_record_count - 1];
+            ec_string_record_count--;
+            return;
+        }
+    }
+    ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, "string", 0);
+}
+
+EC_RUNTIME_FN void ec_string_validate(const ec_dynamic_string *value,
+                                      const char *file, int line) {
+    if (value == NULL) {
+        ec_runtime_fail(EC_R_NULL_DEREFERENCE, file, line);
+    }
+    if (value->magic != EC_STRING_MAGIC || value->state != EC_STRING_STATE_VALID) {
+        ec_runtime_fail(EC_R_INVALID_DYNAMIC_STRING, file, line);
+    }
+    if (value->length < 0 || value->capacity < 0 ||
+        value->length > value->capacity) {
+        ec_runtime_fail(EC_R_INVALID_STRING_STATE, file, line);
+    }
+    if (value->capacity == 0) {
+        if (value->storage != NULL || value->allocation_identity != 0) {
+            ec_runtime_fail(EC_R_INVALID_STRING_STATE, file, line);
+        }
+        return;
+    }
+    if (value->storage == NULL || value->allocation_identity == 0) {
+        ec_runtime_fail(EC_R_INVALID_STRING_STATE, file, line);
+    }
+    const ec_string_record *record =
+        ec_string_registry_find(value->allocation_identity);
+    if (record == NULL || record->base != value->storage ||
+        record->capacity != value->capacity) {
+        ec_runtime_fail(EC_R_STALE_DYNAMIC_STRING, file, line);
+    }
+}
+
+EC_RUNTIME_FN void ec_string_validate_owner(const ec_dynamic_string *value,
+                                            const char *file, int line) {
+    ec_string_validate(value, file, line);
+    if (value->allocation_identity == 0) return;
+    ec_string_record *record = ec_string_registry_find(value->allocation_identity);
+    if (record == NULL) {
+        ec_runtime_fail(EC_R_STALE_DYNAMIC_STRING, file, line);
+    }
+    if (record->owner == NULL) {
+        record->owner = value;
+    } else if (record->owner != value) {
+        ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, file, line);
+    }
+}
+
+EC_RUNTIME_FN int ec_string_grow(ec_dynamic_string *value, int64_t requested,
+                                 const char *file, int line) {
+    if (requested < 0 || requested <= value->capacity) return 1;
+    int64_t new_capacity = value->capacity;
+    int64_t doubled = value->capacity > INT64_MAX / 2
+                          ? INT64_MAX
+                          : value->capacity * 2;
+    if (doubled > new_capacity) new_capacity = doubled;
+    if (requested > new_capacity) new_capacity = requested;
+    if (new_capacity < requested || new_capacity >= INT64_MAX) return 0;
+    size_t allocation_size = (size_t)new_capacity + 1;
+    if (allocation_size <= (size_t)new_capacity) return 0;
+
+#if defined(EC_STRING_TEST_FAULTS) && EC_STRING_TEST_FAULTS
+    if (value->storage == NULL && ec_string_test_fail_alloc) {
+        ec_string_test_fail_alloc = 0;
+        return 0;
+    }
+    if (value->storage != NULL && ec_string_test_fail_realloc) {
+        ec_string_test_fail_realloc = 0;
+        return 0;
+    }
+#endif
+
+    char *resized = NULL;
+    int result;
+    if (value->storage == NULL) {
+        if (!ec_string_registry_prepare()) return 0;
+        result = ec_memory_allocate_core((int64_t)allocation_size, 1, 1,
+                                         EC_STRING_STORAGE_TAG,
+                                         "DynamicString storage", file, line,
+                                         (void **)&resized);
+        if (result != EC_MEMORY_RESULT_OK || resized == NULL) return 0;
+        uint64_t identity = 0;
+        if (!ec_string_registry_insert(resized, new_capacity, value, &identity)) {
+            ec_memory_free(resized, EC_STRING_STORAGE_TAG, file, line);
+            return 0;
+        }
+        value->storage = resized;
+        value->allocation_identity = identity;
+        value->capacity = new_capacity;
+        value->storage[0] = '\0';
+        return 1;
+    }
+
+    result = ec_memory_reallocate_core(value->storage, (int64_t)allocation_size,
+                                       1, 1, EC_STRING_STORAGE_TAG,
+                                       "DynamicString storage", file, line,
+                                       (void **)&resized);
+    if (result != EC_MEMORY_RESULT_OK || resized == NULL) return 0;
+    value->storage = resized;
+    value->capacity = new_capacity;
+    ec_string_registry_update(value->allocation_identity, resized, new_capacity,
+                              value);
+    value->storage[value->length] = '\0';
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_string_append(ec_dynamic_string *value, ec_string text,
+                                   const char *file, int line) {
+    ec_string_validate_owner(value, file, line);
+    if (text.length > 0 && text.data == NULL) return 0;
+    if (text.length > 0 && !ec_string_valid_utf8(text.data, text.length)) return 0;
+    if (value->storage != NULL && text.length > 0) {
+        uintptr_t source = (uintptr_t)text.data;
+        uintptr_t base = (uintptr_t)value->storage;
+        uintptr_t limit = base + (uintptr_t)(value->capacity + 1);
+        if (source >= base && source < limit) return 0;
+    }
+    if (value->length > (int64_t)(INT64_MAX - 1) ||
+        text.length > (size_t)(INT64_MAX - 1 - value->length)) {
+        return 0;
+    }
+    int64_t required = value->length + (int64_t)text.length;
+    if (required >= INT64_MAX) return 0;
+    if (!ec_string_grow(value, required, file, line)) return 0;
+    if (text.length > 0) {
+        memcpy(value->storage + value->length, text.data, text.length);
+    }
+    value->length = required;
+    if (value->storage != NULL) {
+        value->storage[value->length] = '\0';
+    }
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_string_reserve(ec_dynamic_string *value, int64_t requested,
+                                    const char *file, int line) {
+    ec_string_validate_owner(value, file, line);
+    if (requested < 0) return 0;
+#if defined(EC_STRING_TEST_FAULTS) && EC_STRING_TEST_FAULTS
+    if (ec_string_test_capacity_overflow) {
+        ec_string_test_capacity_overflow = 0;
+        return 0;
+    }
+#endif
+    return ec_string_grow(value, requested, file, line);
+}
+
+EC_RUNTIME_FN int64_t ec_string_length(const ec_dynamic_string *value,
+                                       const char *file, int line) {
+    ec_string_validate(value, file, line);
+    return value->length;
+}
+
+EC_RUNTIME_FN int64_t ec_string_capacity(const ec_dynamic_string *value,
+                                         const char *file, int line) {
+    ec_string_validate(value, file, line);
+    return value->capacity;
+}
+
+EC_RUNTIME_FN void ec_string_clear(ec_dynamic_string *value,
+                                   const char *file, int line) {
+    ec_string_validate_owner(value, file, line);
+    value->length = 0;
+    if (value->storage != NULL) value->storage[0] = '\0';
+}
+
+EC_RUNTIME_FN void ec_string_free(ec_dynamic_string *value,
+                                  const char *file, int line) {
+    ec_string_validate_owner(value, file, line);
+    if (value->allocation_identity == 0) {
+        value->length = 0;
+        value->capacity = 0;
+        value->storage = NULL;
+        return;
+    }
+    uint64_t identity = value->allocation_identity;
+    char *storage = value->storage;
+    ec_string_registry_remove(identity);
+    ec_memory_free(storage, EC_STRING_STORAGE_TAG, file, line);
+    value->allocation_identity = 0;
+    value->length = 0;
+    value->capacity = 0;
+    value->storage = NULL;
+}
+
+EC_RUNTIME_FN int ec_string_valid_compare(const ec_dynamic_string *left,
+                                          const ec_dynamic_string *right,
+                                          const char *file, int line) {
+    ec_string_validate(left, file, line);
+    ec_string_validate(right, file, line);
+    size_t common = (size_t)(left->length < right->length ? left->length
+                                                          : right->length);
+    for (size_t index = 0; index < common; index++) {
+        unsigned char lhs = (unsigned char)left->storage[index];
+        unsigned char rhs = (unsigned char)right->storage[index];
+        if (lhs < rhs) return -1;
+        if (lhs > rhs) return 1;
+    }
+    if (left->length < right->length) return -1;
+    if (left->length > right->length) return 1;
+    return 0;
+}
+
+EC_RUNTIME_FN int32_t ec_string_compare(const ec_dynamic_string *left,
+                                        const ec_dynamic_string *right,
+                                        const char *file, int line) {
+    return (int32_t)ec_string_valid_compare(left, right, file, line);
+}
+
+EC_RUNTIME_FN void ec_display_dynamic_string(const ec_dynamic_string *value,
+                                             const char *file, int line) {
+    ec_string_validate(value, file, line);
+    ec_string view;
+    view.data = value->storage != NULL ? value->storage : "";
+    view.length = (size_t)value->length;
+    ec_display_string(view);
 }
 "#
 }

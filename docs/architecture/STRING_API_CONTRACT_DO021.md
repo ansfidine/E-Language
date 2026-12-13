@@ -1,10 +1,8 @@
 # DO021 Focused Dynamic-String API Contract
 
-**Status:** PENDING explicit project-owner approval. This document is the
-mandatory Gate B decision package. The eight operation names and architecture
-are approved; the exact signatures, query expression forms, comparison domain
-and edge-case behavior below remain candidates and MUST NOT be implemented as a
-permanent public API before approval.
+**Status:** APPROVED by the project owner in Development Order 021. The exact
+signatures, query expression forms, owned-vs-owned comparison domain, display
+form and edge-case decisions below are frozen for DO021 implementation.
 
 ## Module
 
@@ -232,9 +230,11 @@ FFI, package/OOP features.
 
 ## Approval record
 
-- [ ] Owner approves all candidate signatures and edge-case decisions above.
-- [ ] Owner approves the comparison operand restriction to owned-vs-owned.
-- [ ] Owner approves direct display of a `DynamicString` identifier.
-- [ ] Owner approves fatal codes `E-R0030`–`E-R0033`.
+- [x] Owner approves all candidate signatures and edge-case decisions above.
+- [x] Owner approves the comparison operand restriction to owned-vs-owned.
+- [x] Owner approves direct display of a `DynamicString` identifier.
+- [x] Owner approves fatal codes `E-R0030`–`E-R0033`.
 
-Until checked, Gate C/D implementation of permanent public operations is blocked.
+Approval basis: Development Order 021, owner answer to the focused Gate B
+decision package. The implementation must follow this contract; later changes
+require a new explicit checkpoint.

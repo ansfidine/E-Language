@@ -20,6 +20,7 @@ mod messages;
 pub mod module_messages;
 mod prelude;
 mod standard_modules;
+pub mod string;
 mod symbols;
 
 #[cfg(test)]
@@ -50,7 +51,8 @@ pub use memory::{
     MEMORY_IMPLEMENTATION_KIND, MEMORY_MODULE_CANONICAL, MEMORY_MODULE_VERSION,
     MEMORY_MOVE_ENGLISH, MEMORY_MOVE_FRENCH, MEMORY_REALLOCATE_ENGLISH, MEMORY_REALLOCATE_FRENCH,
     MEMORY_REQUIRES_NATIVE_RUNTIME, MEMORY_SHARED_IMPLEMENTATION, MEMORY_SIZE_ENGLISH,
-    MEMORY_SIZE_FRENCH,
+    MEMORY_SIZE_FRENCH, STRING_HEADER_ENGLISH, STRING_HEADER_FRENCH, STRING_MODULE_CANONICAL,
+    STRING_TYPE_ENGLISH, STRING_TYPE_FRENCH,
 };
 pub use prelude::{validate_prelude, PreludeExport, PRELUDE_EXPORTS};
 pub use standard_modules::{resolve as resolve_standard_module, StandardModule};

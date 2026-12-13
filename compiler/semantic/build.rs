@@ -21,6 +21,7 @@ fn main() {
         "../../elib/memory/module.toml",
         "../../elib/collection/module.toml",
         "../../elib/file/module.toml",
+        "../../elib/string/module.toml",
     ] {
         let path = manifest.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());
@@ -45,6 +46,10 @@ fn main() {
         .iter()
         .find(|module| module.canonical == "elib.file")
         .expect("elib.file metadata");
+    let string = modules
+        .iter()
+        .find(|module| module.canonical == "elib.string")
+        .expect("elib.string metadata");
 
     let mut generated = String::new();
     generated.push_str("// Generated from elib/*/module.toml. Do not edit.\n\n");
@@ -245,6 +250,26 @@ fn main() {
     generated.push_str(&format!(
         "pub const FILE_TYPE_ENGLISH: &str = {:?};\n",
         file.english_type.as_deref().expect("file English type")
+    ));
+    generated.push_str(&format!(
+        "pub const STRING_MODULE_CANONICAL: &str = {:?};\n",
+        string.canonical
+    ));
+    generated.push_str(&format!(
+        "pub const STRING_HEADER_FRENCH: &str = {:?};\n",
+        string.french_header
+    ));
+    generated.push_str(&format!(
+        "pub const STRING_HEADER_ENGLISH: &str = {:?};\n",
+        string.english_header
+    ));
+    generated.push_str(&format!(
+        "pub const STRING_TYPE_FRENCH: &str = {:?};\n",
+        string.french_type.as_deref().expect("string French type")
+    ));
+    generated.push_str(&format!(
+        "pub const STRING_TYPE_ENGLISH: &str = {:?};\n",
+        string.english_type.as_deref().expect("string English type")
     ));
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("out dir"));

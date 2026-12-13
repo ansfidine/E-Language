@@ -33,17 +33,18 @@ concepts to learn.
 > multi-file project modules with typed headers and public nominal structures,
 > restricted dynamic arrays via `collection.eh`, typed extended memory operations,
 > path-based UTF-8 file writing and explicit native file resources via
-> `fichier.eh`/`file.eh`, mixed French/English sources, and the integer ELib
+> `fichier.eh`/`file.eh`, explicitly owned dynamic UTF-8 text via
+> `texte.eh`/`string.eh`, mixed French/English sources, and the integer ELib
 > Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, unions/enums, dynamic strings, public file reading,
-> standard input, package management, floating-point ranges and unrestricted
-> pointer operations (arithmetic, ordering, subtraction, casts, array decay)
-> remain future milestones. Project-local and standard ELib module imports are
-> implemented. The built-in `elib.memory`, `elib.collection` and `elib.file`
-> modules and their bilingual headers are implemented for their approved
-> subsets.
+> Switch statements, unions/enums, borrowed text views, runtime string
+> concatenation, public file reading, standard input, package management,
+> floating-point ranges and unrestricted pointer operations (arithmetic,
+> ordering, subtraction, casts, array decay) remain future milestones. Project-local and standard ELib module imports are
+> implemented. The built-in `elib.memory`, `elib.collection`, `elib.file` and
+> `elib.string` modules and their bilingual headers are implemented for their
+> approved subsets.
 > The project is not production-ready. The `v0.1.0-alpha.1` release is prepared
 > but not tagged or published.
 
@@ -221,6 +222,37 @@ existing file; write mode creates/truncates on open; append uses native append.
 Public reading (`FileRead`/`FichierLire`) and `FileEnd` remain deferred. See
 [file library](docs/architecture/FILE_LIBRARY.md) and the
 [DO020 API contract](docs/architecture/FILE_API_CONTRACT_DO020.md).
+
+### Dynamic strings
+
+`elib.string` adds an explicitly owned UTF-8 text type. It is distinct from
+immutable `texte`/`string`; creation is allocation-free, mutation is explicit
+and release is required.
+
+```c
+@lang en;
+#include<string.eh>
+
+function main() {
+    define DynamicString message = StringCreate();
+    if (not StringAppend(PointerAddress(message), "Bonjour") or
+        not StringAppend(PointerAddress(message), " Easy C")) {
+        StringFree(PointerAddress(message));
+        return 1;
+    }
+    display message;
+    display StringLength(message);
+    StringFree(PointerAddress(message));
+    return 0;
+}
+```
+
+Supported operations are create, append, length, capacity, reserve, clear,
+free and compare. Length/capacity are bytes; embedded NUL is content; append
+validates UTF-8. Allocation failure preserves existing content. Borrowed views,
+automatic conversion, runtime concatenation, public file reading and standard
+input remain deferred. See the [string library](docs/architecture/STRING_LIBRARY.md)
+and [approved contract](docs/architecture/STRING_API_CONTRACT_DO021.md).
 
 ## Philosophy
 
@@ -451,16 +483,18 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
-unions/enums/aliases, dynamic strings, public file reading, standard input,
-package management and dependency downloading, unrestricted pointer
+unions/enums/aliases, borrowed text views, runtime string concatenation,
+public file reading, standard input, package management and dependency
+downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
 restricted `DynamicArray<T>` collections, extended typed memory operations and
 validated ELib module metadata **are** implemented. Native C interoperability
-remains a proposal. Path-based file writing and explicit native file resources
-are implemented. Public file reading and standard input remain deferred. Null
+remains a proposal. Path-based file writing, explicit native file resources and
+owned dynamic strings are implemented. Public file reading, standard input,
+borrowed views and runtime concatenation remain deferred. Null
 pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**

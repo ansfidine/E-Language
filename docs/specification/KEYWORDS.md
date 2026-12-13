@@ -259,3 +259,11 @@ them. They are excluded from capitalization suggestions.
 They require an explicit `collection.eh` import. `DynamicArray<T>` /
 `TableauDynamique<T>` is the only accepted restricted generic type; other
 generic applications are rejected.
+
+
+## DO021 owned text vocabulary
+
+`TexteDynamique`/`DynamicString` and the eight `elib.string` operations are
+ordinary ELib identifiers resolved after `#inclure<texte.eh>`/`#include<string.eh>`.
+They are not global keywords. `Mode*`/`FileStatus` restrictions from DO020 are
+unchanged.

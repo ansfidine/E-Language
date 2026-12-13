@@ -38,6 +38,10 @@ and filesystem artifacts.
 | queries-fr/en | FILE_LIBRARY.md | runnable | `examples/fr/interrogations_fichier.e`, `examples/en/file_queries.e` | 5 |
 | report-fr/en/mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO019 file-writing projects | success text |
 | resources-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO020 file-resource projects | 14 |
+| string-en/fr | STRING_LIBRARY.md | runnable | DO021 owned-text examples | `Bonjour Easy C` / 14 |
+| reserve/compare/utf8/nul/reset pairs | STRING_LIBRARY.md | runnable | DO021 UTF-8/capacity examples | exact bytes |
+| strings-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO021 mixed text projects | 14 |
+| combined-en/fr | STRING_LIBRARY.md | runnable | DO021 combined ELib examples | 14/3/8 + artifact |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.

@@ -406,6 +406,39 @@ pub enum HirExprKind {
     FileStatusConstant {
         status: crate::file::FileStatus,
     },
+    /// DO021 allocation-free owned-string creation.
+    DynamicStringCreate,
+    /// Append immutable text to an owned dynamic string.
+    DynamicStringAppend {
+        string: Box<HirExpr>,
+        text: Box<HirExpr>,
+    },
+    /// Non-owning byte-length query.
+    DynamicStringLength {
+        string: Box<HirExpr>,
+    },
+    /// Non-owning capacity query.
+    DynamicStringCapacity {
+        string: Box<HirExpr>,
+    },
+    /// Reserve usable capacity.
+    DynamicStringReserve {
+        string: Box<HirExpr>,
+        requested: Box<HirExpr>,
+    },
+    /// Clear logical content while retaining capacity.
+    DynamicStringClear {
+        string: Box<HirExpr>,
+    },
+    /// Release owned storage and reset.
+    DynamicStringFree {
+        string: Box<HirExpr>,
+    },
+    /// Length-aware owned-vs-owned comparison.
+    DynamicStringCompare {
+        left: Box<HirExpr>,
+        right: Box<HirExpr>,
+    },
     /// Typed value fill over a validated registered range.
     MemoryFill {
         element_ty: TypeId,

@@ -255,3 +255,16 @@ resource by value. Both directions produce `Bonjour Easy C` (14 bytes) and print
 
 <!-- verified-example: resources-mixed -->
 <!-- verified-example: resources-reverse -->
+
+## DO021 dynamic-string modular references
+
+- `examples/modular/mixed/dynamic_strings/` — English consumer of a French
+  module that appends into a caller-owned `TexteDynamique`.
+- `examples/modular/mixed/dynamic_strings_reverse/` — French consumer of an
+  English module using `Pointer<DynamicString>`.
+- `examples/reference/c17/modular/dynamic_strings/` — traditional C17 equivalent.
+
+Both directions produce `Bonjour Easy C` (14 bytes).
+
+<!-- verified-example: strings-mixed -->
+<!-- verified-example: strings-reverse -->

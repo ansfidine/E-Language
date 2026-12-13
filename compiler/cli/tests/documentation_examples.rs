@@ -138,6 +138,29 @@ fn parse_artifacts(field: &str, example: &str) -> Result<Vec<Artifact>, String> 
     Ok(artifacts)
 }
 
+fn decode_manifest_escapes(value: &str) -> Result<String, String> {
+    let mut output = String::new();
+    let mut characters = value.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            output.push(character);
+            continue;
+        }
+        let escaped = characters
+            .next()
+            .ok_or_else(|| "trailing escape in manifest text".to_string())?;
+        match escaped {
+            'n' => output.push('\n'),
+            'r' => output.push('\r'),
+            't' => output.push('\t'),
+            '0' => output.push('\0'),
+            '\\' => output.push('\\'),
+            other => return Err(format!("unsupported manifest escape `\\{other}`")),
+        }
+    }
+    Ok(output)
+}
+
 fn parse_manifest_text(text: &str) -> Result<Vec<Example>, String> {
     let mut examples = Vec::new();
     let mut identities = HashSet::new();
@@ -188,7 +211,7 @@ fn parse_manifest_text(text: &str) -> Result<Vec<Example>, String> {
             mode: fields[3].to_string(),
             root: fields[4].to_string(),
             files,
-            stdout: fields[6].replace("\\n", "\n"),
+            stdout: decode_manifest_escapes(fields[6])?,
             error: fields[7].to_string(),
             c17: fields[8].to_string(),
             c17_reason: fields[9].to_string(),

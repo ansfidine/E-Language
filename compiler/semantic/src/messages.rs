@@ -94,6 +94,10 @@ pub(crate) enum SemanticMessage {
         path: String,
         expected: String,
     },
+    StringHeaderLanguageMismatch {
+        path: String,
+        expected: String,
+    },
     ShadowedDeclaration {
         name: String,
     },
@@ -312,6 +316,17 @@ pub(crate) enum SemanticMessage {
         operation: String,
         reason: String,
     },
+    StringOperationRequiresModule,
+    StringTypeRequiresModule,
+    StringResourceCopyForbidden,
+    StringAggregatePosition {
+        type_name: String,
+    },
+    StringPointerPosition {
+        type_name: String,
+    },
+    StringResourceReturnForbidden,
+    StringQueryExpressionInvalid,
     DuplicateModule {
         module: String,
     },
@@ -364,6 +379,7 @@ impl SemanticMessage {
             Self::DuplicateMemoryImport { .. } => "E-S0008",
             Self::MemoryHeaderLanguageMismatch { .. } => "E-S0009",
             Self::FileHeaderLanguageMismatch { .. } => "E-S0011",
+            Self::StringHeaderLanguageMismatch { .. } => "E-S0012",
             Self::ShadowedDeclaration { .. } => "E-S0006",
             Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
@@ -447,6 +463,13 @@ impl SemanticMessage {
             Self::FileModeInvalid => "E-T0084",
             Self::FileConstantReadOnly { .. } => "E-T0085",
             Self::FileOperationInvalid { .. } => "E-T0086",
+            Self::StringOperationRequiresModule => "E-T0087",
+            Self::StringTypeRequiresModule => "E-T0088",
+            Self::StringResourceCopyForbidden => "E-T0089",
+            Self::StringAggregatePosition { .. } => "E-T0090",
+            Self::StringPointerPosition { .. } => "E-T0091",
+            Self::StringResourceReturnForbidden => "E-T0092",
+            Self::StringQueryExpressionInvalid => "E-T0093",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -528,6 +551,9 @@ impl SemanticMessage {
             ),
             Self::FileHeaderLanguageMismatch { path, expected } => format!(
                 "file module header `{path}` does not match the program language; use `{expected}`"
+            ),
+            Self::StringHeaderLanguageMismatch { path, expected } => format!(
+                "string module header `{path}` does not match the program language; use `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
@@ -802,6 +828,30 @@ impl SemanticMessage {
             Self::FileOperationInvalid { operation, reason } => {
                 format!("invalid file operation `{operation}`: {reason}")
             }
+            Self::StringOperationRequiresModule => {
+                "string operations require an explicit `string.eh` import".to_string()
+            }
+            Self::StringTypeRequiresModule => {
+                "dynamic string types require an explicit `string.eh` import".to_string()
+            }
+            Self::StringResourceCopyForbidden => {
+                "a dynamic string cannot be copied or assigned; use an authorized pointer/reference"
+                    .to_string()
+            }
+            Self::StringAggregatePosition { type_name } => format!(
+                "dynamic string type `{type_name}` cannot be stored in a structure, fixed array or dynamic array"
+            ),
+            Self::StringPointerPosition { type_name } => format!(
+                "dynamic string pointer `{type_name}` cannot be stored in an aggregate or collection"
+            ),
+            Self::StringResourceReturnForbidden => {
+                "a dynamic string or dynamic-string pointer cannot be returned by value from a function"
+                    .to_string()
+            }
+            Self::StringQueryExpressionInvalid => {
+                "string length/capacity/comparison requires an existing dynamic-string variable"
+                    .to_string()
+            }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {
                     "MemorySize requires a typed registered pointer".to_string()
@@ -937,6 +987,9 @@ impl SemanticMessage {
             ),
             Self::FileHeaderLanguageMismatch { path, expected } => format!(
                 "l'en-tête du module fichier `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
+            ),
+            Self::StringHeaderLanguageMismatch { path, expected } => format!(
+                "l'en-tête du module texte `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"
@@ -1215,6 +1268,30 @@ impl SemanticMessage {
             }
             Self::FileOperationInvalid { operation, reason } => {
                 format!("opération de fichier `{operation}` invalide : {reason}")
+            }
+            Self::StringOperationRequiresModule => {
+                "les opérations de texte exigent un import explicite de `texte.eh`".to_string()
+            }
+            Self::StringTypeRequiresModule => {
+                "le type texte dynamique exige un import explicite de `texte.eh`".to_string()
+            }
+            Self::StringResourceCopyForbidden => {
+                "un texte dynamique ne peut pas être copié ou affecté ; utilisez un pointeur/référence autorisé"
+                    .to_string()
+            }
+            Self::StringAggregatePosition { type_name } => format!(
+                "le type texte dynamique `{type_name}` ne peut pas être stocké dans une structure, un tableau fixe ou un tableau dynamique"
+            ),
+            Self::StringPointerPosition { type_name } => format!(
+                "le pointeur de texte dynamique `{type_name}` ne peut pas être stocké dans un agrégat ou une collection"
+            ),
+            Self::StringResourceReturnForbidden => {
+                "un texte dynamique ou un pointeur de texte dynamique ne peut pas être retourné par valeur depuis une fonction"
+                    .to_string()
+            }
+            Self::StringQueryExpressionInvalid => {
+                "TexteLongueur/TexteCapacite/TexteComparer exigent une variable texte dynamique existante"
+                    .to_string()
             }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {

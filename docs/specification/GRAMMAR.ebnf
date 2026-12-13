@@ -184,6 +184,12 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
+(* OWNED TEXT (DO021, ADR-094-101):
+   TexteCreer/StringCreate and the other elib.string operations are ordinary
+   ELib calls, not global keywords. `afficher message`/`display message` accepts
+   an existing DynamicString identifier. No concatenation syntax, borrowed view,
+   file reading or input grammar is introduced. *)
+
 (* FILE OPERATIONS (DO019/DO020, ADR-016/077/078/083-090):
    ecrire(path, content) / write(path, content) is an ordinary call expression
    returning boolean. FileInit/FileOpen/FileClose/FileWrite/FileExists/FileSize
