@@ -359,8 +359,9 @@ unit.
 - **Identity:** primary name **E Language**, secondary name **EC (Easy C)**,
   compiler `ec`; README heading and repository description synchronized.
 - **Console output vs file writing (ADR-016):** `afficher`/`display` now own
-  console output; `ecrire`/`write` are reserved for future file writing and are
-  rejected explicitly with `E-P0109`. Token kinds, registry, AST
+  console output; `ecrire`/`write` were reserved at M03.1 and rejected with
+  `E-P0109` (the approved path helper is implemented in DO019). Token kinds,
+  registry, AST
   (`DisplayStmt`/`Stmt::Display`), canonical AST (`(display ...)`), parser,
   examples and fixtures updated. No silent console fallback.
 - **Mathematical naming (ADR-017):** approved `addition`, `soustraction`/

@@ -1,13 +1,15 @@
 # ADR-070: Unified validated ELib module metadata
 
-- **Status:** **Approved and implemented (DO018)**
+- **Status:** **Approved and implemented (DO018); DO019 adds `elib.file`
+  through the same schema**
 - **Date:** 2026-12-12
 - **Related:** ADR-018, ADR-019, ADR-053, ADR-058, ADR-068, ADR-069
 
 ## Decision
 
 `elib/memory/module.toml` and `elib/collection/module.toml` are the single
-authoritative public contracts for their standard modules. The build script
+authoritative public contracts for their standard modules. DO019 adds
+`elib/file/module.toml` to the same registry. The build script
 loads both through one shared parser/validator and generates:
 
 - module identity, versions, headers, descriptor type names and runtime flags;

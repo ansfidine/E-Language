@@ -239,8 +239,9 @@ are added progressively; no empty placeholder implementations.
 
 ## DO018 unified metadata
 
-`elib/memory/module.toml` and `elib/collection/module.toml` now share one
-validated schema and one build-time parser/validator. Generated metadata drives
+`elib/memory/module.toml` and `elib/collection/module.toml` share one validated
+schema and one build-time parser/validator; DO019 adds `elib/file/module.toml`
+through the same schema. Generated metadata drives
 standard-module header resolution, bilingual operation names, descriptor type
 names, arity/return contracts, implementation classification, status and runtime
 capabilities. The Prelude remains E-authored and automatic. See ADR-070 and
