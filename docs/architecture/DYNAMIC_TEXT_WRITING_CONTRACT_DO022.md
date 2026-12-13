@@ -1,7 +1,9 @@
 # DO022 Dynamic-Text Writing Contract
 
-**Status:** PENDING explicit project-owner approval. Gate F decision package.
-No overload or accepted-source extension is authorized until approved.
+**Status:** APPROVED by the project owner at the mandatory Gate F checkpoint.
+The identifier-only non-owning source forms, `text_source` metadata token,
+deferred pointer support, evaluation/invalidation ordering, error behavior and
+immutable compatibility are frozen for DO022 implementation.
 
 ## Existing writing APIs
 
@@ -108,10 +110,11 @@ conversion or automatic release.
 
 ## Approval record
 
-- [ ] Owner approves identifier-only beginner/advanced source forms.
-- [ ] Owner approves deferred pointer-parameter support.
-- [ ] Owner approves `text_source` metadata representation.
-- [ ] Owner approves non-owning lifetime/evaluation/invalidation rules.
-- [ ] Owner approves error behavior and immutable compatibility.
+- [x] Owner approves identifier-only beginner/advanced source forms.
+- [x] Owner approves deferred pointer-parameter support.
+- [x] Owner approves `text_source` metadata representation.
+- [x] Owner approves non-owning lifetime/evaluation/invalidation rules.
+- [x] Owner approves error behavior and immutable compatibility.
 
-Until checked, Gate G implementation is blocked.
+Approval basis: DO022 Gate F owner answer. Later contract changes require a new
+explicit checkpoint.

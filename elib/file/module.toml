@@ -1,5 +1,5 @@
-# Authoritative declaration of the DO019 elib.file module.
-# Advanced resource operations remain deferred pending focused owner approval.
+# Authoritative declaration of the elib.file module.
+# DO022 adds approved file reading, EOF and dynamic-text writing sources.
 
 [module]
 schema = 2
@@ -24,7 +24,7 @@ canonical = "elib.file.write"
 french = "ecrire"
 english = "write"
 type_arguments = 0
-arguments = ["string", "string"]
+arguments = ["string", "text_source"]
 value_arguments = 2
 return_contract = "boolean"
 category = "file"
@@ -80,7 +80,7 @@ canonical = "elib.file.resource-write"
 french = "FichierEcrire"
 english = "FileWrite"
 type_arguments = 0
-arguments = ["pointer<File>", "string", "pointer<long>"]
+arguments = ["pointer<File>", "text_source", "pointer<long>"]
 value_arguments = 3
 return_contract = "FileStatus"
 category = "file"

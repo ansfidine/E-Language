@@ -333,6 +333,7 @@ pub(crate) enum SemanticMessage {
     StringQueryExpressionInvalid,
     InputOperationRequiresModule,
     InputDestinationInvalid,
+    TextSourceInvalid,
     DuplicateModule {
         module: String,
     },
@@ -479,6 +480,7 @@ impl SemanticMessage {
             Self::StringQueryExpressionInvalid => "E-T0093",
             Self::InputOperationRequiresModule => "E-T0094",
             Self::InputDestinationInvalid => "E-T0095",
+            Self::TextSourceInvalid => "E-T0096",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -848,6 +850,10 @@ impl SemanticMessage {
             }
             Self::InputDestinationInvalid => {
                 "console input destination must be a non-null address of an owned dynamic string"
+                    .to_string()
+            }
+            Self::TextSourceInvalid => {
+                "text source must be immutable `string`/`texte` text or an existing owned `DynamicString` identifier"
                     .to_string()
             }
             Self::StringTypeRequiresModule => {
@@ -1299,6 +1305,9 @@ impl SemanticMessage {
             }
             Self::InputDestinationInvalid => {
                 "la destination de l'entrée console doit être l'adresse non nulle d'un texte dynamique possédé".to_string()
+            }
+            Self::TextSourceInvalid => {
+                "la source de texte doit être un texte immuable `texte`/`string` ou un identifiant `TexteDynamique` possédé existant".to_string()
             }
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()

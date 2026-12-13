@@ -413,6 +413,10 @@ pub enum HirExprKind {
         string: Box<HirExpr>,
         text: Box<HirExpr>,
     },
+    /// Internal non-owning string view of an existing owned dynamic string.
+    DynamicStringView {
+        string: Box<HirExpr>,
+    },
     /// Non-owning byte-length query.
     DynamicStringLength {
         string: Box<HirExpr>,

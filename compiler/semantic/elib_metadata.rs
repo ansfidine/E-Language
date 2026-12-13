@@ -649,6 +649,7 @@ fn valid_contract_type(contract: &str) -> bool {
                 | "file_mode"
                 | "file_status"
                 | "dynamic_string"
+                | "text_source"
         );
     };
     if !contract.ends_with('>') {
@@ -712,7 +713,7 @@ fn validate_operation_contract(
             }
         },
         "elib.file" => match export.operation.as_str() {
-            "write" => (0, 2, &["string", "string"], "boolean"),
+            "write" => (0, 2, &["string", "text_source"], "boolean"),
             "init" => (0, 0, &[], "file"),
             "open" => (
                 0,
@@ -724,7 +725,7 @@ fn validate_operation_contract(
             "resource-write" => (
                 0,
                 3,
-                &["pointer<file>", "string", "pointer<long>"],
+                &["pointer<file>", "text_source", "pointer<long>"],
                 "file_status",
             ),
             "exists" => (0, 2, &["string", "pointer<boolean>"], "file_status"),

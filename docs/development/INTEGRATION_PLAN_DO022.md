@@ -7,11 +7,10 @@
 | C | Approved file reading implementation | Gate B approval | Implemented |
 | D | Standard-input contract package | Mandatory approval | Implemented/approved |
 | E | Approved standard-input implementation | Gate D approval | Implemented |
-| F | Dynamic-text writing contract package | Mandatory approval | Pending |
-| G | Approved owned-text writing | Gate F approval | Blocked |
+| F | Dynamic-text writing contract package | Mandatory approval | Implemented/approved |
+| G | Approved owned-text writing | Gate F approval | Implemented |
 | H | Integrated verification/benchmarks | No new feature approval implied | Pending |
 | I | Final report | Independent review | Pending |
 
-File-reading and standard-input implementation began only after their
-corresponding Gate B and Gate D approvals. No dynamic-text-writing
-implementation begins before the Gate F approval.
+File-reading, standard-input and dynamic-text-writing implementation began only
+after their corresponding Gate B, Gate D and Gate F approvals.

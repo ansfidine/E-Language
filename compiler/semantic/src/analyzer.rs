@@ -4185,11 +4185,10 @@ impl Analyzer {
         let string = self.types.primitive(Primitive::String);
         let path = self.check_expr(&args[0], scope, Some(string));
         let path = self.coerce(path, string, TypeContext::Argument, args[0].span());
-        let content = self.check_expr(&args[1], scope, Some(string));
-        let content = self.coerce(content, string, TypeContext::Argument, args[1].span());
-        if self.types.is_error(path.ty) || self.types.is_error(content.ty) {
+        let content = self.check_text_source(&args[1], scope);
+        let (Some(content), false) = (content, self.types.is_error(path.ty)) else {
             return self.error_expr(span);
-        }
+        };
         let boolean = self.types.primitive(Primitive::Boolean);
         HirExpr {
             kind: HirExprKind::FileWritePath {
@@ -4198,6 +4197,33 @@ impl Analyzer {
             },
             ty: boolean,
             span,
+        }
+    }
+
+    fn check_text_source(&mut self, argument: &ast::Expr, scope: ScopeId) -> Option<HirExpr> {
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        let string = self.types.primitive(Primitive::String);
+        if self.types.is_dynamic_string(expression.ty) {
+            if hir_identifier(&expression).is_none() {
+                self.report(SemanticMessage::TextSourceInvalid, argument.span());
+                return None;
+            }
+            return Some(HirExpr {
+                kind: HirExprKind::DynamicStringView {
+                    string: Box::new(expression),
+                },
+                ty: string,
+                span: argument.span(),
+            });
+        }
+        let coerced = self.coerce(expression, string, TypeContext::Argument, argument.span());
+        if self.types.is_error(coerced.ty) {
+            None
+        } else {
+            Some(coerced)
         }
     }
 
@@ -4529,15 +4555,12 @@ impl Analyzer {
             }
             file::FileOperation::Write => {
                 let resource = self.check_file_resource_pointer(&args[0], scope);
-                let content = self.check_expr(&args[1], scope, Some(string));
-                let content = self.coerce(content, string, TypeContext::Argument, args[1].span());
+                let content = self.check_text_source(&args[1], scope);
                 let progress = self.check_file_output_pointer(&args[2], long, scope);
-                let (Some(resource), Some(progress)) = (resource, progress) else {
+                let (Some(content), Some(resource), Some(progress)) = (content, resource, progress)
+                else {
                     return self.error_expr(span);
                 };
-                if self.types.is_error(content.ty) {
-                    return self.error_expr(span);
-                }
                 (
                     HirExprKind::FileWrite {
                         resource: Box::new(resource),
@@ -8078,6 +8101,15 @@ fn scan_expression_direct_effects(
             );
             scan_expression_direct_effects(text, summary, on_call, function_symbols, pure_symbols);
         }
+        HirExprKind::DynamicStringView { string } => {
+            scan_expression_direct_effects(
+                string,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
         HirExprKind::DynamicStringLength { string }
         | HirExprKind::DynamicStringCapacity { string }
         | HirExprKind::DynamicStringClear { string }
@@ -8837,6 +8869,9 @@ fn expression_may_mutate_collection(
             expression_may_mutate_collection(string, effects, symbols, prelude_scope)
                 || expression_may_mutate_collection(text, effects, symbols, prelude_scope)
         }
+        HirExprKind::DynamicStringView { string } => {
+            expression_may_mutate_collection(string, effects, symbols, prelude_scope)
+        }
         HirExprKind::DynamicStringLength { string }
         | HirExprKind::DynamicStringCapacity { string }
         | HirExprKind::DynamicStringClear { string }
@@ -9587,6 +9622,17 @@ fn validate_expression_effects(
             );
             validate_expression_effects(
                 text,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::DynamicStringView { string } => {
+            validate_expression_effects(
+                string,
                 source,
                 types,
                 effects,

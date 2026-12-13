@@ -1,9 +1,9 @@
 # ELib File Library — `elib.file`
 
-**Status:** DO022 implements advanced UTF-8 file reading, `FileEnd` and beginner
-path-based reading after explicit owner approval. Standard input is implemented
-as the separate `elib.input` module; owned-text writing integration remains a
-separate checkpoint.
+**Status:** DO022 implements advanced UTF-8 file reading, `FileEnd`, beginner
+path-based reading and non-owning dynamic-text writing sources after explicit
+owner approvals. Standard input is implemented as the separate `elib.input`
+module.
 
 ## Module
 
@@ -24,11 +24,13 @@ registry. `ecrire`/`write` are ELib names, not console output.
 
 | Français | English | Contract |
 |---|---|---|
-| `ecrire(chemin, contenu)` | `write(path, content)` | `(string, string) -> boolean` |
+| `ecrire(chemin, contenu)` | `write(path, content)` | `(string, text_source) -> boolean` |
 | `lire(chemin, destination)` | `read(path, destination)` | `(string, Pointer<DynamicString>) -> boolean` |
 
-Creates or truncates the file, writes exact length-aware bytes, closes, and
-returns true only if write and close succeed. Recoverable filesystem failures
+`text_source` is either an immutable `texte`/`string` value or an existing
+owned `TexteDynamique`/`DynamicString` identifier. Creates or truncates the
+file, writes exact length-aware bytes, closes, and returns true only if write
+and close succeed. Recoverable filesystem failures
 return false. No implicit newline; empty content is valid. Relative paths use
 the application working directory. The beginner helper uses an internal
 temporary resource and never exposes it to E source.
@@ -40,7 +42,7 @@ temporary resource and never exposes it to E source.
 | `FichierInitialiser()` | `FileInit()` | `() -> Fichier/File` |
 | `FichierOuvrir(adresse, chemin, mode)` | `FileOpen(address, path, mode)` | `(Pointer<File>, string, FileMode) -> FileStatus` |
 | `FichierFermer(adresse)` | `FileClose(address)` | `(Pointer<File>) -> FileStatus` |
-| `FichierEcrire(adresse, contenu, octets)` | `FileWrite(address, content, bytes)` | `(Pointer<File>, string, Pointer<long>) -> FileStatus` |
+| `FichierEcrire(adresse, contenu, octets)` | `FileWrite(address, content, bytes)` | `(Pointer<File>, text_source, Pointer<long>) -> FileStatus` |
 | `FichierExiste(chemin, existe)` | `FileExists(path, exists)` | `(string, Pointer<boolean>) -> FileStatus` |
 | `FichierTaille(adresse, taille)` | `FileSize(address, size)` | `(Pointer<File>, Pointer<long>) -> FileStatus` |
 | `FichierLire(adresse, destination, maximum, octets)` | `FileRead(address, destination, maximum, bytes)` | `(Pointer<File>, Pointer<DynamicString>, long, Pointer<long>) -> FileStatus` |
@@ -48,6 +50,25 @@ temporary resource and never exposes it to E source.
 
 Exact signatures, output initialization and alias rules are frozen in
 [FILE_API_CONTRACT_DO020.md](FILE_API_CONTRACT_DO020.md).
+
+### Dynamic text sources
+
+The existing writer names accept an existing owned dynamic-string identifier
+without copying, transferring ownership or exposing storage:
+
+```text
+write("report.txt", report)
+FileWrite(PointerAddress(file), report, PointerAddress(bytes))
+```
+
+Only the logical UTF-8 bytes are written; capacity, terminator and unused
+storage are never included. Embedded NUL, LF/CRLF, empty content and multibyte
+text are preserved. The source remains valid and usable after success and
+recoverable failure. The source is captured after path/resource evaluation, so
+a path expression that mutates the same dynamic string cannot leave a stale
+pointer. Pointer parameters, temporaries, arbitrary descriptor expressions and
+automatic release are not accepted. Immutable-string and literal writing remain
+unchanged.
 
 ### Resource lifecycle
 
@@ -238,3 +259,14 @@ Mixed-language modular references are documented in
 <!-- verified-example: read-fr -->
 <!-- verified-example: advanced-read-en -->
 <!-- verified-example: advanced-read-fr -->
+
+
+## Dynamic-text writing examples
+
+- `examples/en/dynamic_file_write.e` — English beginner and advanced owned-text writing.
+- `examples/fr/ecriture_texte_dynamique.e` — French equivalent.
+
+Both write exact `café\0ok` bytes using a non-owning `DynamicString` source.
+
+<!-- verified-example: dynamic-write-en -->
+<!-- verified-example: dynamic-write-fr -->

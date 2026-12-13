@@ -152,6 +152,14 @@ fn runtime_capabilities_follow_imported_modules() {
     assert!(file_reading.contains("ec_file_end"));
     assert!(file_reading.contains("ec_string_create"));
 
+    let dynamic_write = translate(
+        "dynamic-write",
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not write(\"a.txt\", s)) { return 1; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert!(dynamic_write.contains("ec_string_view"));
+    assert!(dynamic_write.contains("ec_string_create"));
+    assert!(dynamic_write.contains("ec_file_write_text"));
+
     let input = translate(
         "input",
         "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not input(PointerAddress(s))) { return 1; } StringFree(PointerAddress(s)); return 0; }\n",

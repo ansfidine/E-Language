@@ -2470,6 +2470,12 @@ EC_RUNTIME_FN int ec_string_reserve(ec_dynamic_string *value, int64_t requested,
     return ec_string_grow(value, requested, file, line);
 }
 
+EC_RUNTIME_FN ec_string ec_string_view(const ec_dynamic_string *value,
+                                       const char *file, int line) {
+    ec_string_validate(value, file, line);
+    return ec_make_string(value->storage, (size_t)value->length);
+}
+
 EC_RUNTIME_FN int64_t ec_string_length(const ec_dynamic_string *value,
                                        const char *file, int line) {
     ec_string_validate(value, file, line);

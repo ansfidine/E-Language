@@ -5297,6 +5297,31 @@ fn file_module_import_and_bilingual_write_calls_type_check() {
 }
 
 #[test]
+fn dynamic_text_sources_are_accepted_in_both_writing_paths() {
+    let english = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define DynamicString report = StringCreate(); if (not StringAppend(PointerAddress(report), \"hello\")) { return 1; } if (not write(\"a.txt\", report)) { return 2; } define File f = FileInit(); if (FileOpen(PointerAddress(f), \"b.txt\", WriteMode) != FileSuccess) { return 3; } define long bytes = 0; if (FileWrite(PointerAddress(f), report, PointerAddress(bytes)) != FileSuccess) { return 4; } if (FileClose(PointerAddress(f)) != FileSuccess) { return 5; } StringFree(PointerAddress(report)); return 0; }\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\n#inclure<texte.eh>\nfonction principal() { definir TexteDynamique rapport = TexteCreer(); si (non TexteAjouter(PointeurAdresse(rapport), \"bonjour\")) { returner 1; } si (non ecrire(\"a.txt\", rapport)) { returner 2; } definir Fichier f = FichierInitialiser(); si (FichierOuvrir(PointeurAdresse(f), \"b.txt\", ModeEcriture) != FichierSucces) { returner 3; } definir long octets = 0; si (FichierEcrire(PointeurAdresse(f), rapport, PointeurAdresse(octets)) != FichierSucces) { returner 4; } si (FichierFermer(PointeurAdresse(f)) != FichierSucces) { returner 5; } TexteLiberer(PointeurAdresse(rapport)); returner 0; }\n",
+    );
+    assert_clean(&french);
+
+    let temporary = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { if (not write(\"a.txt\", StringCreate())) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&temporary, "E-T0096");
+    let pointer_source = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define DynamicString report = StringCreate(); if (not write(\"a.txt\", PointerAddress(report))) { return 1; } StringFree(PointerAddress(report)); return 0; }\n",
+    );
+    assert_has_code(&pointer_source, "E-T0002");
+    let advanced_temporary = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define File f = FileInit(); define long bytes = 0; if (FileOpen(PointerAddress(f), \"a.txt\", WriteMode) != FileSuccess) { return 1; } if (FileWrite(PointerAddress(f), StringCreate(), PointerAddress(bytes)) != FileSuccess) { return 2; } FileClose(PointerAddress(f)); return 0; }\n",
+    );
+    assert_has_code(&advanced_temporary, "E-T0096");
+}
+
+#[test]
 fn file_read_and_end_require_approved_arguments() {
     let read_arity = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { display FileRead(\"a.txt\"); return 0; }\n",

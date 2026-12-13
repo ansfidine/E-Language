@@ -1,6 +1,6 @@
 # ADR-108: Dynamic-text writing integration proposal
 
-- **Status:** Proposed — pending Gate F approval (DO022)
+- **Status:** Accepted — Gate F approved (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-078, ADR-094, DYNAMIC_TEXT_WRITING_CONTRACT_DO022.md
 

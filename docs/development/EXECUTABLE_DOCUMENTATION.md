@@ -45,6 +45,7 @@ and filesystem artifacts.
 | read-en/fr, advanced-read-en/fr | FILE_LIBRARY.md | runnable | DO022 reading examples | `Bonjour Easy C` / 14 |
 | read-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO022 reading modules | 14 |
 | input-en/fr | STANDARD_INPUT.md | runnable | DO022 input EOF fallback examples | no-input text |
+| dynamic-write-en/fr | FILE_LIBRARY.md | runnable | DO022 owned-text writing examples | 8 + exact artifacts |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
@@ -105,8 +106,8 @@ containment. This is documentation containment, not a runtime filesystem sandbox
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
 - C interoperability examples remain proposed future syntax. File-library,
-  file-reading and standard-input examples are executable and manifest-owned;
-  dynamic-text writing remains proposed.
+  file-reading, standard-input and dynamic-text-writing examples are executable
+  and manifest-owned.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy

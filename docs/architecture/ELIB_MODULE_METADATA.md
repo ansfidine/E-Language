@@ -69,3 +69,11 @@ deferred.
 export. Its runtime capabilities are `input`, `string` and `memory`; it does not
 expose file operations. The same schema-v2 validator checks arity, contract
 types, implementation classification and runtime capabilities.
+
+
+## DO022 writing source contract
+
+`elib.file` beginner `write` and advanced `resource-write` use the restricted
+`text_source` argument contract for their content parameter. It means either an
+immutable `string`/`texte` value or an existing owned `DynamicString` identifier.
+It is a contract token, not a new public type or runtime capability.

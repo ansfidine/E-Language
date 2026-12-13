@@ -1689,10 +1689,22 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             } => {
                 let resource_value = self.lower_expr(resource)?;
                 let resource_value = self.spill(resource_value, resource.ty)?;
+                let owned_source = matches!(&content.kind, HirExprKind::DynamicStringView { .. });
+                let progress_value = if owned_source {
+                    let value = self.lower_expr(progress)?;
+                    Some(self.spill(value, progress.ty)?)
+                } else {
+                    None
+                };
                 let content_value = self.lower_expr(content)?;
                 let content_value = self.spill(content_value, content.ty)?;
-                let progress_value = self.lower_expr(progress)?;
-                let progress_value = self.spill(progress_value, progress.ty)?;
+                let progress_value = match progress_value {
+                    Some(value) => value,
+                    None => {
+                        let value = self.lower_expr(progress)?;
+                        self.spill(value, progress.ty)?
+                    }
+                };
                 Ok(format!(
                     "ec_file_write({resource_value}, {content_value}, {progress_value}, {}, {})",
                     c_source_literal(self.source.name()),
@@ -1776,6 +1788,14 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 let destination_value = self.spill(destination_value, destination.ty)?;
                 Ok(format!(
                     "ec_input_line({destination_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::DynamicStringView { string } => {
+                let target = self.lower_lvalue(string)?;
+                Ok(format!(
+                    "ec_string_view(&({target}), {}, {})",
                     c_source_literal(self.source.name()),
                     self.source.line_col(expression.span.start).0
                 ))

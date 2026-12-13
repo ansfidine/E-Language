@@ -221,6 +221,16 @@ ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
 printf 'A\0B\n3\nagain\n' >"$TMP/sanitizer-strings.expected"
 diff -u "$TMP/sanitizer-strings.expected" "$TMP/sanitizer-strings.out"
 
+"$EC" translate tests/native/sanitizer_dynamic_writing.e --to c -o "$TMP/sanitizer-dynamic-writing.c"
+compile "$TMP/sanitizer-dynamic-writing.c" "$TMP/sanitizer-dynamic-writing"
+mkdir -p "$TMP/sanitizer-dynamic-writing.dir"
+(cd "$TMP/sanitizer-dynamic-writing.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-dynamic-writing") >"$TMP/sanitizer-dynamic-writing.out" 2>"$TMP/sanitizer-dynamic-writing.err"
+printf '8\n' >"$TMP/sanitizer-dynamic-writing.expected"
+diff -u "$TMP/sanitizer-dynamic-writing.expected" "$TMP/sanitizer-dynamic-writing.out"
+printf 'caf\303\251\000ok' >"$TMP/sanitizer-dynamic-writing.content"
+diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic.txt"
+diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic-advanced.txt"
+
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

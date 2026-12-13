@@ -298,7 +298,7 @@ Approved for the initial compiler line:
 | Assignment | `x = 2;`, `p.x = 2;`, `a[i] = 2;`, `p = q;`, `a = b;` | Approved; field/index/aggregate copy |
 | Return | `returner expr;` / `return expr;` | Approved; type-checked |
 | Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
-| File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019)**; explicit `fichier.eh`/`file.eh`; `(string, string) -> boolean` |
+| File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019/DO022)**; explicit `fichier.eh`/`file.eh`; `(string, text_source) -> boolean`; owned-text identifier accepted non-owningly |
 | File resources | `FichierInitialiser`/`FileInit`, `FichierOuvrir`/`FileOpen`, `FichierFermer`/`FileClose`, `FichierEcrire`/`FileWrite`, `FichierExiste`/`FileExists`, `FichierTaille`/`FileSize` | **Implemented (DO020)**; opaque resources, typed modes/statuses, explicit close |
 | File reading | `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read` | **Implemented (DO022)**; owned destination, UTF-8 boundaries, EOF, partial progress |
 | Standard input | `saisir`/`input` | **Implemented (DO022)**; one logical line, owned destination, UTF-8 validation, CRLF/CR policy, 1 MiB limit |
@@ -588,7 +588,11 @@ boolean`. The function requires an explicit `fichier.eh`/`file.eh` import,
 creates or truncates the target, writes the exact UTF-8 byte length without an
 implicit newline, closes the file and returns true only when writing and closing
 succeed. Empty content is valid; recoverable filesystem failures return false.
-Relative paths resolve against the application working directory.
+Relative paths resolve against the application working directory. The content
+argument is either immutable text or an existing owned `DynamicString`
+identifier. Owned sources are accessed non-owningly; capacity and terminator
+bytes are never written, and the source remains valid after success or
+recoverable failure.
 
 ### Explicit file resources and advanced operations
 
@@ -600,8 +604,8 @@ FichierOuvrir(Pointeur<Fichier>, texte, ModeFichier) -> StatutFichier
 FileOpen(Pointer<File>, string, FileMode) -> FileStatus
 FichierFermer(Pointeur<Fichier>) -> StatutFichier
 FileClose(Pointer<File>) -> FileStatus
-FichierEcrire(Pointeur<Fichier>, texte, Pointeur<long>) -> StatutFichier
-FileWrite(Pointer<File>, string, Pointer<long>) -> FileStatus
+FichierEcrire(Pointeur<Fichier>, text_source, Pointeur<long>) -> StatutFichier
+FileWrite(Pointer<File>, text_source, Pointer<long>) -> FileStatus
 FichierExiste(texte, Pointeur<booleen>) -> StatutFichier
 FileExists(string, Pointer<boolean>) -> FileStatus
 FichierTaille(Pointeur<Fichier>, Pointeur<long>) -> StatutFichier
@@ -652,9 +656,9 @@ conversion, runtime concatenation and borrowed views remain deferred.
 
 ## DO020 implemented boundary and deferred proposals
 
-Path writing, explicit file resources, file reading, standard input and owned
-dynamic strings are implemented. Native C interoperability remains a proposal.
-Advanced typed-status input, dynamic-text writing integration, seeking, locking,
-atomic replacement, deletion, renaming and directory management remain
-deferred. `ecrire`/`write` are never console-output aliases. File type identities
+Path writing, explicit file resources, file reading, standard input, owned
+dynamic strings and dynamic-text writing sources are implemented. Native C
+interoperability remains a proposal. Advanced typed-status input, pointer-form
+writer sources, seeking, locking, atomic replacement, deletion, renaming and
+directory management remain deferred. `ecrire`/`write` are never console-output aliases. File type identities
 are not a stable external ABI.

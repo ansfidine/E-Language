@@ -22,7 +22,7 @@ fn file_module_metadata_and_headers_match_the_contract() {
     assert!(metadata.contains("french = \"Fichier\""));
     assert!(metadata.contains("english = \"File\""));
     assert!(metadata.contains("operation = \"write\""));
-    assert!(metadata.contains("arguments = [\"string\", \"string\"]"));
+    assert!(metadata.contains("arguments = [\"string\", \"text_source\"]"));
     assert!(metadata.contains("return_contract = \"boolean\""));
     assert!(metadata.contains("runtime = [\"file\"]"));
 

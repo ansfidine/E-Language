@@ -665,3 +665,13 @@ destination must be an existing writable variable; it is replaced only after a
 successful line read. EOF, empty line, invalid UTF-8, over-limit input and
 allocation failure are distinct runtime outcomes, with recoverable failures
 preserving the destination.
+
+
+## DO022 dynamic-text writing types
+
+`ecrire`/`write` and `FichierEcrire`/`FileWrite` accept a restricted
+`text_source` argument: either immutable `texte`/`string` text or an existing
+owned `TexteDynamique`/`DynamicString` identifier. The owned form is a
+validated, non-owning internal string view. Pointers, temporaries, arbitrary
+descriptor expressions, copying and ownership transfer are rejected. Literal
+and immutable writing keeps its previous behavior.
