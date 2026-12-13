@@ -425,6 +425,8 @@ fn verify_artifacts(example: &Example, working: &Path) -> Result<(), String> {
 }
 
 fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
+    let canonical_root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve repository root: {error}"))?;
     if example.classification == "diagnostic" && !example.error.starts_with("E-") {
         return Err(format!(
             "{}: diagnostic example needs an E- code",
@@ -440,8 +442,9 @@ fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
             example.id
         ));
     }
-    let documentation = canonical_contained(root, &example.documentation, ExpectedKind::File)?;
-    if !documentation.starts_with(root.join("docs")) {
+    let documentation =
+        canonical_contained(&canonical_root, &example.documentation, ExpectedKind::File)?;
+    if !documentation.starts_with(canonical_root.join("docs")) {
         return Err(format!(
             "{}: documentation is outside the docs tree",
             example.id
@@ -456,14 +459,14 @@ fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
             return Err(format!("{}: duplicate canonical file `{file}`", example.id));
         }
     }
-    let root_source =
-        canonical_contained(root, &example.root, ExpectedKind::File).map_err(|error| {
+    let root_source = canonical_contained(&canonical_root, &example.root, ExpectedKind::File)
+        .map_err(|error| {
             format!(
                 "{}: missing source file `{}`: {error}",
                 example.id, example.root
             )
         })?;
-    if root_source == root {
+    if root_source == canonical_root {
         return Err(format!(
             "{}: root resolves to the repository root",
             example.id
@@ -477,7 +480,7 @@ fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
     }
     let mut root_modes = Vec::new();
     for file in &example.files {
-        let path = canonical_contained(root, file, ExpectedKind::File)
+        let path = canonical_contained(&canonical_root, file, ExpectedKind::File)
             .map_err(|error| format!("{}: missing source file `{file}`: {error}", example.id))?;
         let mode = source_mode(&path)?;
         if file == &example.root {
@@ -531,7 +534,7 @@ fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
             return Err(format!("{}: missing C17 reference reason", example.id));
         }
     } else {
-        canonical_contained(root, &example.c17, ExpectedKind::FileOrDirectory)
+        canonical_contained(&canonical_root, &example.c17, ExpectedKind::FileOrDirectory)
             .map_err(|error| format!("{}: C17 reference: {error}", example.id))?;
     }
     Ok(())
