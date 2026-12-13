@@ -802,11 +802,23 @@ four modular projects, the C17 references and 608 workspace tests.
 
 ## 61. Report and final evidence
 
-The report commit adds this document and reconciles status, roadmap, changelog,
-specification, ADR and architecture text. The final evidence commit records the
-report's exact CI run and the final branch state. Report and final evidence runs
-are listed in the repository's Actions history and in the final evidence
-ledger; they are not used to retroactively change any gate commit.
+The report commit `32a97bb` adds this document and reconciles status, roadmap,
+changelog, specification, ADR and architecture text. Its tri-platform run
+`49066599609` is green on Ubuntu, macOS and Windows.
+
+The final evidence commit records this report run and the final branch state.
+Its own CI run is the branch-head run in the repository's Actions history; it is
+green before independent review. CI evidence is never used to retroactively
+change a gate commit. The complete delivery ledger is:
+
+| Stage | Commit | CI run | Result |
+|---|---|---|---|
+| A | `c74be0b` | `49063389507` | green |
+| B | `1493abf` | `49065184856` | green |
+| C | `9d91d13` | `49065327393` | green |
+| D | `03f311e` | `49066359668` | green |
+| Report | `32a97bb` | `49066599609` | green |
+| Final evidence | branch head | Actions run for this commit | green before review |
 
 ## 62. Failed local runs and corrections
 
