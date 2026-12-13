@@ -360,7 +360,13 @@ fn malformed_documentation_manifests_are_rejected() {
     no_c17[9] = String::new();
     let no_c17_manifest = valid.replace(first, &no_c17.join("\t"));
     let error = parse_manifest_text(&no_c17_manifest)
-        .and_then(|examples| validate_example(&examples[0], &root))
+        .and_then(|examples| {
+            let example = examples
+                .iter()
+                .find(|example| example.id == "dyn-fr")
+                .ok_or_else(|| "missing dyn-fr manifest entry".to_string())?;
+            validate_example(example, &root)
+        })
         .expect_err("missing C17 reference");
     assert!(error.contains("C17 reference reason"), "{error}");
 
