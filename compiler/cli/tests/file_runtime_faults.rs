@@ -87,7 +87,8 @@ fn compile(compiler: &(String, bool), source: &Path, executable: &Path) -> bool 
             .arg("-Werror")
             .arg("-pedantic")
             .arg("-ffp-contract=off")
-            .arg("-O2")
+            .arg("-O3")
+            .arg("-fstrict-aliasing")
             .arg("-DEC_FILE_TEST_FAULTS=1")
             .arg("-o")
             .arg(executable)
@@ -420,6 +421,17 @@ int main(int argc, char **argv) {
             exists = false;
             assert(ec_file_exists(text(path), &exists, "h", 1) == EC_FILE_STATUS_SUCCESS);
             assert(exists);
+#if defined(_WIN32)
+            {
+                char path[512];
+                bool exists_after = true;
+                make_path(path, sizeof(path), dir, "advanced.txt");
+                ec_file_test_fail_exists_close_next();
+                assert(ec_file_exists(text(path), &exists_after, "h", 1) ==
+                       EC_FILE_STATUS_CLOSE_ERROR);
+                assert(!exists_after);
+            }
+#endif
 #if !defined(_WIN32)
             {
                 ec_file directory = ec_file_init();

@@ -989,6 +989,7 @@ static int ec_file_test_fail_growth = 0;
 static int ec_file_test_fail_commit = 0;
 static int ec_file_test_fail_metadata = 0;
 static int ec_file_test_fail_size_overflow = 0;
+static int ec_file_test_fail_exists_close = 0;
 static int ec_file_test_zero_progress = 0;
 static int ec_file_test_impossible_progress = 0;
 static int ec_file_test_unresolved_close = 0;
@@ -1004,6 +1005,9 @@ EC_RUNTIME_FN void ec_file_test_fail_growth_next(void) { ec_file_test_fail_growt
 EC_RUNTIME_FN void ec_file_test_fail_commit_next(void) { ec_file_test_fail_commit = 1; }
 EC_RUNTIME_FN void ec_file_test_fail_metadata_next(void) { ec_file_test_fail_metadata = 1; }
 EC_RUNTIME_FN void ec_file_test_fail_size_overflow_next(void) { ec_file_test_fail_size_overflow = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_exists_close_next(void) {
+    ec_file_test_fail_exists_close = 1;
+}
 EC_RUNTIME_FN void ec_file_test_zero_progress_next(void) { ec_file_test_zero_progress = 1; }
 EC_RUNTIME_FN void ec_file_test_set_impossible_progress_next(void) { ec_file_test_impossible_progress = 1; }
 EC_RUNTIME_FN void ec_file_test_unresolved_close_next(void) { ec_file_test_unresolved_close = 1; }
@@ -1035,6 +1039,7 @@ EC_RUNTIME_FN void ec_file_test_reset(void) {
     ec_file_test_fail_commit = 0;
     ec_file_test_fail_metadata = 0;
     ec_file_test_fail_size_overflow = 0;
+    ec_file_test_fail_exists_close = 0;
     ec_file_test_zero_progress = 0;
     ec_file_test_impossible_progress = 0;
     ec_file_test_unresolved_close = 0;
@@ -1689,9 +1694,21 @@ EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
     DWORD error = GetLastError();
     free(wide);
     if (handle != INVALID_HANDLE_VALUE) {
-        CloseHandle(handle);
-        *exists = true;
-        return EC_FILE_STATUS_SUCCESS;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_fail_exists_close) {
+            ec_file_test_fail_exists_close = 0;
+            ec_file_unresolved_closes++;
+            *exists = false;
+            return EC_FILE_STATUS_CLOSE_ERROR;
+        }
+#endif
+        if (CloseHandle(handle)) {
+            *exists = true;
+            return EC_FILE_STATUS_SUCCESS;
+        }
+        ec_file_unresolved_closes++;
+        *exists = false;
+        return EC_FILE_STATUS_CLOSE_ERROR;
     }
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
         return EC_FILE_STATUS_SUCCESS;
@@ -1823,6 +1840,7 @@ typedef struct {
     uint64_t identity;
     char *base;
     int64_t capacity;
+    int64_t length;
     uintptr_t owner;
 } ec_string_record;
 
@@ -1954,6 +1972,7 @@ EC_RUNTIME_FN ec_string_record *ec_string_registry_find(uint64_t identity) {
 }
 
 EC_RUNTIME_FN int ec_string_registry_insert(char *base, int64_t capacity,
+                                            int64_t length,
                                             const ec_dynamic_string *owner,
                                             uint64_t *identity_out) {
     if (!ec_string_registry_prepare()) return 0;
@@ -1962,6 +1981,7 @@ EC_RUNTIME_FN int ec_string_registry_insert(char *base, int64_t capacity,
     ec_string_records[ec_string_record_count].identity = identity;
     ec_string_records[ec_string_record_count].base = base;
     ec_string_records[ec_string_record_count].capacity = capacity;
+    ec_string_records[ec_string_record_count].length = length;
     ec_string_records[ec_string_record_count].owner = (uintptr_t)owner;
     ec_string_record_count++;
     *identity_out = identity;
@@ -1969,7 +1989,7 @@ EC_RUNTIME_FN int ec_string_registry_insert(char *base, int64_t capacity,
 }
 
 EC_RUNTIME_FN void ec_string_registry_update(uint64_t identity, char *base,
-                                             int64_t capacity,
+                                             int64_t capacity, int64_t length,
                                              const ec_dynamic_string *owner) {
     ec_string_record *record = ec_string_registry_find(identity);
     if (record == NULL) {
@@ -1977,6 +1997,7 @@ EC_RUNTIME_FN void ec_string_registry_update(uint64_t identity, char *base,
     }
     record->base = base;
     record->capacity = capacity;
+    record->length = length;
     record->owner = (uintptr_t)owner;
 }
 
@@ -2018,21 +2039,25 @@ EC_RUNTIME_FN void ec_string_validate(const ec_dynamic_string *value,
         record->capacity != value->capacity) {
         ec_runtime_fail(EC_R_STALE_DYNAMIC_STRING, file, line);
     }
+    if (record->length != value->length) {
+        ec_runtime_fail(EC_R_INVALID_STRING_STATE, file, line);
+    }
+    if (record->owner != (uintptr_t)value) {
+        ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, file, line);
+    }
 }
 
 EC_RUNTIME_FN void ec_string_validate_owner(const ec_dynamic_string *value,
                                             const char *file, int line) {
     ec_string_validate(value, file, line);
-    if (value->allocation_identity == 0) return;
-    ec_string_record *record = ec_string_registry_find(value->allocation_identity);
-    if (record == NULL) {
-        ec_runtime_fail(EC_R_STALE_DYNAMIC_STRING, file, line);
-    }
-    if (record->owner == 0) {
-        record->owner = (uintptr_t)value;
-    } else if (record->owner != (uintptr_t)value) {
-        ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, file, line);
-    }
+}
+
+EC_RUNTIME_FN int ec_string_capacity_alloc_size(int64_t capacity, size_t *out) {
+    if (capacity < 0 || capacity >= INT64_MAX || out == NULL) return 0;
+    uint64_t requested = (uint64_t)capacity + 1;
+    if (requested > (uint64_t)SIZE_MAX) return 0;
+    *out = (size_t)requested;
+    return 1;
 }
 
 EC_RUNTIME_FN int ec_string_grow(ec_dynamic_string *value, int64_t requested,
@@ -2045,8 +2070,8 @@ EC_RUNTIME_FN int ec_string_grow(ec_dynamic_string *value, int64_t requested,
     if (doubled > new_capacity) new_capacity = doubled;
     if (requested > new_capacity) new_capacity = requested;
     if (new_capacity < requested || new_capacity >= INT64_MAX) return 0;
-    size_t allocation_size = (size_t)new_capacity + 1;
-    if (allocation_size <= (size_t)new_capacity) return 0;
+    size_t allocation_size = 0;
+    if (!ec_string_capacity_alloc_size(new_capacity, &allocation_size)) return 0;
 
 #if defined(EC_STRING_TEST_FAULTS) && EC_STRING_TEST_FAULTS
     if (value->storage == NULL && ec_string_test_fail_alloc) {
@@ -2059,17 +2084,19 @@ EC_RUNTIME_FN int ec_string_grow(ec_dynamic_string *value, int64_t requested,
     }
 #endif
 
-    char *resized = NULL;
+    void *allocated = NULL;
     int result;
     if (value->storage == NULL) {
         if (!ec_string_registry_prepare()) return 0;
         result = ec_memory_allocate_core((int64_t)allocation_size, 1, 1,
                                          EC_STRING_STORAGE_TAG,
                                          "DynamicString storage", file, line,
-                                         (void **)&resized);
-        if (result != EC_MEMORY_RESULT_OK || resized == NULL) return 0;
+                                         &allocated);
+        if (result != EC_MEMORY_RESULT_OK || allocated == NULL) return 0;
+        char *resized = (char *)allocated;
         uint64_t identity = 0;
-        if (!ec_string_registry_insert(resized, new_capacity, value, &identity)) {
+        if (!ec_string_registry_insert(resized, new_capacity, 0, value,
+                                       &identity)) {
             ec_memory_free(resized, EC_STRING_STORAGE_TAG, file, line);
             return 0;
         }
@@ -2083,12 +2110,13 @@ EC_RUNTIME_FN int ec_string_grow(ec_dynamic_string *value, int64_t requested,
     result = ec_memory_reallocate_core(value->storage, (int64_t)allocation_size,
                                        1, 1, EC_STRING_STORAGE_TAG,
                                        "DynamicString storage", file, line,
-                                       (void **)&resized);
-    if (result != EC_MEMORY_RESULT_OK || resized == NULL) return 0;
+                                       &allocated);
+    if (result != EC_MEMORY_RESULT_OK || allocated == NULL) return 0;
+    char *resized = (char *)allocated;
     value->storage = resized;
     value->capacity = new_capacity;
     ec_string_registry_update(value->allocation_identity, resized, new_capacity,
-                              value);
+                              value->length, value);
     value->storage[value->length] = '\0';
     return 1;
 }
@@ -2117,6 +2145,10 @@ EC_RUNTIME_FN int ec_string_append(ec_dynamic_string *value, ec_string text,
     value->length = required;
     if (value->storage != NULL) {
         value->storage[value->length] = '\0';
+    }
+    if (value->allocation_identity != 0) {
+        ec_string_registry_update(value->allocation_identity, value->storage,
+                                  value->capacity, value->length, value);
     }
     return 1;
 }
@@ -2150,7 +2182,11 @@ EC_RUNTIME_FN void ec_string_clear(ec_dynamic_string *value,
                                    const char *file, int line) {
     ec_string_validate_owner(value, file, line);
     value->length = 0;
-    if (value->storage != NULL) value->storage[0] = '\0';
+    if (value->storage != NULL) {
+        value->storage[0] = '\0';
+        ec_string_registry_update(value->allocation_identity, value->storage,
+                                  value->capacity, 0, value);
+    }
 }
 
 EC_RUNTIME_FN void ec_string_free(ec_dynamic_string *value,

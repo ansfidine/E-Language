@@ -58,9 +58,13 @@ Aggregates, by-value transfers, nested pointers, copying and automatic
 destruction are prohibited.
 
 The runtime reuses the validated allocation/registry infrastructure where
-possible rather than creating a second allocator. A stale allocation identity or
-corrupted length/capacity pair is a controlled fatal invariant; allocation
-failure is recoverable and preserves the original content.
+possible rather than creating a second allocator. Registry records store base,
+capacity, authoritative logical length and owner descriptor address. Read-only
+and mutating operations require registry length and owner agreement with the
+descriptor, so a corrupt in-range length or copied owning descriptor cannot
+expose uninitialized capacity. A stale allocation identity or corrupted
+length/capacity pair is a controlled fatal invariant; allocation failure is
+recoverable and preserves the original content.
 
 ## UTF-8 and NUL
 

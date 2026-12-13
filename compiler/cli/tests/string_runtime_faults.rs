@@ -88,7 +88,8 @@ fn compile(compiler: &(String, bool), source: &Path, executable: &Path) -> bool 
             .arg("-Werror")
             .arg("-pedantic")
             .arg("-ffp-contract=off")
-            .arg("-O2")
+            .arg("-O3")
+            .arg("-fstrict-aliasing")
             .arg("-DEC_STRING_TEST_FAULTS=1")
             .arg("-o")
             .arg(executable)
@@ -158,6 +159,25 @@ static ec_string bytes(const char *value, size_t length) {
 static void reset(ec_dynamic_string *value) {
     *value = ec_string_create();
 }
+static void expect_valid_utf8(const char *data, size_t length) {
+    ec_dynamic_string value = ec_string_create();
+    assert(ec_string_append(&value, bytes(data, length), "utf8", 1));
+    assert(ec_string_length(&value, "utf8", 1) == (int64_t)length);
+    ec_string_free(&value, "utf8", 1);
+}
+static void expect_invalid_utf8(const char *data, size_t length) {
+    ec_dynamic_string value = ec_string_create();
+    assert(ec_string_append(&value, text("keep"), "utf8", 1));
+    int64_t old_length = ec_string_length(&value, "utf8", 1);
+    int64_t old_capacity = ec_string_capacity(&value, "utf8", 1);
+    uint64_t old_identity = value.allocation_identity;
+    assert(!ec_string_append(&value, bytes(data, length), "utf8", 1));
+    assert(ec_string_length(&value, "utf8", 1) == old_length);
+    assert(ec_string_capacity(&value, "utf8", 1) == old_capacity);
+    assert(value.allocation_identity == old_identity);
+    assert(memcmp(value.storage, "keep", 4) == 0);
+    ec_string_free(&value, "utf8", 1);
+}
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
     const char *mode = argc == 3 ? argv[2] : NULL;
@@ -204,6 +224,61 @@ int main(int argc, char **argv) {
             assert(ec_string_append(&fatal, text("abc"), "h", 1));
             duplicate = fatal;
             (void)ec_string_append(&duplicate, text("x"), "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "read-copy") == 0) {
+            ec_dynamic_string duplicate;
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            duplicate = fatal;
+            (void)ec_string_length(&duplicate, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "compare-copy") == 0) {
+            ec_dynamic_string duplicate;
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            duplicate = fatal;
+            (void)ec_string_compare(&duplicate, &fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "inrange-length") == 0) {
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            assert(ec_string_reserve(&fatal, 100, "h", 1));
+            fatal.length = 80;
+            (void)ec_string_length(&fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "short-length") == 0) {
+            assert(ec_string_append(&fatal, text("abcdef"), "h", 1));
+            fatal.length = 2;
+            (void)ec_string_length(&fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "negative-length") == 0) {
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            fatal.length = -1;
+            (void)ec_string_length(&fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "clear-length") == 0) {
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            ec_string_clear(&fatal, "h", 1);
+            fatal.length = 1;
+            (void)ec_string_length(&fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "reserve-length") == 0) {
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            assert(ec_string_reserve(&fatal, 100, "h", 1));
+            fatal.length = 1;
+            (void)ec_string_length(&fatal, "h", 1);
+            return 0;
+        }
+        if (strcmp(mode, "reuse-length") == 0) {
+            assert(ec_string_append(&fatal, text("abc"), "h", 1));
+            ec_string_free(&fatal, "h", 1);
+            assert(ec_string_append(&fatal, text("x"), "h", 1));
+            fatal.length = 5;
+            (void)ec_string_length(&fatal, "h", 1);
             return 0;
         }
         return 2;
@@ -314,6 +389,61 @@ int main(int argc, char **argv) {
     ec_string_free(&b, "h", 1);
     assert(ec_string_test_active_count() == 0);
 
+    {
+        const char ascii[] = { 0x41 };
+        const char two[] = { (char)0xC3, (char)0xA9 };
+        const char three[] = { (char)0xE4, (char)0xB8, (char)0xAD };
+        const char four[] = { (char)0xF0, (char)0x9F, (char)0x98, (char)0x80 };
+        const char combining[] = { 'e', (char)0xCC, (char)0x81 };
+        const char max_scalar[] = { (char)0xF4, (char)0x8F, (char)0xBF, (char)0xBF };
+        const char u007f[] = { 0x7F };
+        const char u0080[] = { (char)0xC2, (char)0x80 };
+        const char u07ff[] = { (char)0xDF, (char)0xBF };
+        const char u0800[] = { (char)0xE0, (char)0xA0, (char)0x80 };
+        const char uffff[] = { (char)0xEF, (char)0xBF, (char)0xBF };
+        const char u10000[] = { (char)0xF0, (char)0x90, (char)0x80, (char)0x80 };
+        expect_valid_utf8(ascii, sizeof(ascii));
+        expect_valid_utf8(two, sizeof(two));
+        expect_valid_utf8(three, sizeof(three));
+        expect_valid_utf8(four, sizeof(four));
+        expect_valid_utf8(combining, sizeof(combining));
+        expect_valid_utf8(max_scalar, sizeof(max_scalar));
+        expect_valid_utf8(u007f, sizeof(u007f));
+        expect_valid_utf8(u0080, sizeof(u0080));
+        expect_valid_utf8(u07ff, sizeof(u07ff));
+        expect_valid_utf8(u0800, sizeof(u0800));
+        expect_valid_utf8(uffff, sizeof(uffff));
+        expect_valid_utf8(u10000, sizeof(u10000));
+
+        const char isolated[] = { (char)0x80 };
+        const char invalid_lead[] = { (char)0xFF };
+        const char overlong_ascii[] = { (char)0xC0, (char)0xAF };
+        const char overlong_two[] = { (char)0xE0, (char)0x80, (char)0xAF };
+        const char overlong_three[] = { (char)0xF0, (char)0x80, (char)0x80, (char)0xAF };
+        const char truncated_two[] = { (char)0xC3 };
+        const char truncated_three[] = { (char)0xE4, (char)0xBD };
+        const char truncated_four[] = { (char)0xF0, (char)0x9F, (char)0x98 };
+        const char surrogate[] = { (char)0xED, (char)0xA0, (char)0x80 };
+        const char above_max[] = { (char)0xF4, (char)0x90, (char)0x80, (char)0x80 };
+        const char five_byte[] = { (char)0xF8, (char)0x88, (char)0x80, (char)0x80, (char)0x80 };
+        const char six_byte[] = { (char)0xFC, (char)0x84, (char)0x80, (char)0x80, (char)0x80, (char)0x80 };
+        const char bad_middle[] = { (char)0xE4, (char)0xBD, 0x41 };
+        expect_invalid_utf8(isolated, sizeof(isolated));
+        expect_invalid_utf8(invalid_lead, sizeof(invalid_lead));
+        expect_invalid_utf8(overlong_ascii, sizeof(overlong_ascii));
+        expect_invalid_utf8(overlong_two, sizeof(overlong_two));
+        expect_invalid_utf8(overlong_three, sizeof(overlong_three));
+        expect_invalid_utf8(truncated_two, sizeof(truncated_two));
+        expect_invalid_utf8(truncated_three, sizeof(truncated_three));
+        expect_invalid_utf8(truncated_four, sizeof(truncated_four));
+        expect_invalid_utf8(surrogate, sizeof(surrogate));
+        expect_invalid_utf8(above_max, sizeof(above_max));
+        expect_invalid_utf8(five_byte, sizeof(five_byte));
+        expect_invalid_utf8(six_byte, sizeof(six_byte));
+        expect_invalid_utf8(bad_middle, sizeof(bad_middle));
+    }
+    assert(ec_string_test_active_count() == 0);
+
     return 0;
 }
 "#,
@@ -341,6 +471,14 @@ int main(int argc, char **argv) {
         ("null", "E-R0012"),
         ("stale", "E-R0031"),
         ("duplicate-owner", "E-R0032"),
+        ("read-copy", "E-R0032"),
+        ("compare-copy", "E-R0032"),
+        ("inrange-length", "E-R0033"),
+        ("short-length", "E-R0033"),
+        ("negative-length", "E-R0033"),
+        ("clear-length", "E-R0033"),
+        ("reserve-length", "E-R0033"),
+        ("reuse-length", "E-R0033"),
     ] {
         let output = Command::new(&executable)
             .arg("run")

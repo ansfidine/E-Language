@@ -355,6 +355,11 @@ function FileStatus nullProgress(Pointer<File> file, Pointer<long> bytes) {
     return FileWrite(file, "x", bytes);
 }
 
+function FileStatus reassignedNull(Pointer<File> file, Pointer<long> bytes) {
+    bytes = null;
+    return FileWrite(file, "x", bytes);
+}
+
 function main() {
     define File file = FileInit();
     define long bytes = 0;
@@ -367,7 +372,8 @@ function main() {
     if (FileClose(PointerAddress(file)) != FileSuccess) { return 7; }
     if (FileOpen(PointerAddress(file), "alias.txt", AppendMode) != FileSuccess) { return 8; }
     if (nullProgress(PointerAddress(file), null) != FileUnsupportedOperation) { return 9; }
-    if (FileClose(PointerAddress(file)) != FileSuccess) { return 10; }
+    if (reassignedNull(PointerAddress(file), PointerAddress(bytes)) != FileUnsupportedOperation) { return 10; }
+    if (FileClose(PointerAddress(file)) != FileSuccess) { return 11; }
     return 0;
 }
 "#,
