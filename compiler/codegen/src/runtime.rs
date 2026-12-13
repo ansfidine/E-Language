@@ -863,3 +863,273 @@ EC_RUNTIME_FN void ec_memory_fill(void *destination, int64_t offset,
 }
 "#
 }
+
+/// DO019 shared native file runtime: validated UTF-8 path handling and
+/// length-aware, partial-write-safe create-or-truncate text writing.
+pub(crate) fn file_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: file writing --- */
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+static int ec_file_test_fail_open = 0;
+static int ec_file_test_fail_close = 0;
+static int ec_file_test_fail_path_alloc = 0;
+static int ec_file_test_zero_progress = 0;
+static size_t ec_file_test_write_chunk = 0;
+static size_t ec_file_test_fail_after = (size_t)-1;
+
+EC_RUNTIME_FN void ec_file_test_fail_open_next(void) { ec_file_test_fail_open = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_close_next(void) { ec_file_test_fail_close = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_path_alloc_next(void) { ec_file_test_fail_path_alloc = 1; }
+EC_RUNTIME_FN void ec_file_test_zero_progress_next(void) { ec_file_test_zero_progress = 1; }
+EC_RUNTIME_FN void ec_file_test_set_write_chunk(size_t chunk) { ec_file_test_write_chunk = chunk; }
+EC_RUNTIME_FN void ec_file_test_fail_write_after(size_t count) { ec_file_test_fail_after = count; }
+EC_RUNTIME_FN void ec_file_test_reset(void) {
+    ec_file_test_fail_open = 0;
+    ec_file_test_fail_close = 0;
+    ec_file_test_fail_path_alloc = 0;
+    ec_file_test_zero_progress = 0;
+    ec_file_test_write_chunk = 0;
+    ec_file_test_fail_after = (size_t)-1;
+}
+#endif
+
+EC_RUNTIME_FN int ec_file_valid_utf8(const char *data, size_t length) {
+    size_t index = 0;
+    while (index < length) {
+        unsigned char first = (unsigned char)data[index];
+        if (first < 0x80) {
+            index++;
+        } else if (first >= 0xC2 && first <= 0xDF) {
+            if (index + 1 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            if ((second & 0xC0) != 0x80) return 0;
+            index += 2;
+        } else if (first == 0xE0) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if (second < 0xA0 || second > 0xBF || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first >= 0xE1 && first <= 0xEC) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if ((second & 0xC0) != 0x80 || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first == 0xED) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if (second < 0x80 || second > 0x9F || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first >= 0xEE && first <= 0xEF) {
+            if (index + 2 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            if ((second & 0xC0) != 0x80 || (third & 0xC0) != 0x80) return 0;
+            index += 3;
+        } else if (first == 0xF0) {
+            if (index + 3 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            unsigned char fourth = (unsigned char)data[index + 3];
+            if (second < 0x90 || second > 0xBF ||
+                (third & 0xC0) != 0x80 || (fourth & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else if (first >= 0xF1 && first <= 0xF3) {
+            if (index + 3 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            unsigned char fourth = (unsigned char)data[index + 3];
+            if ((second & 0xC0) != 0x80 || (third & 0xC0) != 0x80 ||
+                (fourth & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else if (first == 0xF4) {
+            if (index + 3 >= length) return 0;
+            unsigned char second = (unsigned char)data[index + 1];
+            unsigned char third = (unsigned char)data[index + 2];
+            unsigned char fourth = (unsigned char)data[index + 3];
+            if (second < 0x80 || second > 0x8F ||
+                (third & 0xC0) != 0x80 || (fourth & 0xC0) != 0x80) return 0;
+            index += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
+                                     const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (path.data == NULL || path.length == 0) return 0;
+    if (path.length > SIZE_MAX - 1) return 0;
+    if (memchr(path.data, 0, path.length) != NULL) return 0;
+    if (!ec_file_valid_utf8(path.data, path.length)) return 0;
+    if (content.length > 0 && content.data == NULL) return 0;
+
+#if defined(_WIN32)
+    if (path.length > (size_t)INT_MAX) return 0;
+    int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          path.data, (int)path.length,
+                                          NULL, 0);
+    if (wide_length <= 0) return 0;
+    if ((size_t)wide_length > (SIZE_MAX / sizeof(wchar_t)) - 1) return 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_path_alloc) {
+        ec_file_test_fail_path_alloc = 0;
+        return 0;
+    }
+#endif
+    wchar_t *wide = (wchar_t *)malloc(((size_t)wide_length + 1) * sizeof(wchar_t));
+    if (wide == NULL) return 0;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            path.data, (int)path.length,
+                            wide, wide_length) != wide_length) {
+        free(wide);
+        return 0;
+    }
+    wide[wide_length] = L'\0';
+    HANDLE handle = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wide);
+    if (handle == INVALID_HANDLE_VALUE) return 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_open) {
+        ec_file_test_fail_open = 0;
+        CloseHandle(handle);
+        return 0;
+    }
+#endif
+    size_t offset = 0;
+    int success = 1;
+    while (offset < content.length) {
+        size_t remaining = content.length - offset;
+        DWORD chunk = remaining > (size_t)UINT32_MAX
+                          ? UINT32_MAX
+                          : (DWORD)remaining;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_fail_after != (size_t)-1 &&
+            offset >= ec_file_test_fail_after) {
+            success = 0;
+            break;
+        }
+        if (ec_file_test_fail_after != (size_t)-1 &&
+            (size_t)chunk > ec_file_test_fail_after - offset) {
+            chunk = (DWORD)(ec_file_test_fail_after - offset);
+        }
+        if (ec_file_test_write_chunk != 0 &&
+            (size_t)chunk > ec_file_test_write_chunk) {
+            chunk = (DWORD)ec_file_test_write_chunk;
+        }
+#endif
+        DWORD written = 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_zero_progress) {
+            ec_file_test_zero_progress = 0;
+            written = 0;
+        } else if (!WriteFile(handle, content.data + offset, chunk, &written, NULL)) {
+#else
+        if (!WriteFile(handle, content.data + offset, chunk, &written, NULL)) {
+#endif
+            success = 0;
+            break;
+        }
+        if (written == 0) {
+            success = 0;
+            break;
+        }
+        offset += (size_t)written;
+    }
+    if (!CloseHandle(handle)) success = 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_close) {
+        ec_file_test_fail_close = 0;
+        success = 0;
+    }
+#endif
+    return success;
+#else
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_path_alloc) {
+        ec_file_test_fail_path_alloc = 0;
+        return 0;
+    }
+#endif
+    char *native = (char *)malloc(path.length + 1);
+    if (native == NULL) return 0;
+    memcpy(native, path.data, path.length);
+    native[path.length] = '\0';
+    int descriptor = open(native, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    free(native);
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_open) {
+        ec_file_test_fail_open = 0;
+        if (descriptor >= 0) close(descriptor);
+        return 0;
+    }
+#endif
+    if (descriptor < 0) return 0;
+    size_t offset = 0;
+    int success = 1;
+    while (offset < content.length) {
+        size_t remaining = content.length - offset;
+        size_t chunk = remaining > (size_t)0x7FFFFFFF
+                           ? (size_t)0x7FFFFFFF
+                           : remaining;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_fail_after != (size_t)-1 &&
+            offset >= ec_file_test_fail_after) {
+            success = 0;
+            break;
+        }
+        if (ec_file_test_fail_after != (size_t)-1 &&
+            chunk > ec_file_test_fail_after - offset) {
+            chunk = ec_file_test_fail_after - offset;
+        }
+        if (ec_file_test_write_chunk != 0 && chunk > ec_file_test_write_chunk) {
+            chunk = ec_file_test_write_chunk;
+        }
+        ssize_t written;
+        if (ec_file_test_zero_progress) {
+            ec_file_test_zero_progress = 0;
+            written = 0;
+        } else {
+            written = write(descriptor, content.data + offset, chunk);
+        }
+#else
+        ssize_t written = write(descriptor, content.data + offset, chunk);
+#endif
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            success = 0;
+            break;
+        }
+        if (written == 0) {
+            success = 0;
+            break;
+        }
+        offset += (size_t)written;
+    }
+    if (close(descriptor) != 0) success = 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_close) {
+        ec_file_test_fail_close = 0;
+        success = 0;
+    }
+#endif
+    return success;
+#endif
+}
+"#
+}

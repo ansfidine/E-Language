@@ -29,7 +29,9 @@ use ec_semantic::{
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
-use runtime::{collection_runtime, extended_memory_runtime, memory_runtime, runtime_preamble};
+use runtime::{
+    collection_runtime, extended_memory_runtime, file_runtime, memory_runtime, runtime_preamble,
+};
 
 /// Conservative cumulative local/temporary storage per generated function.
 /// Windows' default 1 MiB stack remains the tightest supported target.
@@ -290,6 +292,7 @@ struct Generator<'a> {
     dependencies: BTreeSet<&'static str>,
     uses_memory: bool,
     uses_collection: bool,
+    uses_file: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -298,6 +301,11 @@ impl<'a> Generator<'a> {
             input.program.modules.iter().any(|module| {
                 module.canonical == ec_semantic::collection::COLLECTION_MODULE_CANONICAL
             });
+        let uses_file = input
+            .program
+            .modules
+            .iter()
+            .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL);
         let uses_memory = uses_collection
             || input
                 .program
@@ -317,7 +325,7 @@ impl<'a> Generator<'a> {
         ] {
             dependencies.insert(dependency);
         }
-        if uses_memory || uses_collection {
+        if uses_memory || uses_collection || uses_file {
             dependencies.insert("string.h");
         }
         Self {
@@ -329,6 +337,7 @@ impl<'a> Generator<'a> {
             dependencies,
             uses_memory,
             uses_collection,
+            uses_file,
         }
     }
 
@@ -407,6 +416,9 @@ impl<'a> Generator<'a> {
         }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
+        }
+        if self.uses_file {
+            out.push_str(file_runtime())?;
         }
         out.push_str("\n")?;
         self.render_structures(&mut out)?;
