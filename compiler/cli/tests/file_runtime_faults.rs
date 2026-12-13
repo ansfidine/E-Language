@@ -203,9 +203,78 @@ static ec_file_status write_file(ec_file *file, const char *value, int64_t *comp
     return ec_file_write(file, text(value), completed, "harness", 1);
 }
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     const char *dir = argv[1];
     ec_file_test_reset();
+    if (argc == 3) {
+        ec_file file = ec_file_init();
+        if (strcmp(argv[2], "magic") == 0) {
+            file.magic = 0;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "reset-identity") == 0) {
+            file.identity = 1;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "reset-mode") == 0) {
+            file.mode = EC_FILE_MODE_WRITE;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "state") == 0) {
+            file.state = 99;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "slot") == 0) {
+            assert(open_path(&file, dir, "slot-fatal.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            file.slot = 9999;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "identity-mismatch") == 0) {
+            assert(open_path(&file, dir, "identity-fatal.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            file.identity = 0;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "mode-mismatch") == 0) {
+            assert(open_path(&file, dir, "mode-fatal.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            file.mode = EC_FILE_MODE_READ;
+            (void)ec_file_close(&file, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "stale") == 0) {
+            ec_file stale;
+            ec_file other = ec_file_init();
+            assert(open_path(&file, dir, "stale-a.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            stale = file;
+            assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(open_path(&other, dir, "stale-b.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            (void)ec_file_close(&stale, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "null") == 0) {
+            (void)ec_file_close(NULL, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "progress") == 0) {
+            int64_t completed = 0;
+            assert(open_path(&file, dir, "progress-fatal.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_impossible_progress_next();
+            (void)ec_file_write(&file, text("abc"), &completed, "h", 1);
+            return 0;
+        }
+        return 2;
+    }
 
     assert(write_path(dir, "basic.txt", text("Hello")));
     assert(file_equals_in(dir, "basic.txt", "Hello", 5));
@@ -384,21 +453,6 @@ int main(int argc, char **argv) {
         }
 
         {
-            ec_file stale;
-            ec_file other = ec_file_init();
-            assert(open_path(&file, dir, "stale.txt", EC_FILE_MODE_WRITE) ==
-                   EC_FILE_STATUS_SUCCESS);
-            stale = file;
-            assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
-            assert(open_path(&other, dir, "stale.txt", EC_FILE_MODE_APPEND) ==
-                   EC_FILE_STATUS_SUCCESS);
-            assert(ec_file_close(&stale, "h", 1) == EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(write_file(&stale, "x", &bytes) ==
-                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(ec_file_close(&other, "h", 1) == EC_FILE_STATUS_SUCCESS);
-        }
-
-        {
             ec_file first = ec_file_init();
             ec_file second = ec_file_init();
             int64_t old_slot;
@@ -437,6 +491,7 @@ int main(int argc, char **argv) {
             ec_file_test_fail_close_next();
             assert(ec_file_close(&close_fail, "h", 1) == EC_FILE_STATUS_CLOSE_ERROR);
             assert(ec_file_test_active_count() == 0);
+            assert(ec_file_test_unresolved_close_count() == 0);
             assert(ec_file_close(&close_fail, "h", 1) == EC_FILE_STATUS_SUCCESS);
             assert(open_path(&close_fail, dir, "close-fail.txt", EC_FILE_MODE_APPEND) ==
                    EC_FILE_STATUS_SUCCESS);
@@ -444,23 +499,23 @@ int main(int argc, char **argv) {
         }
 
         {
+            ec_file unresolved = ec_file_init();
+            assert(open_path(&unresolved, dir, "unresolved.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_unresolved_close_next();
+            assert(ec_file_close(&unresolved, "h", 1) == EC_FILE_STATUS_CLOSE_ERROR);
+            assert(ec_file_test_active_count() == 0);
+            assert(ec_file_test_unresolved_close_count() == 1);
+            assert(ec_file_close(&unresolved, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        }
+
+        {
             ec_file already = ec_file_init();
-            ec_file corrupt = ec_file_init();
             assert(open_path(&already, dir, "already.txt", EC_FILE_MODE_WRITE) ==
                    EC_FILE_STATUS_SUCCESS);
             assert(open_path(&already, dir, "other.txt", EC_FILE_MODE_WRITE) ==
                    EC_FILE_STATUS_UNSUPPORTED_OPERATION);
             assert(ec_file_close(&already, "h", 1) == EC_FILE_STATUS_SUCCESS);
-            corrupt.magic = 0;
-            assert(ec_file_close(&corrupt, "h", 1) ==
-                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(ec_file_open(NULL, text("x"), EC_FILE_MODE_WRITE, "h", 1) ==
-                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(ec_file_close(NULL, "h", 1) == EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(ec_file_write(NULL, text("x"), NULL, "h", 1) ==
-                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
-            assert(ec_file_size(NULL, NULL, "h", 1) ==
-                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
         }
 
         {
@@ -540,4 +595,32 @@ int main(int argc, char **argv) {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
+
+    for (mode, code) in [
+        ("magic", "E-R0026"),
+        ("reset-identity", "E-R0026"),
+        ("reset-mode", "E-R0026"),
+        ("state", "E-R0026"),
+        ("slot", "E-R0026"),
+        ("identity-mismatch", "E-R0026"),
+        ("mode-mismatch", "E-R0028"),
+        ("stale", "E-R0027"),
+        ("null", "E-R0012"),
+        ("progress", "E-R0029"),
+    ] {
+        let output = Command::new(&executable)
+            .arg(&temp.path)
+            .arg(mode)
+            .output()
+            .expect("run fatal harness");
+        assert!(
+            !output.status.success(),
+            "{mode}: fatal invariant was not reported"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(code),
+            "{mode}: expected {code}, got {stderr}"
+        );
+    }
 }

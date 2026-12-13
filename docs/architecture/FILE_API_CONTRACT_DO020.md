@@ -1,8 +1,12 @@
 # DO020 Focused File API Contract
 
-**Status:** Frozen for DO020 implementation under the Development Order 020
-authorization. Independent architecture/implementation review remains mandatory.
-No operation outside this document is authorized by DO020.
+**Status:** Ratified by the project owner in Development Order 021. The six
+English and six French advanced signatures, restricted resource/mode/status
+types, status equality/inequality and output-address rules are approved.
+Independent implementation review remains mandatory.
+
+**Historical note:** DO020 implemented this contract before explicit focused
+ratification. DO021 records the ratification without rewriting that history.
 
 ## Canonical identities
 
@@ -188,3 +192,19 @@ unknown failures analogously. Native numeric codes are not exposed.
 `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read`, dynamic strings,
 standard input, binary APIs, seeking, locking, atomic replacement, deletion,
 renaming, directory management and FFI are not part of this contract.
+
+
+## DO021 ratification record
+
+The project owner ratified the exact signatures above in Development Order 021,
+including the restricted `File`/`Fichier` resource, `FileMode`/`ModeFichier`
+and `FileStatus`/`StatutFichier` types, the ten status constants, status
+`==`/`!=` comparisons, typed output addresses and verified non-owning pointer
+parameters. Integer conversion, implicit truthiness and arbitrary construction
+remain prohibited.
+
+DO021 also corrects the DO020 resource-invariant classification: corrupted
+descriptors, stale identities, invalid generations and impossible registry
+states now produce controlled fatal diagnostics (`E-R0026`–`E-R0028`), while
+ordinary state misuse remains recoverable. Invalid native write progress is a
+controlled invariant failure (`E-R0029`).

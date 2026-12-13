@@ -88,6 +88,22 @@ failed native handle is not retried or left available for ordinary use. The
 caller receives `FileCloseError`; repeated close of the now-reset resource is a
 successful no-op.
 
+Debug accounting distinguishes a close error reported after the native handle
+was actually released from an unresolved-ownership failure where the native
+close was not safely completed. The latter increments an internal unresolved
+counter reported at debug exit; it never reactivates the E resource.
+
+## Invariant classification
+
+One authoritative descriptor validator checks magic, state, identity, mode,
+slot and registry generation/mode consistency for every operation. Corrupted
+descriptors, stale identities, invalid generation/slot values and impossible
+registry states are controlled fatal diagnostics (`E-R0026`–`E-R0028`). Valid
+closed-resource misuse, open-already-open, read-only writes and other ordinary
+state errors remain recoverable `FileUnsupportedOperation`/status results.
+Null resource addresses are controlled null dereference diagnostics (`E-R0012`).
+Malformed reset descriptors are never accepted as successful repeated close.
+
 ## Security boundary
 
 Resources are not a sandbox. Runtime paths follow OS permissions; no project-root

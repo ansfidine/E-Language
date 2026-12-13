@@ -113,9 +113,10 @@ imply durable storage.
 `FileExists` returns success and `true` for an existing object, success and
 `false` for a confirmed absent target, and an error status for invalid,
 inaccessible or unclassifiable paths. Directories count as existing objects;
-symlinks follow their target; dangling symlinks are absent on POSIX. Windows
-metadata behavior follows `GetFileAttributesW`. Existence is a point-in-time
-answer, not a reservation.
+symlinks follow their target; dangling symlinks are absent. Windows uses a
+wide-character target-open with `FILE_FLAG_BACKUP_SEMANTICS`, so reparse points
+are resolved consistently with POSIX instead of reporting the link object
+itself. Existence is a point-in-time answer, not a reservation.
 
 `FileSize` accepts an open resource and returns a checked signed 64-bit byte
 count. It uses native metadata (`fstat` or `GetFileSizeEx`), does not move the
@@ -135,6 +136,20 @@ Windows opens use `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE` to
 approximate POSIX permissiveness. Sharing violations map to
 `FileAccessDenied`. Windows append uses `FILE_APPEND_DATA`; POSIX append uses
 `O_APPEND`. A multi-chunk append is not atomic against concurrent writers.
+
+## Fatal file invariants
+
+| Code | Meaning |
+|---|---|
+| `E-R0012` | null resource address |
+| `E-R0026` | invalid/corrupted file resource descriptor |
+| `E-R0027` | stale or inconsistent resource identity |
+| `E-R0028` | impossible file registry invariant |
+| `E-R0029` | impossible native write progress |
+
+These are controlled fatal diagnostics, not ordinary filesystem statuses. Valid
+closed-resource misuse, already-open resources, read-only writes and expected
+filesystem failures remain recoverable.
 
 ## Registry and diagnostics
 

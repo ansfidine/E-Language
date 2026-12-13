@@ -40,6 +40,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_MEMORY_RANGE: return "plage mémoire invalide";
         case EC_R_OVERLAPPING_COPY: return "copie mémoire avec chevauchement interdite";
         case EC_R_INVALID_MEMORY_OPERATION: return "opération mémoire étendue invalide";
+        case EC_R_INVALID_FILE_RESOURCE: return "descripteur de ressource fichier invalide ou corrompu";
+        case EC_R_STALE_FILE_RESOURCE: return "identité de ressource fichier périmée ou incohérente";
+        case EC_R_FILE_REGISTRY_FAILURE: return "invariant interne du registre de fichiers violé";
+        case EC_R_FILE_PROGRESS: return "progression d'écriture native impossible";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -69,6 +73,10 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_INVALID_MEMORY_RANGE: return "invalid memory range";
         case EC_R_OVERLAPPING_COPY: return "overlapping MemoryCopy is not allowed";
         case EC_R_INVALID_MEMORY_OPERATION: return "invalid extended memory operation";
+        case EC_R_INVALID_FILE_RESOURCE: return "invalid or corrupted file resource descriptor";
+        case EC_R_STALE_FILE_RESOURCE: return "stale or inconsistent file resource identity";
+        case EC_R_FILE_REGISTRY_FAILURE: return "internal file registry invariant failure";
+        case EC_R_FILE_PROGRESS: return "impossible native write progress";
         default: return "unknown runtime error";
 "#
         }
@@ -188,7 +196,11 @@ enum {
     EC_R_MEMORY_SIZE_RANGE,
     EC_R_INVALID_MEMORY_RANGE,
     EC_R_OVERLAPPING_COPY,
-    EC_R_INVALID_MEMORY_OPERATION
+    EC_R_INVALID_MEMORY_OPERATION,
+    EC_R_INVALID_FILE_RESOURCE,
+    EC_R_STALE_FILE_RESOURCE,
+    EC_R_FILE_REGISTRY_FAILURE,
+    EC_R_FILE_PROGRESS
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -218,6 +230,10 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_INVALID_MEMORY_RANGE: return "E-R0023";
         case EC_R_OVERLAPPING_COPY: return "E-R0024";
         case EC_R_INVALID_MEMORY_OPERATION: return "E-R0025";
+        case EC_R_INVALID_FILE_RESOURCE: return "E-R0026";
+        case EC_R_STALE_FILE_RESOURCE: return "E-R0027";
+        case EC_R_FILE_REGISTRY_FAILURE: return "E-R0028";
+        case EC_R_FILE_PROGRESS: return "E-R0029";
         default: return "E-R9999";
     }
 }
@@ -942,6 +958,7 @@ typedef struct {
 static ec_file_slot *ec_file_slots = NULL;
 static size_t ec_file_capacity = 0;
 static size_t ec_file_active = 0;
+static size_t ec_file_unresolved_closes = 0;
 #if defined(EC_DEBUG) && EC_DEBUG
 static int ec_file_atexit_registered = 0;
 #endif
@@ -957,6 +974,8 @@ static int ec_file_test_fail_commit = 0;
 static int ec_file_test_fail_metadata = 0;
 static int ec_file_test_fail_size_overflow = 0;
 static int ec_file_test_zero_progress = 0;
+static int ec_file_test_impossible_progress = 0;
+static int ec_file_test_unresolved_close = 0;
 static size_t ec_file_test_write_chunk = 0;
 static size_t ec_file_test_fail_after = (size_t)-1;
 
@@ -970,6 +989,11 @@ EC_RUNTIME_FN void ec_file_test_fail_commit_next(void) { ec_file_test_fail_commi
 EC_RUNTIME_FN void ec_file_test_fail_metadata_next(void) { ec_file_test_fail_metadata = 1; }
 EC_RUNTIME_FN void ec_file_test_fail_size_overflow_next(void) { ec_file_test_fail_size_overflow = 1; }
 EC_RUNTIME_FN void ec_file_test_zero_progress_next(void) { ec_file_test_zero_progress = 1; }
+EC_RUNTIME_FN void ec_file_test_set_impossible_progress_next(void) { ec_file_test_impossible_progress = 1; }
+EC_RUNTIME_FN void ec_file_test_unresolved_close_next(void) { ec_file_test_unresolved_close = 1; }
+EC_RUNTIME_FN size_t ec_file_test_unresolved_close_count(void) {
+    return ec_file_unresolved_closes;
+}
 EC_RUNTIME_FN void ec_file_test_set_write_chunk(size_t chunk) { ec_file_test_write_chunk = chunk; }
 EC_RUNTIME_FN void ec_file_test_fail_write_after(size_t count) { ec_file_test_fail_after = count; }
 EC_RUNTIME_FN size_t ec_file_test_active_count(void) { return ec_file_active; }
@@ -996,8 +1020,11 @@ EC_RUNTIME_FN void ec_file_test_reset(void) {
     ec_file_test_fail_metadata = 0;
     ec_file_test_fail_size_overflow = 0;
     ec_file_test_zero_progress = 0;
+    ec_file_test_impossible_progress = 0;
+    ec_file_test_unresolved_close = 0;
     ec_file_test_write_chunk = 0;
     ec_file_test_fail_after = (size_t)-1;
+    ec_file_unresolved_closes = 0;
 }
 #endif
 
@@ -1079,6 +1106,11 @@ EC_RUNTIME_FN int ec_file_mode_valid(ec_file_mode mode) {
            mode == EC_FILE_MODE_APPEND;
 }
 
+EC_RUNTIME_FN int ec_file_progress_valid(size_t written, size_t chunk,
+                                         size_t remaining) {
+    return written <= chunk && written <= remaining;
+}
+
 EC_RUNTIME_FN void ec_file_reset(ec_file *resource) {
     if (resource == NULL) return;
     resource->magic = EC_FILE_MAGIC;
@@ -1094,10 +1126,58 @@ EC_RUNTIME_FN ec_file ec_file_init(void) {
     return resource;
 }
 
+enum {
+    EC_FILE_DESCRIPTOR_CLOSED = 0,
+    EC_FILE_DESCRIPTOR_OPEN = 1
+};
+
+/* Authoritative descriptor validation. Ordinary state errors are returned to
+   the caller as statuses; corrupted/stale/impossible descriptors are fatal. */
+EC_RUNTIME_FN int ec_file_validate(const ec_file *resource,
+                                   const char *file, int line) {
+    if (resource == NULL) {
+        ec_runtime_fail(EC_R_NULL_DEREFERENCE, file, line);
+    }
+    if (resource->magic != EC_FILE_MAGIC) {
+        ec_runtime_fail(EC_R_INVALID_FILE_RESOURCE, file, line);
+    }
+    if (resource->state == EC_FILE_STATE_CLOSED) {
+        if (resource->identity != 0 || resource->mode != 0 || resource->slot != -1) {
+            ec_runtime_fail(EC_R_INVALID_FILE_RESOURCE, file, line);
+        }
+        return EC_FILE_DESCRIPTOR_CLOSED;
+    }
+    if (resource->state != EC_FILE_STATE_OPEN) {
+        ec_runtime_fail(EC_R_INVALID_FILE_RESOURCE, file, line);
+    }
+    if (resource->identity == 0 || !ec_file_mode_valid((ec_file_mode)resource->mode) ||
+        resource->slot < 0 || (size_t)resource->slot >= ec_file_capacity) {
+        ec_runtime_fail(EC_R_INVALID_FILE_RESOURCE, file, line);
+    }
+    ec_file_slot *slot = &ec_file_slots[(size_t)resource->slot];
+    if (slot->state != EC_FILE_SLOT_OPEN) {
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
+    }
+    if (slot->generation != resource->identity) {
+        ec_runtime_fail(EC_R_STALE_FILE_RESOURCE, file, line);
+    }
+    if ((uint32_t)slot->mode != resource->mode) {
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
+    }
+    return EC_FILE_DESCRIPTOR_OPEN;
+}
+
 #if defined(EC_DEBUG) && EC_DEBUG
 EC_RUNTIME_FN void ec_file_report_leaks(void) {
-    if (ec_file_active == 0) return;
-    fprintf(stderr, "EC: %zu file resource(s) still open at exit\n", ec_file_active);
+    if (ec_file_active == 0 && ec_file_unresolved_closes == 0) return;
+    if (ec_file_active > 0) {
+        fprintf(stderr, "EC: %zu file resource(s) still open at exit\n",
+                ec_file_active);
+    }
+    if (ec_file_unresolved_closes > 0) {
+        fprintf(stderr, "EC: %zu close failure(s) left native ownership unresolved\n",
+                ec_file_unresolved_closes);
+    }
     size_t shown = 0;
     for (size_t index = 0; index < ec_file_capacity && shown < 8; index++) {
         const ec_file_slot *slot = &ec_file_slots[index];
@@ -1375,16 +1455,7 @@ EC_RUNTIME_FN ec_file_status ec_file_native_close(ec_file_native native) {
 EC_RUNTIME_FN ec_file_status ec_file_open(ec_file *resource, ec_string path,
                                           ec_file_mode mode,
                                           const char *file, int line) {
-    (void)file;
-    (void)line;
-    if (resource == NULL || resource->magic != EC_FILE_MAGIC) {
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
-    }
-    if (resource->state == EC_FILE_STATE_OPEN) {
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
-    }
-    if (resource->state != EC_FILE_STATE_CLOSED || resource->identity != 0 ||
-        resource->slot != -1) {
+    if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_OPEN) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
     if (!ec_file_mode_valid(mode)) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
@@ -1413,27 +1484,17 @@ EC_RUNTIME_FN ec_file_status ec_file_open(ec_file *resource, ec_string path,
 
 EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
                                            const char *file, int line) {
-    (void)file;
-    (void)line;
-    if (resource == NULL || resource->magic != EC_FILE_MAGIC) {
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
-    }
-    if (resource->state == EC_FILE_STATE_CLOSED && resource->identity == 0) {
+    int descriptor = ec_file_validate(resource, file, line);
+    if (descriptor == EC_FILE_DESCRIPTOR_CLOSED) {
         return EC_FILE_STATUS_SUCCESS;
-    }
-    if (resource->state != EC_FILE_STATE_OPEN) {
-        ec_file_reset(resource);
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
     int64_t slot_index = ec_file_registry_find(resource);
     if (slot_index < 0) {
-        ec_file_reset(resource);
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
     }
     ec_file_slot *slot = ec_file_registry_slot(slot_index);
     if (slot == NULL || slot->state != EC_FILE_SLOT_OPEN) {
-        ec_file_reset(resource);
-        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
     }
     ec_file_native native = slot->native;
     slot->state = EC_FILE_SLOT_EMPTY;
@@ -1443,7 +1504,21 @@ EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
     slot->line = 0;
     if (ec_file_active > 0) ec_file_active--;
     ec_file_reset(resource);
-    ec_file_status status = ec_file_native_close(native);
+    int unresolved = 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_unresolved_close) {
+        ec_file_test_unresolved_close = 0;
+        unresolved = 1;
+    }
+#endif
+    ec_file_status status;
+    if (unresolved) {
+        status = EC_FILE_STATUS_CLOSE_ERROR;
+    } else {
+        status = ec_file_native_close(native);
+        if (status != EC_FILE_STATUS_SUCCESS) unresolved = 1;
+    }
+    if (unresolved) ec_file_unresolved_closes++;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_close) {
         ec_file_test_fail_close = 0;
@@ -1456,16 +1531,15 @@ EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
 EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
                                            int64_t *completed,
                                            const char *file, int line) {
-    (void)file;
-    (void)line;
     if (completed != NULL) *completed = 0;
-    if (resource == NULL || resource->magic != EC_FILE_MAGIC ||
-        resource->state != EC_FILE_STATE_OPEN) {
+    if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_CLOSED) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
     int64_t slot_index = ec_file_registry_find(resource);
     ec_file_slot *slot = ec_file_registry_slot(slot_index);
-    if (slot == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (slot == NULL) {
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
+    }
     if (slot->mode == EC_FILE_MODE_READ) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
@@ -1514,7 +1588,18 @@ EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
             status = EC_FILE_STATUS_IO_ERROR;
             break;
         }
-        offset += (size_t)written;
+        size_t progress = (size_t)written;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_impossible_progress) {
+            ec_file_test_impossible_progress = 0;
+            progress = chunk + 1;
+        }
+#endif
+        if (!ec_file_progress_valid(progress, chunk, remaining) ||
+            offset > SIZE_MAX - progress) {
+            ec_runtime_fail(EC_R_FILE_PROGRESS, file, line);
+        }
+        offset += progress;
 #else
         ssize_t written;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
@@ -1536,7 +1621,18 @@ EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
             status = EC_FILE_STATUS_IO_ERROR;
             break;
         }
-        offset += (size_t)written;
+        size_t progress = (size_t)written;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_impossible_progress) {
+            ec_file_test_impossible_progress = 0;
+            progress = chunk + 1;
+        }
+#endif
+        if (!ec_file_progress_valid(progress, chunk, remaining) ||
+            offset > SIZE_MAX - progress) {
+            ec_runtime_fail(EC_R_FILE_PROGRESS, file, line);
+        }
+        offset += progress;
 #endif
     }
     *completed = (int64_t)offset;
@@ -1570,10 +1666,14 @@ EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
         return EC_FILE_STATUS_INVALID_PATH;
     }
     wide[wide_length] = L'\0';
-    DWORD attributes = GetFileAttributesW(wide);
+    HANDLE handle = CreateFileW(
+        wide, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     DWORD error = GetLastError();
     free(wide);
-    if (attributes != INVALID_FILE_ATTRIBUTES) {
+    if (handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(handle);
         *exists = true;
         return EC_FILE_STATUS_SUCCESS;
     }
@@ -1601,12 +1701,15 @@ EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
 
 EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
                                           const char *file, int line) {
-    (void)file;
-    (void)line;
     if (size != NULL) *size = 0;
+    if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_CLOSED) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
     int64_t slot_index = ec_file_registry_find(resource);
     ec_file_slot *slot = ec_file_registry_slot(slot_index);
-    if (slot == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (slot == NULL) {
+        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
+    }
     if (size == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_metadata) {

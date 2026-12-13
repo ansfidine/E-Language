@@ -4186,19 +4186,7 @@ impl Analyzer {
             );
             return None;
         }
-        let permitted = match &expression.kind {
-            HirExprKind::PointerAddress { operand } => operand.ty == file,
-            HirExprKind::Identifier { symbol, .. } => symbol
-                .and_then(|symbol| self.symbols.symbol(symbol))
-                .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
-                .unwrap_or(false),
-            HirExprKind::Parenthesized { inner } => matches!(
-                inner.kind,
-                HirExprKind::PointerAddress { .. } | HirExprKind::Identifier { .. }
-            ),
-            _ => false,
-        };
-        if !permitted {
+        if !file_resource_pointer_valid(&expression, file, &self.symbols) {
             self.report(
                 SemanticMessage::FileOperationInvalid {
                     operation: "resource".to_string(),
@@ -4239,20 +4227,7 @@ impl Analyzer {
             );
             return None;
         }
-        let valid = match &expression.kind {
-            HirExprKind::PointerAddress { operand } => {
-                matches!(operand.kind, HirExprKind::Identifier { .. }) && operand.ty == expected
-            }
-            HirExprKind::Parenthesized { inner } => {
-                matches!(inner.kind, HirExprKind::PointerAddress { .. })
-            }
-            HirExprKind::Identifier { symbol, .. } => symbol
-                .and_then(|symbol| self.symbols.symbol(symbol))
-                .map(|symbol| symbol.kind == SymbolKind::Parameter)
-                .unwrap_or(false),
-            _ => false,
-        };
-        if !valid {
+        if !file_output_pointer_valid(&expression, expected, &self.symbols) {
             self.report(
                 SemanticMessage::FileOutputPointerInvalid {
                     expected: self.type_name(expected),
@@ -8038,6 +8013,46 @@ fn initializer_may_release(
         HirInitializer::List(elements) => elements.iter().any(|element| {
             initializer_may_release(element, types, effects, symbols, prelude_scope)
         }),
+    }
+}
+
+fn hir_identifier(expression: &HirExpr) -> Option<&HirExpr> {
+    match &expression.kind {
+        HirExprKind::Parenthesized { inner } => hir_identifier(inner),
+        HirExprKind::Identifier { .. } => Some(expression),
+        _ => None,
+    }
+}
+
+fn file_output_pointer_valid(
+    expression: &HirExpr,
+    expected: TypeId,
+    symbols: &SymbolTable,
+) -> bool {
+    match &expression.kind {
+        HirExprKind::PointerAddress { operand } => {
+            operand.ty == expected && hir_identifier(operand).is_some()
+        }
+        HirExprKind::Identifier { symbol, .. } => symbol
+            .and_then(|symbol| symbols.symbol(symbol))
+            .map(|symbol| symbol.kind == SymbolKind::Parameter)
+            .unwrap_or(false),
+        HirExprKind::Parenthesized { inner } => file_output_pointer_valid(inner, expected, symbols),
+        _ => false,
+    }
+}
+
+fn file_resource_pointer_valid(expression: &HirExpr, file: TypeId, symbols: &SymbolTable) -> bool {
+    match &expression.kind {
+        HirExprKind::PointerAddress { operand } => {
+            operand.ty == file && hir_identifier(operand).is_some()
+        }
+        HirExprKind::Identifier { symbol, .. } => symbol
+            .and_then(|symbol| symbols.symbol(symbol))
+            .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
+            .unwrap_or(false),
+        HirExprKind::Parenthesized { inner } => file_resource_pointer_valid(inner, file, symbols),
+        _ => false,
     }
 }
 

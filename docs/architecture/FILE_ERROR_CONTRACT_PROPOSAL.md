@@ -42,13 +42,19 @@ Missing targets/parents, permissions, invalid user paths, resource exhaustion,
 partial writes, disk/write failures and native close failures return a status.
 The program remains in control and can retry, report or close.
 
-## Controlled unsupported cases
+## Controlled unsupported cases and fatal invariants
 
-Null output pointers, null/corrupted/stale resource identities, opening an
-already open resource, writing through a read-mode resource and unsupported
-resource aliases return `FileUnsupportedOperation` in DO020. They are not fatal
-runtime diagnostics. Compile-time diagnostics reject the corresponding invalid E
-constructs where possible.
+Opening an already open valid resource, writing through a valid closed resource,
+writing through a read-mode resource and null output pointers return recoverable
+`FileUnsupportedOperation`/status results. Invalid output-address forms are
+rejected by the compiler.
+
+Corrupted descriptors, stale identities, invalid generation/slot values and
+impossible registry states are controlled fatal diagnostics (`E-R0026`–`E-R0028`)
+and are never reported as ordinary filesystem statuses. Null resource addresses
+use the null-dereference diagnostic (`E-R0012`). Impossible native write
+progress is `E-R0029`, preserving confirmed progress only up to the last valid
+step.
 
 ## Partial progress
 

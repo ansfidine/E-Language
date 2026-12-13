@@ -636,3 +636,22 @@ review should focus on generation/registry atomicity, output-parameter rules,
 resource lifetime/alias boundaries, Windows sharing/append semantics, status
 mapping and the exact public contract. No merge, tag, release or publication has
 been performed. DO021 must not begin automatically.
+
+
+## DO020-R1 — DO021 ratification and invariant correction
+
+Development Order 021 ratified the exact DO020 file API: the six English and
+six French advanced signatures, restricted resource/mode/status types, status
+equality/inequality and typed output-address rules. The original DO020
+implementation preceded explicit focused ratification; DO021 records this
+history without rewriting it.
+
+DO021 also corrects subsequent audit findings: corrupted/stale resource
+descriptors are controlled fatal diagnostics rather than ordinary unsupported
+operations; reset descriptors use one authoritative validator; parenthesized
+member/index output addresses are rejected; native write progress is checked
+against requested/remaining bytes; close-failure accounting distinguishes
+resolved closure from unresolved native ownership; Windows existence follows
+the resolved target with directory support; and DO019/DO020 benchmark baselines
+were reconstructed under `target/do021-bench` without worktrees. Details are in
+`docs/development/DO021_AUDIT_DISPOSITIONS.md`.

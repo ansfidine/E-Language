@@ -5351,3 +5351,26 @@ fn file_constants_are_read_only_and_status_comparison_is_typed() {
     );
     assert_clean(&clean);
 }
+
+#[test]
+fn file_output_pointer_parentheses_do_not_bypass_restrictions() {
+    let valid = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); define long bytes = 0; define FileStatus s = FileWrite(PointerAddress(f), \"x\", ((PointerAddress(bytes)))); if (FileClose(((PointerAddress(f)))) != FileSuccess) { return 1; } return 0; }\n",
+    );
+    assert_clean(&valid);
+
+    let member = analyze_source(
+        "@lang en;\n#include<file.eh>\nstruct Holder { long bytes; }\nfunction main() { define File f = FileInit(); define Holder h = {0}; define FileStatus s = FileWrite(PointerAddress(f), \"x\", (PointerAddress(h.bytes))); return 0; }\n",
+    );
+    assert_has_code(&member, "E-T0083");
+
+    let indexed = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); define long values[2] = {0, 0}; define FileStatus s = FileWrite(PointerAddress(f), \"x\", PointerAddress(values[0])); return 0; }\n",
+    );
+    assert_has_code(&indexed, "E-T0083");
+
+    let french_member = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\nstructure Boite { long octets; }\nfonction principal() { definir Fichier f = FichierInitialiser(); definir Boite b = {0}; definir StatutFichier s = FichierEcrire(PointeurAdresse(f), \"x\", (PointeurAdresse(b.octets))); returner 0; }\n",
+    );
+    assert_has_code(&french_member, "E-T0083");
+}
