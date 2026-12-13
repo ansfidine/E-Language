@@ -478,7 +478,7 @@ fn calculation_walkthrough_link_drift_is_rejected() {
     let cases = [
         ("wrong existing language source", guide.replacen(english_entry, french_entry, 1)),
         ("missing source link", guide.replacen(
-            "- [English entry point — main.e](../../examples/modular/en/calculation/main.e)\n",
+            "- [English entry point — main.e](../../examples/modular/en/calculation/main.e)",
             "",
             1,
         )),
