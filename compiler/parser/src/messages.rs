@@ -35,7 +35,6 @@ pub(crate) enum ParserMessage {
     UnsupportedControlFlow { keyword: String },
     UnsupportedStructure { keyword: String },
     UnsupportedConst,
-    UnsupportedRead,
     UnsupportedBinaryOperator { operator: String },
     UnsupportedTopLevelDeclaration,
     InvalidAssignmentTarget,
@@ -52,7 +51,6 @@ impl ParserMessage {
             Self::UnsupportedControlFlow { .. } => "E-P0101",
             Self::UnsupportedStructure { .. } => "E-P0102",
             Self::UnsupportedConst => "E-P0103",
-            Self::UnsupportedRead => "E-P0104",
             Self::UnsupportedBinaryOperator { .. } => "E-P0106",
             Self::UnsupportedTopLevelDeclaration => "E-P0108",
             Self::InvalidAssignmentTarget => "E-P0111",
@@ -97,9 +95,6 @@ impl ParserMessage {
             Self::UnsupportedConst => {
                 "constant declarations are not supported yet (grammar pending)".to_string()
             }
-            Self::UnsupportedRead => {
-                "`lire`/`read` statements are not supported yet (grammar pending)".to_string()
-            }
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "operator `{operator}` is not supported yet (only arithmetic operators `+ - * / %` are implemented)"
             ),
@@ -137,9 +132,6 @@ impl ParserMessage {
             ),
             Self::UnsupportedConst => {
                 "les déclarations de constantes ne sont pas encore prises en charge (grammaire en attente)".to_string()
-            }
-            Self::UnsupportedRead => {
-                "les instructions `lire`/`read` ne sont pas encore prises en charge (grammaire en attente)".to_string()
             }
             Self::UnsupportedBinaryOperator { operator } => format!(
                 "l'opérateur `{operator}` n'est pas encore pris en charge (seuls les opérateurs arithmétiques `+ - * / %` sont implémentés)"

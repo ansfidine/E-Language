@@ -69,8 +69,9 @@ independently of the compiler.
 
 ## Registry
 
-The registry stores generation, state, mode, native handle and opening source
-location. It grows geometrically, reuses empty slots, retires exhausted
+The registry stores generation, state, mode, native handle, opening source
+location and DO022 read state (EOF, read-failure, bounded pending UTF-8 bytes).
+Read state is reset on close/reopen and never shared between resources. It grows geometrically, reuses empty slots, retires exhausted
 generations and rejects stale identities. Registration is reserved before a
 destructive native open; a registry failure therefore avoids avoidable file
 creation/truncation. If commit fails after native acquisition, the handle is

@@ -1,8 +1,10 @@
 # DO022 File-Reading Contract
 
-**Status:** PENDING explicit project-owner approval. Gate B decision package.
-No public FileRead/FileEnd/read implementation is authorized until this package
-is approved.
+**Status:** APPROVED by the project owner at the mandatory Gate B checkpoint.
+The exact FileRead/FileEnd/read signatures, append/replacement semantics,
+delivered/completed byte meanings, pending UTF-8/EOF policy, invalid encoding,
+too-small requests, 64 MiB beginner limit and recovery behavior are frozen for
+DO022 implementation.
 
 ## Module continuity
 
@@ -181,12 +183,13 @@ progress was made.
 
 ## Approval record
 
-- [ ] Owner approves exact FileRead signature and append semantics.
-- [ ] Owner approves exact FileEnd signature.
-- [ ] Owner approves beginner read replacement semantics.
-- [ ] Owner approves requested/completed byte meanings.
-- [ ] Owner approves pending UTF-8/EOF/invalid encoding policy.
-- [ ] Owner approves status additions and 64 MiB limit.
-- [ ] Owner approves retry/recovery and native-position behavior.
+- [x] Owner approves exact FileRead signature and append semantics.
+- [x] Owner approves exact FileEnd signature.
+- [x] Owner approves beginner read replacement semantics.
+- [x] Owner approves requested/completed byte meanings.
+- [x] Owner approves pending UTF-8/EOF/invalid encoding policy.
+- [x] Owner approves status additions and 64 MiB limit.
+- [x] Owner approves retry/recovery and native-position behavior.
 
-Until checked, Gate C implementation is blocked.
+Approval basis: DO022 Gate B owner answer. Later contract changes require a new
+explicit checkpoint.

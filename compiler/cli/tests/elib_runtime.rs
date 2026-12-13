@@ -102,16 +102,9 @@ fn runtime_capabilities_follow_imported_modules() {
     assert!(file.contains("ec_file_write_text"));
     assert!(file.contains("ec_file_open"));
     assert_eq!(file.matches("ec_file_status ec_file_open(").count(), 1);
-    assert_eq!(
-        file.matches(
-            "typedef struct {
-    uint32_t magic;"
-        )
-        .count(),
-        1
-    );
     assert!(!file.contains("ec_dynarray"));
-    assert!(!file.contains("ec_memory_allocate_core"));
+    assert!(file.contains("ec_string_create"));
+    assert!(file.contains("ec_memory_allocate_core"));
 
     let memory_file = translate(
         "memory-file",
@@ -150,6 +143,14 @@ fn runtime_capabilities_follow_imported_modules() {
         1
     );
     assert!(!string.contains("ec_file_open"));
+
+    let file_reading = translate(
+        "file-reading",
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define File f = FileInit(); define DynamicString s = StringCreate(); define long n = 0; define boolean e = false; if (FileOpen(PointerAddress(f), \"a.txt\", ReadMode) != FileSuccess) { return 1; } if (FileRead(PointerAddress(f), PointerAddress(s), 10, PointerAddress(n)) != FileSuccess) { return 2; } if (FileEnd(PointerAddress(f), PointerAddress(e)) != FileSuccess) { return 3; } if (FileClose(PointerAddress(f)) != FileSuccess) { return 4; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert!(file_reading.contains("ec_file_read"));
+    assert!(file_reading.contains("ec_file_end"));
+    assert!(file_reading.contains("ec_string_create"));
 
     let string_memory = translate(
         "string-memory",

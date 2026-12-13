@@ -268,3 +268,13 @@ Both directions produce `Bonjour Easy C` (14 bytes).
 
 <!-- verified-example: strings-mixed -->
 <!-- verified-example: strings-reverse -->
+
+## DO022 file-reading modular references
+
+- `examples/modular/mixed/file_reading/` — English consumer of a French complete-file reading module.
+- `examples/modular/mixed/file_reading_reverse/` — French consumer of an English reading module.
+
+Both read `data.txt` and display `Bonjour Easy C` / 14.
+
+<!-- verified-example: read-mixed -->
+<!-- verified-example: read-reverse -->

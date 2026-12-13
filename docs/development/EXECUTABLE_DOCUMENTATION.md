@@ -42,6 +42,8 @@ and filesystem artifacts.
 | reserve/compare/utf8/nul/reset pairs | STRING_LIBRARY.md | runnable | DO021 UTF-8/capacity examples | exact bytes |
 | strings-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO021 mixed text projects | 14 |
 | combined-en/fr | STRING_LIBRARY.md | runnable | DO021 combined ELib examples | 14/3/8 + artifact |
+| read-en/fr, advanced-read-en/fr | FILE_LIBRARY.md | runnable | DO022 reading examples | `Bonjour Easy C` / 14 |
+| read-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO022 reading modules | 14 |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
@@ -50,7 +52,9 @@ C17 relationships are recorded in the manifest and compiled/executed by
 
 `id`, documentation path, classification, mode, root source, complete project
 files, exact stdout, diagnostic code, C17 reference, C17 reason, execution
-profiles and artifact contracts. Empty/absent C17 requires an explicit reason.
+profiles, artifact contracts and input fixtures. Input fixtures use
+`repository_source=working_target` mappings and are copied into the temporary
+working directory before execution. Empty/absent C17 requires an explicit reason.
 Runnable/multi-file entries require execution profiles.
 
 Artifact contracts are semicolon-separated and support:

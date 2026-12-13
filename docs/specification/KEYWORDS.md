@@ -193,7 +193,7 @@ until the relevant milestone; `ecrire`/`write` now parse only as the implemented
 | `union` | `union` | `TokenKind::Union` | global | reserved | M09 | Unions deferred. |
 | `alias` | `alias` | `TokenKind::Alias` | global | reserved | M09 | Aliases deferred. |
 | `ecrire` | `write` | `TokenKind::Write` | global | implemented (file module) | DO019/DO020 | File writing only; requires `fichier.eh`/`file.eh`; never console output. File resources, modes and statuses are ordinary ELib names, not keywords. |
-| `lire` | `read` | `TokenKind::Read` | global | reserved | OQ-08 | Input grammar pending. |
+| `lire` | `read` | `TokenKind::Read` | global | implemented (file module) | DO022 | Complete-file read into owned text; console input remains separate. |
 | `fixe` | `const` | `TokenKind::Const` | global | reserved | OQ-07 | Constant grammar pending. |
 
 ## 9. Proposed but unapproved — not tokenized, not implemented

@@ -647,3 +647,12 @@ from immutable `texte`/`string`. `Pointer<DynamicString>` is the authorized
 non-owning mutation access form. Query/display require an existing variable
 identifier. Length/capacity are byte counts; embedded NUL is valid content.
 No automatic conversion between owned and immutable text is permitted.
+
+
+## DO022 file-reading types
+
+`FileRead` accepts a `Pointer<DynamicString>` destination plus a `Pointer<long>`
+completed-byte output. `FileEnd` writes a `Pointer<boolean>`. Both return
+`FileStatus`; destination/EOF/progress pointers follow the existing typed-output
+rules. Reading preserves the distinction between EOF, empty files, zero-byte
+requests and recoverable errors.

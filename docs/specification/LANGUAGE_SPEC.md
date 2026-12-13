@@ -2,8 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v1.1 — DO021 adds explicitly owned dynamic UTF-8 strings,
-byte-length/capacity management, comparison and direct display (pre-alpha).
+**Status:** Draft v1.2 — DO022 adds approved UTF-8 file reading, EOF queries and
+beginner path-based reading (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -300,6 +300,7 @@ Approved for the initial compiler line:
 | Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
 | File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019)**; explicit `fichier.eh`/`file.eh`; `(string, string) -> boolean` |
 | File resources | `FichierInitialiser`/`FileInit`, `FichierOuvrir`/`FileOpen`, `FichierFermer`/`FileClose`, `FichierEcrire`/`FileWrite`, `FichierExiste`/`FileExists`, `FichierTaille`/`FileSize` | **Implemented (DO020)**; opaque resources, typed modes/statuses, explicit close |
+| File reading | `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read` | **Implemented (DO022)**; owned destination, UTF-8 boundaries, EOF, partial progress |
 | Owned text | `TexteDynamique`/`DynamicString`, `TexteCreer`/`StringCreate`, `TexteAjouter`/`StringAppend`, `TexteLongueur`/`StringLength`, `TexteCapacite`/`StringCapacity`, `TexteReserver`/`StringReserve`, `TexteVider`/`StringClear`, `TexteLiberer`/`StringFree`, `TexteComparer`/`StringCompare` | **Implemented (DO021)**; explicit import, ownership, byte lengths, embedded NUL, direct display |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
@@ -617,6 +618,16 @@ completed bytes through a `long` output pointer.
 
 ### Owned dynamic text
 
+`elib.file` provides advanced `FileRead(Pointer<File>, Pointer<DynamicString>,
+long, Pointer<long>) -> FileStatus` and `FileEnd(Pointer<File>,
+Pointer<boolean>) -> FileStatus`, plus beginner `lire`/`read(path,
+Pointer<DynamicString>) -> boolean`. Advanced reads append complete validated
+UTF-8 units; requested bytes limit delivered bytes; completed bytes count
+committed destination bytes. Beginner reads replace the destination only after
+successful complete reading/closure. EOF and empty/zero-request states are
+distinct; invalid encoding and too-small delivery limits have recoverable
+statuses. The exact approved contract is in `FILE_READING_CONTRACT_DO022.md`.
+
 `elib.string` provides `TexteDynamique`/`DynamicString`, an opaque explicitly
 owned UTF-8 text resource distinct from immutable `texte`/`string`.
 `StringCreate` is allocation-free; append/reserve perform checked growth;
@@ -631,8 +642,8 @@ input remain deferred.
 
 ## DO020 implemented boundary and deferred proposals
 
-Path writing, explicit file resources and owned dynamic strings are implemented.
-Native C interoperability remains a proposal. Public file reading
+Path writing, explicit file resources, file reading and owned dynamic strings
+are implemented. Native C interoperability remains a proposal. Standard input
 (`FichierLire`/`FileRead`, `lire`/`read`), `FichierFin`/`FileEnd`, standard input,
 dynamic strings, seeking, locking, atomic replacement, deletion, renaming and
 directory management remain deferred. `ecrire`/`write` are never console-output

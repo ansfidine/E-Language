@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 022 (file reading and input)
+
+### Added
+
+- Approved `FileRead(Pointer<File>, Pointer<DynamicString>, long,
+  Pointer<long>) -> FileStatus`, `FileEnd(Pointer<File>,
+  Pointer<boolean>) -> FileStatus` and beginner `read`/`lire`.
+- Per-resource UTF-8 pending bytes, EOF distinction, delivered/completed byte
+  semantics, invalid-encoding and too-small-request statuses.
+- Beginner transactional complete-file replacement with 64 MiB limit and
+  destination preservation on failure.
+- Executable documentation input fixtures and French/English/mixed/reverse/C17
+  file-reading references.
+
+### Fixed
+
+- Unsafe string allocation pointer-to-pointer casts replaced with real `void *`
+  outputs; strict-aliasing harness builds added.
+- String registry now stores authoritative logical length and validates owner
+  for read-only operations.
+- Windows temporary existence-handle closure checked and accounted.
+- Complete UTF-8 validity matrix and native capacity-size checks added.
+- Registry scalability measured at 1–10,000 active strings.
+- DO021 unresolved-close and pointer-provenance limitations documented.
+
+### Verified
+
+- 642 tests pass, including 5 file-reading integration tests, 10 documentation
+  tests and 26 C17 reference programs; formatting, clippy, build and sanitizers
+  pass locally.
+- Standard input and owned-text writing remain at mandatory approval checkpoints.
+
 ## [Unreleased] — Development Order 021 (dynamic strings and ownership foundations)
 
 ### Added

@@ -15,16 +15,20 @@ pub enum FileOperation {
     Write,
     Exists,
     Size,
+    Read,
+    End,
 }
 
 impl FileOperation {
-    pub const ALL: [FileOperation; 6] = [
+    pub const ALL: [FileOperation; 8] = [
         Self::Init,
         Self::Open,
         Self::Close,
         Self::Write,
         Self::Exists,
         Self::Size,
+        Self::Read,
+        Self::End,
     ];
 
     pub const fn canonical(self) -> &'static str {
@@ -35,6 +39,8 @@ impl FileOperation {
             Self::Write => "elib.file.resource-write",
             Self::Exists => "elib.file.exists",
             Self::Size => "elib.file.size",
+            Self::Read => "elib.file.read",
+            Self::End => "elib.file.end",
         }
     }
 
@@ -46,6 +52,8 @@ impl FileOperation {
             Self::Write => "FichierEcrire",
             Self::Exists => "FichierExiste",
             Self::Size => "FichierTaille",
+            Self::Read => "FichierLire",
+            Self::End => "FichierFin",
         }
     }
 
@@ -57,6 +65,8 @@ impl FileOperation {
             Self::Write => "FileWrite",
             Self::Exists => "FileExists",
             Self::Size => "FileSize",
+            Self::Read => "FileRead",
+            Self::End => "FileEnd",
         }
     }
 
@@ -189,10 +199,12 @@ pub enum FileStatus {
     UnsupportedOperation = 7,
     InvalidKind = 8,
     SizeOverflow = 9,
+    InvalidEncoding = 10,
+    RequestTooSmall = 11,
 }
 
 impl FileStatus {
-    pub const ALL: [FileStatus; 10] = [
+    pub const ALL: [FileStatus; 12] = [
         Self::Success,
         Self::InvalidPath,
         Self::NotFound,
@@ -203,6 +215,8 @@ impl FileStatus {
         Self::UnsupportedOperation,
         Self::InvalidKind,
         Self::SizeOverflow,
+        Self::InvalidEncoding,
+        Self::RequestTooSmall,
     ];
 
     pub const fn canonical(self) -> &'static str {
@@ -217,6 +231,8 @@ impl FileStatus {
             Self::UnsupportedOperation => "unsupported-operation",
             Self::InvalidKind => "invalid-kind",
             Self::SizeOverflow => "size-overflow",
+            Self::InvalidEncoding => "invalid-encoding",
+            Self::RequestTooSmall => "request-too-small",
         }
     }
 
@@ -232,6 +248,8 @@ impl FileStatus {
             Self::UnsupportedOperation => "FichierOperationNonSupportee",
             Self::InvalidKind => "FichierTypeInvalide",
             Self::SizeOverflow => "FichierTailleDepassee",
+            Self::InvalidEncoding => "FichierEncodageInvalide",
+            Self::RequestTooSmall => "FichierRequeteTropPetite",
         }
     }
 
@@ -247,6 +265,8 @@ impl FileStatus {
             Self::UnsupportedOperation => "FileUnsupportedOperation",
             Self::InvalidKind => "FileInvalidKind",
             Self::SizeOverflow => "FileSizeOverflow",
+            Self::InvalidEncoding => "FileInvalidEncoding",
+            Self::RequestTooSmall => "FileRequestTooSmall",
         }
     }
 

@@ -3878,6 +3878,9 @@ impl Analyzer {
         if is_file_write_name(callee, self.language()) {
             return self.check_file_write(args, span, scope);
         }
+        if is_read_path_name(callee, self.language()) {
+            return self.check_file_read_path(args, span, scope);
+        }
         if let Some(operation) = file::operation(callee, self.language()) {
             return self.check_file_operation(operation, callee, args, span, scope);
         }
@@ -4370,6 +4373,8 @@ impl Analyzer {
             file::FileOperation::Write => 3,
             file::FileOperation::Exists => 2,
             file::FileOperation::Size => 2,
+            file::FileOperation::Read => 4,
+            file::FileOperation::End => 2,
         };
         if args.len() != expected {
             self.report(
@@ -4478,8 +4483,95 @@ impl Analyzer {
                     status,
                 )
             }
+            file::FileOperation::Read => {
+                let resource = self.check_file_resource_pointer(&args[0], scope);
+                let destination = self.check_dynamic_string_pointer(&args[1], scope);
+                let requested = self.check_expr(&args[2], scope, Some(long));
+                let requested = self.coerce(requested, long, TypeContext::Argument, args[2].span());
+                let completed = self.check_file_output_pointer(&args[3], long, scope);
+                let (Some(resource), Some(destination), Some(completed)) =
+                    (resource, destination, completed)
+                else {
+                    return self.error_expr(span);
+                };
+                if self.types.is_error(requested.ty) {
+                    return self.error_expr(span);
+                }
+                (
+                    HirExprKind::FileRead {
+                        resource: Box::new(resource),
+                        destination: Box::new(destination),
+                        requested: Box::new(requested),
+                        completed: Box::new(completed),
+                    },
+                    status,
+                )
+            }
+            file::FileOperation::End => {
+                let resource = self.check_file_resource_pointer(&args[0], scope);
+                let end = self.check_file_output_pointer(&args[1], boolean, scope);
+                let (Some(resource), Some(end)) = (resource, end) else {
+                    return self.error_expr(span);
+                };
+                (
+                    HirExprKind::FileEnd {
+                        resource: Box::new(resource),
+                        end: Box::new(end),
+                    },
+                    status,
+                )
+            }
         };
         HirExpr { kind, ty, span }
+    }
+
+    fn check_file_read_path(&mut self, args: &[ast::Expr], span: Span, scope: ScopeId) -> HirExpr {
+        if !self.file_module {
+            self.report(SemanticMessage::FileOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if !self.string_module {
+            self.report(SemanticMessage::StringOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if args.len() != 2 {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: "read".to_string(),
+                    expected: 2,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let string = self.types.primitive(Primitive::String);
+        let path = self.check_expr(&args[0], scope, Some(string));
+        let path = self.coerce(path, string, TypeContext::Argument, args[0].span());
+        let destination = self.check_dynamic_string_pointer(&args[1], scope);
+        let Some(destination) = destination else {
+            return self.error_expr(span);
+        };
+        if self.types.is_error(path.ty) {
+            return self.error_expr(span);
+        }
+        HirExpr {
+            kind: HirExprKind::FileReadPath {
+                path: Box::new(path),
+                destination: Box::new(destination),
+            },
+            ty: self.types.primitive(Primitive::Boolean),
+            span,
+        }
     }
 
     fn check_file_resource_pointer(
@@ -7980,6 +8072,61 @@ fn scan_expression_direct_effects(
             );
             scan_expression_direct_effects(size, summary, on_call, function_symbols, pure_symbols);
         }
+        HirExprKind::FileRead {
+            resource,
+            destination,
+            requested,
+            completed,
+        } => {
+            scan_expression_direct_effects(
+                resource,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                destination,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                requested,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                completed,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirExprKind::FileEnd { resource, end } => {
+            scan_expression_direct_effects(
+                resource,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(end, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::FileReadPath { path, destination } => {
+            scan_expression_direct_effects(path, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(
+                destination,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -8452,6 +8599,13 @@ fn is_string_create_expr(expression: &ast::Expr, language: LanguageMode) -> bool
     }
 }
 
+fn is_read_path_name(name: &str, language: LanguageMode) -> bool {
+    match language {
+        LanguageMode::French => name == "lire",
+        LanguageMode::English => name == "read",
+    }
+}
+
 fn is_file_init_expr(expression: &ast::Expr, language: LanguageMode) -> bool {
     match expression {
         ast::Expr::Call { callee, .. } => {
@@ -8615,6 +8769,25 @@ fn expression_may_mutate_collection(
         HirExprKind::FileSize { resource, size } => {
             expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
                 || expression_may_mutate_collection(size, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileRead {
+            resource,
+            destination,
+            requested,
+            completed,
+        } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(destination, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(requested, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(completed, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileEnd { resource, end } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(end, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileReadPath { path, destination } => {
+            expression_may_mutate_collection(path, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(destination, effects, symbols, prelude_scope)
         }
         HirExprKind::DynamicArrayCreate { capacity, .. }
         | HirExprKind::DynamicArrayLength { array: capacity }
@@ -9460,6 +9633,89 @@ fn validate_expression_effects(
             );
             validate_expression_effects(
                 size,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileRead {
+            resource,
+            destination,
+            requested,
+            completed,
+        } => {
+            validate_expression_effects(
+                resource,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                destination,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                requested,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                completed,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileEnd { resource, end } => {
+            validate_expression_effects(
+                resource,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                end,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileReadPath { path, destination } => {
+            validate_expression_effects(
+                path,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                destination,
                 source,
                 types,
                 effects,

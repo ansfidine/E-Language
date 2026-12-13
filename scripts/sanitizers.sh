@@ -198,6 +198,14 @@ diff -u "$TMP/sanitizer-file-resources.expected" "$TMP/sanitizer-file-resources.
 printf 'resource' >"$TMP/sanitizer-file-resources.content"
 diff -u "$TMP/sanitizer-file-resources.content" "$TMP/sanitizer-file-resources.dir/sanitizer-resource.txt"
 
+"$EC" translate tests/native/sanitizer_file_reading.e --to c -o "$TMP/sanitizer-file-reading.c"
+compile "$TMP/sanitizer-file-reading.c" "$TMP/sanitizer-file-reading"
+mkdir -p "$TMP/sanitizer-file-reading.dir"
+printf 'Bonjour Easy C' >"$TMP/sanitizer-file-reading.dir/sanitizer-read.txt"
+(cd "$TMP/sanitizer-file-reading.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file-reading") >"$TMP/sanitizer-file-reading.out" 2>"$TMP/sanitizer-file-reading.err"
+printf 'Bonjour Easy C\n14\n' >"$TMP/sanitizer-file-reading.expected"
+diff -u "$TMP/sanitizer-file-reading.expected" "$TMP/sanitizer-file-reading.out"
+
 "$EC" translate tests/native/sanitizer_strings.e --to c -o "$TMP/sanitizer-strings.c"
 compile "$TMP/sanitizer-strings.c" "$TMP/sanitizer-strings"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

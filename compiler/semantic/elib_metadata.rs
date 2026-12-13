@@ -330,9 +330,14 @@ fn expected_export_shape(
             }
         },
         "elib.file" => match export.operation.as_str() {
-            "write" | "init" | "open" | "close" | "resource-write" | "exists" | "size" => {
+            "write" | "init" | "open" | "close" | "resource-write" | "exists" | "size" | "end" => {
                 (&["file"][..], "compiler-runtime", "file")
             }
+            "read" => (
+                &["file", "string", "memory"][..],
+                "compiler-runtime",
+                "file",
+            ),
             other => {
                 return Err(format!(
                     "elib.file has no supported metadata shape for operation `{other}`"
@@ -703,6 +708,18 @@ fn validate_operation_contract(
             ),
             "exists" => (0, 2, &["string", "pointer<boolean>"], "file_status"),
             "size" => (0, 2, &["pointer<file>", "pointer<long>"], "file_status"),
+            "read" => (
+                0,
+                4,
+                &[
+                    "pointer<file>",
+                    "pointer<dynamic_string>",
+                    "long",
+                    "pointer<long>",
+                ],
+                "file_status",
+            ),
+            "end" => (0, 2, &["pointer<file>", "pointer<boolean>"], "file_status"),
             other => {
                 return Err(format!(
                     "elib.file has no supported semantic contract for operation `{other}`"

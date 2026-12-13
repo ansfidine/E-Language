@@ -208,3 +208,11 @@ descriptors, stale identities, invalid generations and impossible registry
 states now produce controlled fatal diagnostics (`E-R0026`–`E-R0028`), while
 ordinary state misuse remains recoverable. Invalid native write progress is a
 controlled invariant failure (`E-R0029`).
+
+
+## DO022 status extension
+
+DO022 adds `FileInvalidEncoding`/`FichierEncodageInvalide` (invalid/truncated
+UTF-8 during read) and `FileRequestTooSmall`/`FichierRequeteTropPetite` (delivery
+limit cannot fit the next complete scalar). They are approved under the Gate B
+file-reading contract and do not change the existing ten status meanings.

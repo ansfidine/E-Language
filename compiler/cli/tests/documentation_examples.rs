@@ -26,6 +26,12 @@ enum ArtifactExpectation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct InputFixture {
+    source: String,
+    target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Artifact {
     path: String,
     expected: ArtifactExpectation,
@@ -45,6 +51,7 @@ struct Example {
     c17_reason: String,
     profiles: Vec<String>,
     artifacts: Vec<Artifact>,
+    inputs: Vec<InputFixture>,
 }
 
 #[derive(Debug)]
@@ -161,6 +168,34 @@ fn decode_manifest_escapes(value: &str) -> Result<String, String> {
     Ok(output)
 }
 
+fn parse_inputs(field: &str, example: &str) -> Result<Vec<InputFixture>, String> {
+    if field.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut inputs = Vec::new();
+    let mut targets = HashSet::new();
+    for spec in field.split(';') {
+        let (source, target) = spec
+            .split_once('=')
+            .ok_or_else(|| format!("{example}: malformed input fixture `{spec}`"))?;
+        if source.is_empty() || target.is_empty() {
+            return Err(format!("{example}: input fixture source/target is empty"));
+        }
+        validate_relative_components(source)
+            .map_err(|error| format!("{example}: input source `{source}`: {error}"))?;
+        validate_relative_components(target)
+            .map_err(|error| format!("{example}: input target `{target}`: {error}"))?;
+        if !targets.insert(target.to_string()) {
+            return Err(format!("{example}: duplicate input target `{target}`"));
+        }
+        inputs.push(InputFixture {
+            source: source.to_string(),
+            target: target.to_string(),
+        });
+    }
+    Ok(inputs)
+}
+
 fn parse_manifest_text(text: &str) -> Result<Vec<Example>, String> {
     let mut examples = Vec::new();
     let mut identities = HashSet::new();
@@ -170,9 +205,9 @@ fn parse_manifest_text(text: &str) -> Result<Vec<Example>, String> {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 12 {
+        if fields.len() != 13 {
             return Err(format!(
-                "line {}: expected 12 fields, found {}",
+                "line {}: expected 13 fields, found {}",
                 index + 1,
                 fields.len()
             ));
@@ -217,6 +252,7 @@ fn parse_manifest_text(text: &str) -> Result<Vec<Example>, String> {
             c17_reason: fields[9].to_string(),
             profiles,
             artifacts: parse_artifacts(fields[11], fields[0])?,
+            inputs: parse_inputs(fields[12], fields[0])?,
         });
     }
     if examples.is_empty() {
@@ -552,6 +588,18 @@ fn validate_example(example: &Example, root: &Path) -> Result<(), String> {
             example.id
         ));
     }
+    if !matches!(example.classification.as_str(), "runnable" | "multi-file")
+        && !example.inputs.is_empty()
+    {
+        return Err(format!(
+            "{}: input fixtures require a runnable example",
+            example.id
+        ));
+    }
+    for input in &example.inputs {
+        canonical_contained(&canonical_root, &input.source, ExpectedKind::File)
+            .map_err(|error| format!("{}: input fixture: {error}", example.id))?;
+    }
     if example.c17.is_empty() {
         if example.c17_reason.is_empty() || example.c17_reason == "-" {
             return Err(format!("{}: missing C17 reference reason", example.id));
@@ -732,6 +780,13 @@ fn ec() -> Command {
 
 fn run_example(example: &Example, profile: &str) -> (Output, WorkingDirectory) {
     let working = WorkingDirectory::new(example, profile);
+    for input in &example.inputs {
+        let destination = working.path().join(&input.target);
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).expect("input fixture parent");
+        }
+        fs::copy(repo_root().join(&input.source), destination).expect("input fixture copy");
+    }
     let output = ec()
         .arg("run")
         .arg(repo_root().join(&example.root))
@@ -891,6 +946,7 @@ fn malformed_documentation_manifests_are_rejected() {
         "",
         "examples/reference/c17/stabilized_collection.c",
         "Complete C17 equivalent",
+        "",
         "",
         "",
     ]
@@ -1064,6 +1120,7 @@ fn artifact_contracts_reject_missing_wrong_and_escaping_outputs() {
         c17_reason: "not required".to_string(),
         profiles: vec!["debug".to_string()],
         artifacts,
+        inputs: Vec::new(),
     };
 
     fs::write(temp.join("exact.txt"), b"Bonjour\n").expect("exact");

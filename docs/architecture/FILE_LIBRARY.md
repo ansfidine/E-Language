@@ -1,8 +1,8 @@
 # ELib File Library — `elib.file`
 
-**Status:** DO020 implements the beginner path helper and the approved explicit
-resource subset. Public reading, `FileEnd`, standard input and dynamic strings
-remain deferred.
+**Status:** DO022 implements advanced UTF-8 file reading, `FileEnd` and beginner
+path-based reading after explicit owner approval. Standard input and owned-text
+writing integration remain separate checkpoints.
 
 ## Module
 
@@ -24,6 +24,7 @@ registry. `ecrire`/`write` are ELib names, not console output.
 | Français | English | Contract |
 |---|---|---|
 | `ecrire(chemin, contenu)` | `write(path, content)` | `(string, string) -> boolean` |
+| `lire(chemin, destination)` | `read(path, destination)` | `(string, Pointer<DynamicString>) -> boolean` |
 
 Creates or truncates the file, writes exact length-aware bytes, closes, and
 returns true only if write and close succeed. Recoverable filesystem failures
@@ -41,6 +42,8 @@ temporary resource and never exposes it to E source.
 | `FichierEcrire(adresse, contenu, octets)` | `FileWrite(address, content, bytes)` | `(Pointer<File>, string, Pointer<long>) -> FileStatus` |
 | `FichierExiste(chemin, existe)` | `FileExists(path, exists)` | `(string, Pointer<boolean>) -> FileStatus` |
 | `FichierTaille(adresse, taille)` | `FileSize(address, size)` | `(Pointer<File>, Pointer<long>) -> FileStatus` |
+| `FichierLire(adresse, destination, maximum, octets)` | `FileRead(address, destination, maximum, bytes)` | `(Pointer<File>, Pointer<DynamicString>, long, Pointer<long>) -> FileStatus` |
+| `FichierFin(adresse, fin)` | `FileEnd(address, end)` | `(Pointer<File>, Pointer<boolean>) -> FileStatus` |
 
 Exact signatures, output initialization and alias rules are frozen in
 [FILE_API_CONTRACT_DO020.md](FILE_API_CONTRACT_DO020.md).
@@ -94,10 +97,12 @@ rejected conservatively.
 | `FichierOperationNonSupportee` | `FileUnsupportedOperation` |
 | `FichierTypeInvalide` | `FileInvalidKind` |
 | `FichierTailleDepassee` | `FileSizeOverflow` |
+| `FichierEncodageInvalide` | `FileInvalidEncoding` |
+| `FichierRequeteTropPetite` | `FileRequestTooSmall` |
 
 Expected filesystem failures are recoverable statuses. Stale/corrupted resource
-identities and unsupported aliasing return `FileUnsupportedOperation`; they are
-not fatal process exits in DO020. Status constants are read-only and compare
+identities and impossible registry states are controlled fatal diagnostics
+(`E-R0026`–`E-R0028`); ordinary mode/state misuse remains recoverable. Status constants are read-only and compare
 with `==`/`!=`. Status values cannot be constructed from integers.
 
 ### Partial progress
@@ -107,6 +112,23 @@ confirmed written. On a recoverable partial write the status is an error and the
 completed byte count remains available. The count never exceeds the requested
 content length. Bytes are counted, not Unicode scalar values. Success does not
 imply durable storage.
+
+### Reading and EOF
+
+`FileRead` requires an open ReadMode regular file and appends complete validated
+UTF-8 units to an owned destination. The requested `long` limits delivered bytes;
+the completed `long` reports committed destination bytes. Native read-ahead may
+advance the file position beyond delivered bytes. Per-resource pending bytes
+(up to one complete scalar) preserve UTF-8 across native chunk boundaries.
+
+`FileEnd` is non-consuming: it reports true only after native EOF is observed and
+no complete pending text remains. Empty file and zero-byte request are not
+errors. Zero request is a no-op success. Invalid/truncated UTF-8 returns
+`FileInvalidEncoding`, preserves destination content, and marks the resource as
+read-failed until close/reopen. A limit too small for the next complete scalar
+returns `FileRequestTooSmall` without destination mutation. `read`/`lire` performs
+a complete transactional staging read, enforces a 64 MiB logical limit, checks
+close, and replaces the destination only on success.
 
 ### Existence and size
 
@@ -175,10 +197,9 @@ deferred.
 
 ## Deferred vocabulary
 
-`FichierLire`/`FileRead`, `lire`/`read` and `FichierFin`/`FileEnd` remain
-unimplemented. `File`/`Fichier` is not a general public ABI. General enums,
-integer conversions, resource serialization and arbitrary native handle
-exposure remain unavailable.
+Public file reading and EOF are implemented. Standard input, binary file APIs,
+general enums, integer conversions, resource serialization, arbitrary native
+handle exposure and a stable file-descriptor ABI remain unavailable.
 
 Future owned-text integration is not part of the ratified file signatures.
 `ecrire`/`write` and `FileWrite` continue to accept immutable `texte`/`string`
@@ -188,16 +209,16 @@ until a separate contract approves non-owning owned-text access or conversion.
 
 Beginner:
 
-- French: `examples/fr/ecriture_fichier.e`
-- English: `examples/en/file_writing.e`
+- French: `examples/fr/lecture_fichier.e`, `examples/fr/ecriture_fichier.e`
+- English: `examples/en/file_reading.e`, `examples/en/file_writing.e`
 - Traditional C17: `examples/reference/c17/file_writing.c`
 
 Advanced:
 
-- French: `examples/fr/fichiers_ressources.e`, `examples/fr/ajout_fichier.e`,
-  `examples/fr/interrogations_fichier.e`
-- English: `examples/en/file_resources.e`, `examples/en/file_append.e`,
-  `examples/en/file_queries.e`
+- French: `examples/fr/lecture_avancee.e`, `examples/fr/fichiers_ressources.e`,
+  `examples/fr/ajout_fichier.e`, `examples/fr/interrogations_fichier.e`
+- English: `examples/en/advanced_file_reading.e`, `examples/en/file_resources.e`,
+  `examples/en/file_append.e`, `examples/en/file_queries.e`
 - Traditional C17: `examples/reference/c17/file_resources/`
 
 Mixed-language modular references are documented in
@@ -211,3 +232,8 @@ Mixed-language modular references are documented in
 <!-- verified-example: append-en -->
 <!-- verified-example: queries-fr -->
 <!-- verified-example: queries-en -->
+
+<!-- verified-example: read-en -->
+<!-- verified-example: read-fr -->
+<!-- verified-example: advanced-read-en -->
+<!-- verified-example: advanced-read-fr -->

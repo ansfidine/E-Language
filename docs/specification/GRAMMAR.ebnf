@@ -184,6 +184,11 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
+(* FILE READING (DO022, ADR-102-105):
+   FichierLire/FileRead, FichierFin/FileEnd and lire/read are ordinary ELib calls
+   requiring their explicit headers. read/lire consume path + owned-text pointer;
+   no console-input grammar is introduced here. *)
+
 (* OWNED TEXT (DO021, ADR-094-101):
    TexteCreer/StringCreate and the other elib.string operations are ordinary
    ELib calls, not global keywords. `afficher message`/`display message` accepts

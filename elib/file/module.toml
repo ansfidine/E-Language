@@ -115,3 +115,31 @@ category = "file"
 implementation = "compiler-runtime"
 status = "implemented"
 runtime = ["file"]
+
+[[exports]]
+operation = "read"
+canonical = "elib.file.read"
+french = "FichierLire"
+english = "FileRead"
+type_arguments = 0
+arguments = ["pointer<File>", "pointer<DynamicString>", "long", "pointer<long>"]
+value_arguments = 4
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file", "string", "memory"]
+
+[[exports]]
+operation = "end"
+canonical = "elib.file.end"
+french = "FichierFin"
+english = "FileEnd"
+type_arguments = 0
+arguments = ["pointer<File>", "pointer<boolean>"]
+value_arguments = 2
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]

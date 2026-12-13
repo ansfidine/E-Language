@@ -421,6 +421,23 @@ pub enum HirExprKind {
     DynamicStringCapacity {
         string: Box<HirExpr>,
     },
+    /// DO022 advanced bounded read into owned text.
+    FileRead {
+        resource: Box<HirExpr>,
+        destination: Box<HirExpr>,
+        requested: Box<HirExpr>,
+        completed: Box<HirExpr>,
+    },
+    /// DO022 non-consuming EOF query.
+    FileEnd {
+        resource: Box<HirExpr>,
+        end: Box<HirExpr>,
+    },
+    /// DO022 beginner complete-file read into owned text.
+    FileReadPath {
+        path: Box<HirExpr>,
+        destination: Box<HirExpr>,
+    },
     /// Reserve usable capacity.
     DynamicStringReserve {
         string: Box<HirExpr>,

@@ -127,8 +127,21 @@ fn compile_reference(compiler: &(String, bool), sources: &[PathBuf], executable:
 }
 
 fn run_case(compiler: &(String, bool), label: &str, sources: &[&str], expected: &str) {
+    run_case_with_inputs(compiler, label, sources, expected, &[]);
+}
+
+fn run_case_with_inputs(
+    compiler: &(String, bool),
+    label: &str,
+    sources: &[&str],
+    expected: &str,
+    inputs: &[(&str, &str)],
+) {
     let temp = TempDir::new(label);
     let executable = temp.path.join("reference");
+    for (source, target) in inputs {
+        fs::copy(fixture(source), temp.path.join(target)).expect("C17 fixture");
+    }
     let sources: Vec<PathBuf> = sources.iter().map(|source| fixture(source)).collect();
     assert!(
         compile_reference(compiler, &sources, &executable),
@@ -221,6 +234,20 @@ fn traditional_c17_references_compile_and_execute() {
         "file-resource-basic",
         &["examples/reference/c17/file_resources/basic.c"],
         "14\n",
+    );
+    run_case_with_inputs(
+        &compiler,
+        "file-reading-beginner",
+        &["examples/reference/c17/file_reading/beginner.c"],
+        "Bonjour Easy C\n14\n",
+        &[("examples/fixtures/file_reading.txt", "data.txt")],
+    );
+    run_case_with_inputs(
+        &compiler,
+        "file-reading-advanced",
+        &["examples/reference/c17/file_reading/advanced.c"],
+        "Bonjour Easy C\n14\ntrue\n",
+        &[("examples/fixtures/file_reading.txt", "data.txt")],
     );
     run_case(
         &compiler,

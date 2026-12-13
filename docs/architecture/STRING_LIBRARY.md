@@ -88,6 +88,14 @@ Allocation/UTF-8/reservation failures are recoverable. Debug leak reporting will
 reuse the file/memory diagnostic style without reporting allocation-free empty
 strings.
 
+## Internal replacement helper
+
+The file-reading beginner path uses an internal transactional helper that adopts
+a fully staged owned string into the caller destination after successful read
+and close. It does not expose storage, copy ownership or change public string
+operations. On any failure the staged resource is freed and the destination
+remains unchanged.
+
 ## Deferred
 
 Borrowed views, automatic conversions, runtime concatenation, Unicode indexing/

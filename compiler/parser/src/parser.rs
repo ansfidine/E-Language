@@ -642,10 +642,9 @@ impl<'s> Parser<'s> {
                 None
             }
             TokenKind::Read => {
-                let span = self.peek_span();
-                self.report(ParserMessage::UnsupportedRead, span);
-                self.synchronize_statement();
-                None
+                let expression = self.parse_expr()?;
+                self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+                Some(Stmt::Expression(expression))
             }
             TokenKind::Else | TokenKind::Switch | TokenKind::Case | TokenKind::Default => {
                 let keyword = self.keyword_spelling();
@@ -1496,7 +1495,7 @@ impl<'s> Parser<'s> {
                     span: token.span,
                 })
             }
-            TokenKind::Write => {
+            TokenKind::Write | TokenKind::Read => {
                 let name = self.keyword_spelling().to_string();
                 self.bump();
                 if self.check(&TokenKind::OpenParen) {
@@ -2526,18 +2525,20 @@ mod do019_parser_tests {
     use ec_lexer::lex_str;
 
     #[test]
-    fn path_reading_remains_explicitly_unsupported() {
+    fn file_reading_calls_parse_in_both_modes() {
         for source in [
-            "@lang en;\nfunction main() { read(\"a.txt\"); return 0; }\n",
-            "@lang fr;\nfonction principal() { lire(\"a.txt\"); returner 0; }\n",
+            "@lang en;\nfunction main() { if (not read(\"a.txt\", destination)) { return 1; } return 0; }\n",
+            "@lang fr;\nfonction principal() { si (non lire(\"a.txt\", destination)) { returner 1; } returner 0; }\n",
         ] {
             let lexed = lex_str(source);
             let parsed = crate::parse(source, lexed.tokens, lexed.mode, lexed.diagnostic_locale);
             assert!(
-                parsed.diagnostics.iter().any(|d| d.code == "E-P0104"),
+                parsed.diagnostics.iter().all(|d| d.code != "E-P0104"),
                 "{:?}",
                 parsed.diagnostics
             );
+            let call = if source.contains("@lang fr") { "(call lire" } else { "(call read" };
+            assert!(parsed.program.canonical().contains(call));
         }
     }
 }

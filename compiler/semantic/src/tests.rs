@@ -4636,7 +4636,7 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     let string =
         crate::elib_metadata::parse_module(&metadata_source("../../elib/string/module.toml"))
             .expect("string metadata");
-    assert_eq!(file.exports.len(), 7);
+    assert_eq!(file.exports.len(), 9);
     assert_eq!(string.exports.len(), 8);
     crate::elib_metadata::validate_modules(&[
         memory.clone(),
@@ -4647,7 +4647,7 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     .expect("module registry");
 
     assert_eq!(crate::ELIB_MODULES.len(), 4);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 28);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 30);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
     assert_eq!(
@@ -5274,15 +5274,44 @@ fn file_module_import_and_bilingual_write_calls_type_check() {
 }
 
 #[test]
-fn file_read_and_end_remain_deferred() {
-    let deferred_read = analyze_source(
+fn file_read_and_end_require_approved_arguments() {
+    let read_arity = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { display FileRead(\"a.txt\"); return 0; }\n",
     );
-    assert_has_code(&deferred_read, "E-S0002");
-    let deferred_end = analyze_source(
+    assert_has_code(&read_arity, "E-T0005");
+    let end_arity = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { display FileEnd(); return 0; }\n",
     );
-    assert_has_code(&deferred_end, "E-S0002");
+    assert_has_code(&end_arity, "E-T0005");
+}
+
+#[test]
+fn file_reading_type_checks_in_both_languages_and_requires_modules() {
+    let english = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define File f = FileInit(); define DynamicString s = StringCreate(); define long n = 0; define boolean end = false; if (FileOpen(PointerAddress(f), \"a.txt\", ReadMode) != FileSuccess) { return 1; } if (FileRead(PointerAddress(f), PointerAddress(s), 10, PointerAddress(n)) != FileSuccess) { return 2; } if (FileEnd(PointerAddress(f), PointerAddress(end)) != FileSuccess) { return 3; } if (FileClose(PointerAddress(f)) != FileSuccess) { return 4; } if (not read(\"a.txt\", PointerAddress(s))) { return 5; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\n#inclure<texte.eh>\nfonction principal() { definir Fichier f = FichierInitialiser(); definir TexteDynamique s = TexteCreer(); definir long n = 0; definir booleen fin = faux; si (FichierOuvrir(PointeurAdresse(f), \"a.txt\", ModeLecture) != FichierSucces) { returner 1; } si (FichierLire(PointeurAdresse(f), PointeurAdresse(s), 10, PointeurAdresse(n)) != FichierSucces) { returner 2; } si (FichierFin(PointeurAdresse(f), PointeurAdresse(fin)) != FichierSucces) { returner 3; } si (FichierFermer(PointeurAdresse(f)) != FichierSucces) { returner 4; } si (non lire(\"a.txt\", PointeurAdresse(s))) { returner 5; } TexteLiberer(PointeurAdresse(s)); returner 0; }\n",
+    );
+    assert_clean(&french);
+
+    let missing_file_module = analyze_source(
+        "@lang en;\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); read(\"a.txt\", PointerAddress(s)); return 0; }\n",
+    );
+    assert_has_code(&missing_file_module, "E-T0077");
+    let missing_string_module = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); read(\"a.txt\", PointerAddress(f)); return 0; }\n",
+    );
+    assert_has_code(&missing_string_module, "E-T0087");
+    let destination_null = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<string.eh>\nfunction main() { define File f = FileInit(); define long n = 0; FileRead(PointerAddress(f), null, 10, PointerAddress(n)); return 0; }\n",
+    );
+    assert!(!destination_null.diagnostics.is_empty());
+    let end_null = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); FileEnd(PointerAddress(f), null); return 0; }\n",
+    );
+    assert_has_code(&end_null, "E-T0083");
 }
 
 // --- DO020 advanced file resources -----------------------------------------

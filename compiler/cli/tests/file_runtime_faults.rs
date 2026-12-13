@@ -186,6 +186,16 @@ static int file_equals(const char *path, const char *expected, size_t length) {
     fclose(file);
     return read == length && memcmp(buffer, expected, length) == 0;
 }
+static int write_raw(const char *directory, const char *name,
+                     const unsigned char *data, size_t length) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", directory, name);
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) return 0;
+    size_t written = fwrite(data, 1, length, file);
+    int closed = fclose(file) == 0;
+    return written == length && closed;
+}
 static int write_path(const char *directory, const char *name, ec_string content) {
     char path[512];
     snprintf(path, sizeof(path), "%s/%s", directory, name);
@@ -264,6 +274,17 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[2], "null") == 0) {
             (void)ec_file_close(NULL, "h", 1);
+            return 0;
+        }
+        if (strcmp(argv[2], "read-progress") == 0) {
+            static const unsigned char valid[] = { 'a', 'b', 'c' };
+            int64_t completed = 0;
+            ec_dynamic_string text = ec_string_create();
+            assert(write_raw(dir, "read-progress.bin", valid, sizeof(valid)));
+            assert(open_path(&file, dir, "read-progress.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_impossible_read_next();
+            (void)ec_file_read(&file, &text, 4096, &completed, "h", 1);
             return 0;
         }
         if (strcmp(argv[2], "progress") == 0) {
@@ -532,6 +553,59 @@ int main(int argc, char **argv) {
         }
 
         {
+            static const unsigned char split[] = {
+                0xE4, 0xBD, 0xA0, 0xF0, 0x9F, 0x98, 0x80, 0xC3, 0xA9
+            };
+            assert(write_raw(dir, "utf8-split.bin", split, sizeof(split)));
+            ec_file reader = ec_file_init();
+            ec_dynamic_string text = ec_string_create();
+            assert(open_path(&reader, dir, "utf8-split.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_read_chunk(1);
+            bool end = false;
+            int64_t completed = 0;
+            while (!end) {
+                assert(ec_file_read(&reader, &text, 4096, &completed, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+                if (completed == 0 && !end) break;
+            }
+            assert(ec_string_length(&text, "h", 1) == (int64_t)sizeof(split));
+            assert(memcmp(text.storage, split, sizeof(split)) == 0);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&text, "h", 1);
+
+            static const unsigned char invalid[] = { 0xE4, 0xBD, 0x41 };
+            assert(write_raw(dir, "utf8-invalid.bin", invalid, sizeof(invalid)));
+            reader = ec_file_init();
+            text = ec_string_create();
+            assert(open_path(&reader, dir, "utf8-invalid.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_read_chunk(2);
+            assert(ec_file_read(&reader, &text, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_INVALID_ENCODING);
+            assert(ec_string_length(&text, "h", 1) == 0);
+            assert(ec_file_end(&reader, &end, "h", 1) ==
+                   EC_FILE_STATUS_INVALID_ENCODING);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&text, "h", 1);
+
+            static const unsigned char valid[] = { 'a', 'b', 'c' };
+            assert(write_raw(dir, "utf8-fail.bin", valid, sizeof(valid)));
+            reader = ec_file_init();
+            text = ec_string_create();
+            assert(open_path(&reader, dir, "utf8-fail.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_fail_read_next();
+            assert(ec_file_read(&reader, &text, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_IO_ERROR);
+            assert(ec_string_length(&text, "h", 1) == 0);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&text, "h", 1);
+            ec_file_test_reset();
+        }
+
+        {
             ec_file files[32];
             for (int index = 0; index < 32; index++) {
                 char name[64];
@@ -620,6 +694,7 @@ int main(int argc, char **argv) {
         ("stale", "E-R0027"),
         ("null", "E-R0012"),
         ("progress", "E-R0029"),
+        ("read-progress", "E-R0029"),
     ] {
         let output = Command::new(&executable)
             .arg(&temp.path)

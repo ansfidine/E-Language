@@ -312,7 +312,12 @@ impl<'a> Generator<'a> {
             .program
             .modules
             .iter()
-            .any(|module| module.canonical == ec_semantic::STRING_MODULE_CANONICAL);
+            .any(|module| module.canonical == ec_semantic::STRING_MODULE_CANONICAL)
+            || input
+                .program
+                .modules
+                .iter()
+                .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL);
         let uses_memory = uses_collection
             || uses_string
             || input
@@ -1713,6 +1718,48 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             HirExprKind::FileStatusConstant { status } => {
                 Ok(file_status_macro(*status).to_string())
             }
+            HirExprKind::FileRead {
+                resource,
+                destination,
+                requested,
+                completed,
+            } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                let destination_value = self.lower_expr(destination)?;
+                let destination_value = self.spill(destination_value, destination.ty)?;
+                let requested_value = self.lower_expr(requested)?;
+                let requested_value = self.spill(requested_value, requested.ty)?;
+                let completed_value = self.lower_expr(completed)?;
+                let completed_value = self.spill(completed_value, completed.ty)?;
+                Ok(format!(
+                    "ec_file_read({resource_value}, {destination_value}, {requested_value}, {completed_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileEnd { resource, end } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                let end_value = self.lower_expr(end)?;
+                let end_value = self.spill(end_value, end.ty)?;
+                Ok(format!(
+                    "ec_file_end({resource_value}, {end_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileReadPath { path, destination } => {
+                let path_value = self.lower_expr(path)?;
+                let path_value = self.spill(path_value, path.ty)?;
+                let destination_value = self.lower_expr(destination)?;
+                let destination_value = self.spill(destination_value, destination.ty)?;
+                Ok(format!(
+                    "ec_file_read_path_text({path_value}, {destination_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
             HirExprKind::DynamicStringCreate => Ok("ec_string_create()".to_string()),
             HirExprKind::DynamicStringAppend { string, text } => {
                 let target = self.lower_expr(string)?;
@@ -2453,6 +2500,8 @@ fn file_status_macro(status: ec_semantic::file::FileStatus) -> &'static str {
         }
         ec_semantic::file::FileStatus::InvalidKind => "EC_FILE_STATUS_INVALID_KIND",
         ec_semantic::file::FileStatus::SizeOverflow => "EC_FILE_STATUS_SIZE_OVERFLOW",
+        ec_semantic::file::FileStatus::InvalidEncoding => "EC_FILE_STATUS_INVALID_ENCODING",
+        ec_semantic::file::FileStatus::RequestTooSmall => "EC_FILE_STATUS_REQUEST_TOO_SMALL",
     }
 }
 
