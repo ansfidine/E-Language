@@ -263,6 +263,8 @@ semantic unit, 10 type-table unit. Documentation entries: 50.
 - Added approved non-owning `DynamicString` sources for `write`/`ecrire` and
   `FileWrite`/`FichierEcrire`, with `text_source` metadata, exact-byte output,
   source-preserving failures and mutation-safe evaluation ordering.
+- Gate H records local/sanitizer/tri-platform CI evidence and release I/O
+  benchmarks; the 115-section Gate I report is prepared for independent review.
 
 ### DO021 — Dynamic strings and ownership foundations (2026-12-13)
 
