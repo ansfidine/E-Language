@@ -21,7 +21,7 @@ console output never require parentheses or C-style format specifiers.
 | French | English | Responsibility |
 |---|---|---|
 | `afficher` | `display` | **Console output** |
-| `ecrire` | `write` | **File writing** (reserved; not yet implemented) |
+| `ecrire` | `write` | **File writing** (boolean path helper implemented in DO019; advanced resources pending) |
 
 ### Console output
 
@@ -78,7 +78,8 @@ write("data.txt", age);
 - Existing console-output fixtures and examples were migrated to
   `afficher`/`display`; the old behavior is covered by negative tests.
 - `ecrire` / `write` may not be used as ordinary identifiers in their own mode
-  (they are reserved keywords for the future file operation).
+  (they remain reserved file-operation keywords; the approved path helper is
+  implemented in DO019).
 - A function or variable named `display` is now impossible in English mode;
   this is a deliberate reserved-word consequence, verified by the audit.
 

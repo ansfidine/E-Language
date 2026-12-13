@@ -54,8 +54,9 @@ entries require debug/release profiles.
 - API signature tables and grammar fragments are illustrative.
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
-- C interoperability and file-library examples are proposed future syntax in
-  their architecture documents and are not compiled by DO018.
+- C interoperability examples remain proposed future syntax. DO019 file-library
+  examples are executable and manifest-owned; advanced file-resource examples
+  remain proposed.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy
