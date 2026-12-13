@@ -260,7 +260,7 @@ unit. Documentation entries: 40.
   sanitizer coverage, executable documentation and beginner/borrowed-view
   architecture records.
 - Gates: 636 tests, fmt, clippy, build and sanitizers locally; exact-commit CI
-  evidence is recorded in the DO021 technical report.
+  and report run `49101828212` are recorded in the DO021 technical report.
 
 ### DO020 — Native file resources and ownership foundations (2026-12-13)
 

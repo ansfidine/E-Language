@@ -43,8 +43,8 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - 636 tests pass, including 134 native, 5 dynamic-string integration, 1 string
   runtime fault, 10 documentation tests and 24 C17 reference programs; formatting,
   clippy, build and sanitizers pass locally.
-- Exact-commit gate and report CI evidence is recorded in the DO021 technical
-  report.
+- Exact-commit gate CI and report CI `49101828212` are green; final evidence is
+  recorded in the DO021 technical report and delivery message.
 
 ## [Unreleased] — Development Order 020 (native file resources and ownership foundations)
 

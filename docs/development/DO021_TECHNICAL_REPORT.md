@@ -591,7 +591,7 @@ bash scripts/sanitizers.sh                              PASS
 | B | `b712851` | `49095438238` | green |
 | C–G initial | `4cd1f84` | `49100616588` | failed Ubuntu GCC dangling pointer |
 | C–G corrected | `0b0bf3a` | `49101329520` | green Ubuntu/macOS/Windows |
-| Report | report commit | report run | recorded by final evidence |
+| Report | `7180bfe` | `49101828212` | green Ubuntu/macOS/Windows |
 | Final evidence | evidence commit | evidence run | recorded in delivery message |
 
 ## 79. Failed attempts and corrections
