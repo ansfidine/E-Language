@@ -334,6 +334,7 @@ pub(crate) enum SemanticMessage {
     InputOperationRequiresModule,
     InputDestinationInvalid,
     TextSourceInvalid,
+    WritablePointerProvenanceInvalid,
     DuplicateModule {
         module: String,
     },
@@ -481,6 +482,7 @@ impl SemanticMessage {
             Self::InputOperationRequiresModule => "E-T0094",
             Self::InputDestinationInvalid => "E-T0095",
             Self::TextSourceInvalid => "E-T0096",
+            Self::WritablePointerProvenanceInvalid => "E-T0097",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -854,6 +856,10 @@ impl SemanticMessage {
             }
             Self::TextSourceInvalid => {
                 "text source must be immutable `string`/`texte` text or an existing owned `DynamicString` identifier"
+                    .to_string()
+            }
+            Self::WritablePointerProvenanceInvalid => {
+                "writable output pointer must be a direct local address or an approved forwarded output parameter; heap, member, index, null and unknown-provenance pointers are not accepted"
                     .to_string()
             }
             Self::StringTypeRequiresModule => {
@@ -1308,6 +1314,9 @@ impl SemanticMessage {
             }
             Self::TextSourceInvalid => {
                 "la source de texte doit être un texte immuable `texte`/`string` ou un identifiant `TexteDynamique` possédé existant".to_string()
+            }
+            Self::WritablePointerProvenanceInvalid => {
+                "un pointeur de sortie accessible en écriture doit être l'adresse directe d'une variable locale ou un paramètre de sortie transmis approuvé ; les pointeurs de tas, de membre, d'index, nuls ou de provenance inconnue ne sont pas acceptés".to_string()
             }
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()

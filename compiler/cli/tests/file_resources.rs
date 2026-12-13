@@ -351,10 +351,6 @@ function FileStatus closeAlias(Pointer<File> file) {
     return FileClose(file);
 }
 
-function FileStatus nullProgress(Pointer<File> file, Pointer<long> bytes) {
-    return FileWrite(file, "x", bytes);
-}
-
 function FileStatus reassignedNull(Pointer<File> file, Pointer<long> bytes) {
     bytes = null;
     return FileWrite(file, "x", bytes);
@@ -371,7 +367,6 @@ function main() {
     if (FileSize(PointerAddress(file), PointerAddress(bytes)) != FileUnsupportedOperation) { return 6; }
     if (FileClose(PointerAddress(file)) != FileSuccess) { return 7; }
     if (FileOpen(PointerAddress(file), "alias.txt", AppendMode) != FileSuccess) { return 8; }
-    if (nullProgress(PointerAddress(file), null) != FileUnsupportedOperation) { return 9; }
     if (reassignedNull(PointerAddress(file), PointerAddress(bytes)) != FileUnsupportedOperation) { return 10; }
     if (FileClose(PointerAddress(file)) != FileSuccess) { return 11; }
     return 0;

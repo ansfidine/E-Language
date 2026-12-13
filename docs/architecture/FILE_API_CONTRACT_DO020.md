@@ -107,9 +107,14 @@ No global last-error state exists.
 - `FileSize` sets the result to 0 before validation.
 - A failure leaves a documented initialized output (0/false) unless native
   progress was confirmed for `FileWrite`.
-- The compiler accepts `PointerAddress(variable)` or an output pointer parameter
-  of the exact pointee type. Null literals, incompatible pointees, aggregates,
-  fields and arbitrary pointer aliases are rejected.
+- The compiler accepts `PointerAddress(variable)` or an approved output pointer
+  parameter of the exact pointee type. DO023 validates forwarding
+  interprocedurally; null literals, indirect pointer variables, heap pointers,
+  member/index addresses, dereferenced pointers, incompatible pointees and
+  unknown provenance are rejected (`E-T0097`).
+- Runtime initialization is null-guarded. Destination descriptors and output
+  pointers are validated before writes; expected null/invalid pointers return a
+  controlled status where the contract permits.
 - One operation has at most one output pointer; overlapping output storage is
   therefore not expressible in a single approved call.
 

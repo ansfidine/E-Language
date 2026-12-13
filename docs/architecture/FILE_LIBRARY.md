@@ -140,17 +140,23 @@ imply durable storage.
 `FileRead` requires an open ReadMode regular file and appends complete validated
 UTF-8 units to an owned destination. The requested `long` limits delivered bytes;
 the completed `long` reports committed destination bytes. Native read-ahead may
-advance the file position beyond delivered bytes. Per-resource pending bytes
-(up to one complete scalar) preserve UTF-8 across native chunk boundaries.
+advance the file position beyond delivered bytes. Each open read resource owns a
+bounded 64 KiB recovery buffer holding complete undelivered text and incomplete
+UTF-8 scalars across recoverable failures. Advanced reading has no arbitrary
+64 MiB destination limit; checked lengths, capacity arithmetic and memory bound
+it.
 
 `FileEnd` is non-consuming: it reports true only after native EOF is observed and
 no complete pending text remains. Empty file and zero-byte request are not
 errors. Zero request is a no-op success. Invalid/truncated UTF-8 returns
 `FileInvalidEncoding`, preserves destination content, and marks the resource as
 read-failed until close/reopen. A limit too small for the next complete scalar
-returns `FileRequestTooSmall` without destination mutation. `read`/`lire` performs
-a complete transactional staging read, enforces a 64 MiB logical limit, checks
-close, and replaces the destination only on success.
+returns `FileRequestTooSmall` without destination mutation. Recoverable native or
+destination-allocation failure preserves destination content and all buffered
+bytes; retry delivers them exactly once. `read`/`lire` validates the destination
+before opening, enforces a 64 MiB logical limit before substantial staging growth,
+checks close, and replaces the destination only on success. Exactly 64 MiB is
+accepted; one byte or a multibyte scalar beyond it fails without replacement.
 
 ### Existence and size
 

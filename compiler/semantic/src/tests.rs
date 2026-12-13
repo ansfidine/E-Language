@@ -5462,7 +5462,7 @@ fn advanced_file_operations_type_check_in_both_languages() {
     let pointer_output = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define Pointer<long> bytes = null; define FileStatus s = FileWrite(PointerAddress(file), \"x\", bytes); return 0; }\n",
     );
-    assert_has_code(&pointer_output, "E-T0083");
+    assert_has_code(&pointer_output, "E-T0097");
 }
 
 #[test]
@@ -5539,17 +5539,54 @@ fn file_output_pointer_parentheses_do_not_bypass_restrictions() {
     let member = analyze_source(
         "@lang en;\n#include<file.eh>\nstruct Holder { long bytes; }\nfunction main() { define File f = FileInit(); define Holder h = {0}; define FileStatus s = FileWrite(PointerAddress(f), \"x\", (PointerAddress(h.bytes))); return 0; }\n",
     );
-    assert_has_code(&member, "E-T0083");
+    assert_has_code(&member, "E-T0097");
 
     let indexed = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); define long values[2] = {0, 0}; define FileStatus s = FileWrite(PointerAddress(f), \"x\", PointerAddress(values[0])); return 0; }\n",
     );
-    assert_has_code(&indexed, "E-T0083");
+    assert_has_code(&indexed, "E-T0097");
 
     let french_member = analyze_source(
         "@lang fr;\n#inclure<fichier.eh>\nstructure Boite { long octets; }\nfonction principal() { definir Fichier f = FichierInitialiser(); definir Boite b = {0}; definir StatutFichier s = FichierEcrire(PointeurAdresse(f), \"x\", (PointeurAdresse(b.octets))); returner 0; }\n",
     );
-    assert_has_code(&french_member, "E-T0083");
+    assert_has_code(&french_member, "E-T0097");
+}
+
+#[test]
+fn writable_output_pointer_provenance_is_enforced() {
+    let nested = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction void inner(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction void outer(Pointer<long> p) { inner(p); }\nfunction main() { define long bytes = 0; outer(PointerAddress(bytes)); return 0; }\n",
+    );
+    assert_clean(&nested);
+    let nested_french = analyze_source(
+        "@lang fr;\n#inclure<fichier.eh>\nfonction vide interne(Pointeur<long> p) { definir Fichier f = FichierInitialiser(); si (FichierEcrire(PointeurAdresse(f), \"x\", p) != FichierSucces) { returner; } }\nfonction vide exterieur(Pointeur<long> p) { interne(p); }\nfonction principal() { definir long octets = 0; exterieur(PointeurAdresse(octets)); returner 0; }\n",
+    );
+    assert_clean(&nested_french);
+
+    let pointer_variable = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction void sink(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction main() { define long bytes = 0; define Pointer<long> p = PointerAddress(bytes); sink(p); return 0; }\n",
+    );
+    assert_has_code(&pointer_variable, "E-T0097");
+
+    let freed_heap = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<memory.eh>\nfunction void sink(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction main() { define Pointer<long> p = MemoryAllocate<long>(1); if (p == null) { return 1; } MemoryFree(p); sink(p); return 0; }\n",
+    );
+    assert_has_code(&freed_heap, "E-T0097");
+
+    let reallocated_heap = analyze_source(
+        "@lang en;\n#include<file.eh>\n#include<memory.eh>\nfunction void sink(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction main() { define Pointer<long> p = MemoryAllocate<long>(1); if (p == null) { return 1; } p = MemoryReallocate<long>(p, 2); sink(p); return 0; }\n",
+    );
+    assert_has_code(&reallocated_heap, "E-T0097");
+
+    let member_forward = analyze_source(
+        "@lang en;\n#include<file.eh>\nstruct Holder { long bytes; }\nfunction void sink(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction main() { define Holder h = {0}; sink(PointerAddress(h.bytes)); return 0; }\n",
+    );
+    assert_has_code(&member_forward, "E-T0097");
+
+    let null_forward = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction void sink(Pointer<long> p) { define File f = FileInit(); if (FileWrite(PointerAddress(f), \"x\", p) != FileSuccess) { return; } }\nfunction main() { sink(null); return 0; }\n",
+    );
+    assert_has_code(&null_forward, "E-T0097");
 }
 
 // --- DO021 dynamic strings -------------------------------------------------

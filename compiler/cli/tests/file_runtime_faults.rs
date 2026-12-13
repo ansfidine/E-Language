@@ -76,6 +76,7 @@ fn compile(compiler: &(String, bool), source: &Path, executable: &Path) -> bool 
             .arg("/W4")
             .arg("/WX")
             .arg("/DEC_FILE_TEST_FAULTS=1")
+            .arg("/DEC_STRING_TEST_FAULTS=1")
             .arg("/D_CRT_SECURE_NO_WARNINGS=1")
             .arg(format!("/Fe:{}", executable.display()))
             .arg(source);
@@ -90,6 +91,7 @@ fn compile(compiler: &(String, bool), source: &Path, executable: &Path) -> bool 
             .arg("-O3")
             .arg("-fstrict-aliasing")
             .arg("-DEC_FILE_TEST_FAULTS=1")
+            .arg("-DEC_STRING_TEST_FAULTS=1")
             .arg("-o")
             .arg(executable)
             .arg(source);
@@ -217,6 +219,16 @@ int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
     const char *dir = argv[1];
     ec_file_test_reset();
+    {
+        size_t converted = 0;
+        assert(ec_size_from_i64(0, &converted) && converted == 0);
+        assert(!ec_size_from_i64(-1, &converted));
+        assert(ec_size_from_i64(INT64_MAX, &converted) ==
+               (sizeof(size_t) >= sizeof(int64_t)));
+        if (sizeof(size_t) >= sizeof(int64_t)) {
+            assert(converted == (size_t)INT64_MAX);
+        }
+    }
     if (argc == 3) {
         ec_file file = ec_file_init();
         if (strcmp(argv[2], "magic") == 0) {
@@ -602,6 +614,121 @@ int main(int argc, char **argv) {
             assert(ec_string_length(&text, "h", 1) == 0);
             assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
             ec_string_free(&text, "h", 1);
+            ec_file_test_reset();
+        }
+
+        {
+            static const unsigned char recovery[] = { 'a', 'b', 'c', 'd', 'e', 'f' };
+            assert(write_raw(dir, "recovery.bin", recovery, sizeof(recovery)));
+            ec_file reader = ec_file_init();
+            ec_dynamic_string content = ec_string_create();
+            assert(ec_string_append(&content, text("x"), "h", 1));
+            assert(open_path(&reader, dir, "recovery.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_read_chunk(2);
+            ec_string_test_fail_realloc_next();
+            int64_t completed = 0;
+            assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+            assert(completed == 0);
+            assert(ec_string_length(&content, "h", 1) == 1);
+            bool end = false;
+            assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(!end);
+            ec_string_test_fail_realloc_next();
+            assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+            assert(ec_string_length(&content, "h", 1) == 1);
+            while (!end) {
+                assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+                if (completed == 0 && !end) break;
+            }
+            assert(ec_string_length(&content, "h", 1) == 7);
+            assert(memcmp(content.storage, "xabcdef", 7) == 0);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&content, "h", 1);
+
+            static const unsigned char partial[] = {
+                0xE4, 0xBD, 0xA0, 'x', 'y', 'z'
+            };
+            assert(write_raw(dir, "partial.bin", partial, sizeof(partial)));
+            reader = ec_file_init();
+            content = ec_string_create();
+            assert(open_path(&reader, dir, "partial.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_read_chunk(1);
+            assert(ec_file_read(&reader, &content, 3, &completed, "h", 1) ==
+                   EC_FILE_STATUS_SUCCESS);
+            assert(completed == 3);
+            assert(ec_string_length(&content, "h", 1) == 3);
+            ec_file_test_fail_read_next();
+            assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_IO_ERROR);
+            assert(completed == 0);
+            assert(ec_string_length(&content, "h", 1) == 3);
+            assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(!end);
+            while (!end) {
+                assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+                if (completed == 0 && !end) break;
+            }
+            assert(ec_string_length(&content, "h", 1) == 6);
+            assert(memcmp(content.storage, partial, sizeof(partial)) == 0);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&content, "h", 1);
+
+            reader = ec_file_init();
+            content = ec_string_create();
+            assert(open_path(&reader, dir, "recovery.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_set_read_chunk(0);
+            ec_file_test_fail_read_buffer_next();
+            assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                   EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+            assert(ec_string_length(&content, "h", 1) == 0);
+            end = false;
+            while (!end) {
+                assert(ec_file_read(&reader, &content, 4096, &completed, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(ec_file_end(&reader, &end, "h", 1) == EC_FILE_STATUS_SUCCESS);
+                if (completed == 0 && !end) break;
+            }
+            assert(ec_string_length(&content, "h", 1) == 6);
+            assert(memcmp(content.storage, "abcdef", 6) == 0);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&content, "h", 1);
+
+            content = ec_string_create();
+            size_t opens = ec_file_test_open_count();
+            assert(!ec_file_read_path_text(text("missing.txt"), NULL, "h", 1));
+            assert(ec_file_test_open_count() == opens);
+            assert(ec_file_read_path_text(text("missing.txt"), &content, "h", 1) == 0);
+            assert(ec_string_length(&content, "h", 1) == 0);
+            ec_string_free(&content, "h", 1);
+
+            reader = ec_file_init();
+            content = ec_string_create();
+            assert(open_path(&reader, dir, "recovery.bin", EC_FILE_MODE_READ) ==
+                   EC_FILE_STATUS_SUCCESS);
+            completed = 123;
+            assert(ec_file_read(&reader, &content, -1, &completed, "h", 1) ==
+                   EC_FILE_STATUS_REQUEST_TOO_SMALL);
+            assert(completed == 0);
+            assert(ec_string_length(&content, "h", 1) == 0);
+            assert(ec_file_read(&reader, &content, 1, NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_end(&reader, NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_size(&reader, NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_exists(text("recovery.bin"), NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_close(&reader, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_string_free(&content, "h", 1);
             ec_file_test_reset();
         }
 

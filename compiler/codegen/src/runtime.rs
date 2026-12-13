@@ -964,6 +964,8 @@ typedef int ec_file_native;
 #define EC_FILE_NATIVE_INVALID (-1)
 #endif
 
+#define EC_FILE_READ_BUFFER_SIZE 65536
+
 typedef struct {
     uint32_t generation;
     uint32_t state;
@@ -973,8 +975,9 @@ typedef struct {
     int line;
     int eof;
     int read_failed;
-    unsigned char pending[4];
-    unsigned char pending_length;
+    unsigned char *read_buffer;
+    size_t read_length;
+    size_t read_capacity;
 } ec_file_slot;
 
 static ec_file_slot *ec_file_slots = NULL;
@@ -997,8 +1000,10 @@ static int ec_file_test_fail_metadata = 0;
 static int ec_file_test_fail_size_overflow = 0;
 static int ec_file_test_fail_exists_close = 0;
 static int ec_file_test_fail_read = 0;
+static int ec_file_test_fail_read_buffer = 0;
 static int ec_file_test_impossible_read = 0;
 static size_t ec_file_test_read_chunk = 0;
+static size_t ec_file_test_opens = 0;
 static int ec_file_test_zero_progress = 0;
 static int ec_file_test_impossible_progress = 0;
 static int ec_file_test_unresolved_close = 0;
@@ -1018,9 +1023,13 @@ EC_RUNTIME_FN void ec_file_test_fail_exists_close_next(void) {
     ec_file_test_fail_exists_close = 1;
 }
 EC_RUNTIME_FN void ec_file_test_fail_read_next(void) { ec_file_test_fail_read = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_read_buffer_next(void) {
+    ec_file_test_fail_read_buffer = 1;
+}
 EC_RUNTIME_FN void ec_file_test_impossible_read_next(void) {
     ec_file_test_impossible_read = 1;
 }
+EC_RUNTIME_FN size_t ec_file_test_open_count(void) { return ec_file_test_opens; }
 EC_RUNTIME_FN void ec_file_test_set_read_chunk(size_t chunk) {
     ec_file_test_read_chunk = chunk;
 }
@@ -1057,8 +1066,10 @@ EC_RUNTIME_FN void ec_file_test_reset(void) {
     ec_file_test_fail_size_overflow = 0;
     ec_file_test_fail_exists_close = 0;
     ec_file_test_fail_read = 0;
+    ec_file_test_fail_read_buffer = 0;
     ec_file_test_impossible_read = 0;
     ec_file_test_read_chunk = 0;
+    ec_file_test_opens = 0;
     ec_file_test_zero_progress = 0;
     ec_file_test_impossible_progress = 0;
     ec_file_test_unresolved_close = 0;
@@ -1230,6 +1241,38 @@ EC_RUNTIME_FN void ec_file_report_leaks(void) {
 }
 #endif
 
+EC_RUNTIME_FN void ec_file_read_buffer_clear(ec_file_slot *slot) {
+    if (slot == NULL) return;
+    free(slot->read_buffer);
+    slot->read_buffer = NULL;
+    slot->read_length = 0;
+    slot->read_capacity = 0;
+}
+
+EC_RUNTIME_FN int ec_file_read_buffer_prepare(ec_file_slot *slot) {
+    if (slot == NULL) return 0;
+    if (slot->read_buffer != NULL) return 1;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_read_buffer) {
+        ec_file_test_fail_read_buffer = 0;
+        return 0;
+    }
+#endif
+    unsigned char *buffer = (unsigned char *)malloc(EC_FILE_READ_BUFFER_SIZE);
+    if (buffer == NULL) return 0;
+    slot->read_buffer = buffer;
+    slot->read_length = 0;
+    slot->read_capacity = EC_FILE_READ_BUFFER_SIZE;
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_size_from_i64(int64_t value, size_t *out) {
+    if (value < 0 || out == NULL) return 0;
+    if ((uint64_t)value > (uint64_t)SIZE_MAX) return 0;
+    *out = (size_t)value;
+    return 1;
+}
+
 EC_RUNTIME_FN int ec_file_registry_grow(void) {
     size_t new_capacity = ec_file_capacity == 0 ? 4 : ec_file_capacity * 2;
     if (new_capacity < ec_file_capacity) return 0;
@@ -1267,6 +1310,7 @@ EC_RUNTIME_FN int ec_file_registry_reserve(int64_t *slot_out, uint32_t *identity
             }
             slot->generation++;
             if (slot->generation == 0) slot->generation = 1;
+            ec_file_read_buffer_clear(slot);
             slot->state = EC_FILE_SLOT_RESERVED;
             slot->native = EC_FILE_NATIVE_INVALID;
             slot->mode = 0;
@@ -1293,6 +1337,7 @@ EC_RUNTIME_FN int ec_file_registry_commit(int64_t slot_index, uint32_t identity,
         return 0;
     }
 #endif
+    ec_file_read_buffer_clear(slot);
     slot->state = EC_FILE_SLOT_OPEN;
     slot->native = native;
     slot->mode = (int32_t)mode;
@@ -1300,8 +1345,6 @@ EC_RUNTIME_FN int ec_file_registry_commit(int64_t slot_index, uint32_t identity,
     slot->line = line;
     slot->eof = 0;
     slot->read_failed = 0;
-    slot->pending_length = 0;
-    memset(slot->pending, 0, sizeof(slot->pending));
     ec_file_active++;
 #if defined(EC_DEBUG) && EC_DEBUG
     if (!ec_file_atexit_registered) {
@@ -1315,6 +1358,7 @@ EC_RUNTIME_FN void ec_file_registry_release_reserved(int64_t slot_index) {
     if (slot_index < 0 || (size_t)slot_index >= ec_file_capacity) return;
     ec_file_slot *slot = &ec_file_slots[(size_t)slot_index];
     if (slot->state == EC_FILE_SLOT_RESERVED) {
+        ec_file_read_buffer_clear(slot);
         slot->state = EC_FILE_SLOT_EMPTY;
         slot->native = EC_FILE_NATIVE_INVALID;
         slot->mode = 0;
@@ -1322,8 +1366,6 @@ EC_RUNTIME_FN void ec_file_registry_release_reserved(int64_t slot_index) {
         slot->line = 0;
         slot->eof = 0;
         slot->read_failed = 0;
-        slot->pending_length = 0;
-        memset(slot->pending, 0, sizeof(slot->pending));
     }
 }
 
@@ -1503,6 +1545,9 @@ EC_RUNTIME_FN ec_file_status ec_file_native_close(ec_file_native native) {
 EC_RUNTIME_FN ec_file_status ec_file_open(ec_file *resource, ec_string path,
                                           ec_file_mode mode,
                                           const char *file, int line) {
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    ec_file_test_opens++;
+#endif
     if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_OPEN) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
@@ -1545,6 +1590,7 @@ EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
         ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
     }
     ec_file_native native = slot->native;
+    ec_file_read_buffer_clear(slot);
     slot->state = EC_FILE_SLOT_EMPTY;
     slot->native = EC_FILE_NATIVE_INVALID;
     slot->mode = 0;
@@ -1552,8 +1598,6 @@ EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
     slot->line = 0;
     slot->eof = 0;
     slot->read_failed = 0;
-    slot->pending_length = 0;
-    memset(slot->pending, 0, sizeof(slot->pending));
     if (ec_file_active > 0) ec_file_active--;
     ec_file_reset(resource);
     int unresolved = 0;
@@ -1584,6 +1628,7 @@ EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
                                            int64_t *completed,
                                            const char *file, int line) {
     if (completed != NULL) *completed = 0;
+    if (completed == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_CLOSED) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
@@ -1595,7 +1640,6 @@ EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
     if (slot->mode == EC_FILE_MODE_READ) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
-    if (completed == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     if (content.length > 0 && content.data == NULL) {
         return EC_FILE_STATUS_IO_ERROR;
     }
@@ -1696,8 +1740,8 @@ EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
     (void)file;
     (void)line;
     if (exists != NULL) *exists = false;
-    if (!ec_file_path_valid(path)) return EC_FILE_STATUS_INVALID_PATH;
     if (exists == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (!ec_file_path_valid(path)) return EC_FILE_STATUS_INVALID_PATH;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_metadata) {
         ec_file_test_fail_metadata = 0;
@@ -1766,6 +1810,7 @@ EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
 EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
                                           const char *file, int line) {
     if (size != NULL) *size = 0;
+    if (size == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     if (ec_file_validate(resource, file, line) == EC_FILE_DESCRIPTOR_CLOSED) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
@@ -1774,7 +1819,6 @@ EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
     if (slot == NULL) {
         ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
     }
-    if (size == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_metadata) {
         ec_file_test_fail_metadata = 0;
@@ -1825,6 +1869,40 @@ EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
 #endif
 }
 
+EC_RUNTIME_FN void ec_file_read_consume(ec_file_slot *slot, size_t count) {
+    if (slot == NULL || slot->read_length == 0) return;
+    if (count >= slot->read_length) {
+        slot->read_length = 0;
+        return;
+    }
+    memmove(slot->read_buffer, slot->read_buffer + count,
+            slot->read_length - count);
+    slot->read_length -= count;
+}
+
+/* Returns 1 on success, 0 on append failure, -1 when the destination cannot
+   represent or reserve the required length. The read buffer is unchanged on
+   every failure path. */
+EC_RUNTIME_FN int ec_file_read_commit(ec_file_slot *slot,
+                                      ec_dynamic_string *destination,
+                                      size_t deliver,
+                                      const char *file, int line) {
+    if (slot == NULL || slot->read_buffer == NULL ||
+        deliver == 0 || deliver > slot->read_length) {
+        return -1;
+    }
+    if (destination->length > (int64_t)(INT64_MAX - 1) ||
+        deliver > (size_t)(INT64_MAX - 1 - destination->length)) {
+        return -1;
+    }
+    int64_t required = destination->length + (int64_t)deliver;
+    if (!ec_string_reserve(destination, required, file, line)) return -1;
+    ec_string view = ec_make_string((const char *)slot->read_buffer, deliver);
+    if (!ec_string_append(destination, view, file, line)) return 0;
+    ec_file_read_consume(slot, deliver);
+    return 1;
+}
+
 EC_RUNTIME_FN ec_file_status ec_file_end(ec_file *resource, bool *end,
                                          const char *file, int line) {
     if (end != NULL) *end = false;
@@ -1841,7 +1919,7 @@ EC_RUNTIME_FN ec_file_status ec_file_end(ec_file *resource, bool *end,
     }
     if (end == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     if (slot->read_failed) return EC_FILE_STATUS_INVALID_ENCODING;
-    *end = slot->eof && slot->pending_length == 0;
+    *end = slot->eof && slot->read_length == 0;
     return EC_FILE_STATUS_SUCCESS;
 }
 
@@ -1862,33 +1940,34 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
     if (slot->mode != EC_FILE_MODE_READ) {
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
-    if (slot->read_failed) return EC_FILE_STATUS_INVALID_ENCODING;
     if (destination == NULL || completed == NULL) {
-        ec_runtime_fail(EC_R_NULL_DEREFERENCE, file, line);
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
     ec_string_validate_owner(destination, file, line);
-    if (requested < 0) return EC_FILE_STATUS_REQUEST_TOO_SMALL;
-    if (requested == 0) return EC_FILE_STATUS_SUCCESS;
-    if (slot->eof && slot->pending_length == 0) {
+    size_t wanted = 0;
+    if (!ec_size_from_i64(requested, &wanted)) {
+        return EC_FILE_STATUS_REQUEST_TOO_SMALL;
+    }
+    if (slot->read_failed) return EC_FILE_STATUS_INVALID_ENCODING;
+    if (wanted == 0) return EC_FILE_STATUS_SUCCESS;
+    if (slot->eof && slot->read_length == 0) {
         return EC_FILE_STATUS_SUCCESS;
     }
-
-    unsigned char buffer[4100];
-    size_t pending = slot->pending_length;
-    if (pending > sizeof(slot->pending)) {
-        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
+    if (!ec_file_read_buffer_prepare(slot)) {
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
     }
-    memcpy(buffer, slot->pending, pending);
-    size_t wanted = (size_t)requested;
-    size_t read_target = wanted < 4 ? 4 : (wanted > 4096 ? 4096 : wanted);
-    size_t total = pending;
-    int eof = slot->eof;
-    while (total < read_target && !eof) {
-        size_t chunk = read_target - total;
-        if (chunk > (size_t)0x7FFFFFFF) chunk = (size_t)0x7FFFFFFF;
+
+    /* Complete the first scalar before attempting delivery. Previously
+       consumed bytes remain in the resource buffer across recoverable native
+       failures, so retries can neither duplicate nor omit them. */
+    while (slot->read_length < 4 && !slot->eof) {
+        size_t available = slot->read_capacity - slot->read_length;
+        if (available == 0) break;
+        size_t target = available;
+        if (target > (size_t)0x7FFFFFFF) target = (size_t)0x7FFFFFFF;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-        if (ec_file_test_read_chunk != 0 && chunk > ec_file_test_read_chunk) {
-            chunk = ec_file_test_read_chunk;
+        if (ec_file_test_read_chunk != 0 && target > ec_file_test_read_chunk) {
+            target = ec_file_test_read_chunk;
         }
         if (ec_file_test_fail_read) {
             ec_file_test_fail_read = 0;
@@ -1897,13 +1976,15 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
 #endif
 #if defined(_WIN32)
         DWORD got = 0;
-        if (!ReadFile((HANDLE)(intptr_t)slot->native, buffer + total,
-                      (DWORD)chunk, &got, NULL)) {
+        if (!ReadFile((HANDLE)(intptr_t)slot->native,
+                      slot->read_buffer + slot->read_length,
+                      (DWORD)target, &got, NULL)) {
             return ec_file_map_windows(GetLastError());
         }
         size_t native_read = (size_t)got;
 #else
-        ssize_t got = read(slot->native, buffer + total, chunk);
+        ssize_t got = read(slot->native,
+                           slot->read_buffer + slot->read_length, target);
         if (got < 0) {
             if (errno == EINTR) continue;
             return ec_file_map_errno(errno);
@@ -1911,93 +1992,51 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
         size_t native_read = (size_t)got;
 #endif
         if (native_read == 0) {
-            eof = 1;
+            slot->eof = 1;
             break;
         }
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
         if (ec_file_test_impossible_read) {
             ec_file_test_impossible_read = 0;
-            native_read = chunk + 1;
+            native_read = target + 1;
         }
 #endif
-        if (native_read > chunk) {
+        if (native_read > target) {
             ec_runtime_fail(EC_R_FILE_PROGRESS, file, line);
         }
-        total += native_read;
-        int invalid_prefix = 0;
-        size_t prefix = ec_string_utf8_prefix((const char *)buffer, total,
-                                              &invalid_prefix);
-        if (invalid_prefix || prefix > 0 || total >= 4) break;
+        slot->read_length += native_read;
     }
 
     int invalid = 0;
-    size_t prefix = ec_string_utf8_prefix((const char *)buffer, total, &invalid);
-    if (invalid) {
+    size_t prefix = ec_string_utf8_prefix(
+        (const char *)slot->read_buffer, slot->read_length, &invalid);
+    if (invalid || (slot->eof && prefix < slot->read_length)) {
         slot->read_failed = 1;
-        slot->pending_length = 0;
-        slot->eof = eof;
-        return EC_FILE_STATUS_INVALID_ENCODING;
-    }
-    if (eof && prefix < total) {
-        slot->read_failed = 1;
-        slot->pending_length = 0;
-        slot->eof = 1;
+        slot->read_length = 0;
         return EC_FILE_STATUS_INVALID_ENCODING;
     }
 
     size_t deliver = prefix;
     if (deliver > wanted) {
         int boundary_invalid = 0;
-        deliver = ec_string_utf8_prefix((const char *)buffer, wanted,
-                                        &boundary_invalid);
+        deliver = ec_string_utf8_prefix(
+            (const char *)slot->read_buffer, wanted, &boundary_invalid);
         if (boundary_invalid) {
             slot->read_failed = 1;
-            slot->pending_length = 0;
-            slot->eof = eof;
+            slot->read_length = 0;
             return EC_FILE_STATUS_INVALID_ENCODING;
         }
     }
-    size_t leftover = total - deliver;
-    if (leftover > sizeof(slot->pending)) {
-        ec_runtime_fail(EC_R_FILE_REGISTRY_FAILURE, file, line);
-    }
     if (deliver == 0) {
-        if (leftover > 0) {
-            memcpy(slot->pending, buffer, leftover);
-            slot->pending_length = (unsigned char)leftover;
-            slot->eof = eof;
-            return EC_FILE_STATUS_REQUEST_TOO_SMALL;
-        }
-        slot->eof = eof;
-        return EC_FILE_STATUS_SUCCESS;
+        if (slot->read_length == 0) return EC_FILE_STATUS_SUCCESS;
+        if (prefix > 0) return EC_FILE_STATUS_REQUEST_TOO_SMALL;
+        slot->read_failed = 1;
+        slot->read_length = 0;
+        return EC_FILE_STATUS_INVALID_ENCODING;
     }
-    if (destination->length > (int64_t)(INT64_MAX - 1) ||
-        deliver > (size_t)(INT64_MAX - 1 - destination->length)) {
-        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
-    }
-    int64_t required = destination->length + (int64_t)deliver;
-    if (!ec_string_reserve(destination, required, file, line)) {
-        if (leftover > 0) {
-            memcpy(slot->pending, buffer + deliver, leftover);
-            slot->pending_length = (unsigned char)leftover;
-        } else {
-            slot->pending_length = 0;
-        }
-        slot->eof = eof;
-        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
-    }
-    ec_string view = ec_make_string((const char *)buffer, deliver);
-    if (!ec_string_append(destination, view, file, line)) {
-        slot->eof = eof;
-        return EC_FILE_STATUS_IO_ERROR;
-    }
-    if (leftover > 0) {
-        memcpy(slot->pending, buffer + deliver, leftover);
-        slot->pending_length = (unsigned char)leftover;
-    } else {
-        slot->pending_length = 0;
-    }
-    slot->eof = eof;
+    int commit = ec_file_read_commit(slot, destination, deliver, file, line);
+    if (commit < 0) return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    if (commit == 0) return EC_FILE_STATUS_IO_ERROR;
     *completed = (int64_t)deliver;
     return EC_FILE_STATUS_SUCCESS;
 }
@@ -2005,6 +2044,8 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
 EC_RUNTIME_FN int ec_file_read_path_text(ec_string path,
                                          ec_dynamic_string *destination,
                                          const char *file, int line) {
+    if (destination == NULL) return 0;
+    ec_string_validate_owner(destination, file, line);
     ec_dynamic_string staged = ec_string_create();
     ec_file resource = ec_file_init();
     ec_file_status status = ec_file_open(&resource, path, EC_FILE_MODE_READ,
@@ -2013,22 +2054,57 @@ EC_RUNTIME_FN int ec_file_read_path_text(ec_string path,
         ec_string_free(&staged, file, line);
         return 0;
     }
-    int64_t total = 0;
     const int64_t limit = INT64_C(64) * INT64_C(1024) * INT64_C(1024);
+    int64_t size = 0;
+    if (ec_file_size(&resource, &size, file, line) == EC_FILE_STATUS_SUCCESS &&
+        size > limit) {
+        (void)ec_file_close(&resource, file, line);
+        ec_string_free(&staged, file, line);
+        return 0;
+    }
+    int64_t total = 0;
     for (;;) {
+        int64_t remaining = limit - total;
+        ec_dynamic_string probe = ec_string_create();
+        ec_dynamic_string *target = &staged;
+        int64_t request = remaining >= 4
+                              ? (remaining > 4096 ? 4096 : remaining)
+                              : 4;
+        int using_probe = remaining < 4;
+        if (using_probe) target = &probe;
         int64_t completed = 0;
-        status = ec_file_read(&resource, &staged, 4096, &completed, file, line);
+        status = ec_file_read(&resource, target, request, &completed, file, line);
         if (status != EC_FILE_STATUS_SUCCESS) {
+            ec_string_free(&probe, file, line);
             (void)ec_file_close(&resource, file, line);
             ec_string_free(&staged, file, line);
             return 0;
         }
-        if (completed > limit - total) {
-            (void)ec_file_close(&resource, file, line);
-            ec_string_free(&staged, file, line);
-            return 0;
+        if (using_probe) {
+            if (completed > remaining) {
+                ec_string_free(&probe, file, line);
+                (void)ec_file_close(&resource, file, line);
+                ec_string_free(&staged, file, line);
+                return 0;
+            }
+            if (completed > 0) {
+                ec_string view = ec_make_string(
+                    probe.storage, (size_t)completed);
+                if (!ec_string_append(&staged, view, file, line)) {
+                    ec_string_free(&probe, file, line);
+                    (void)ec_file_close(&resource, file, line);
+                    ec_string_free(&staged, file, line);
+                    return 0;
+                }
+            }
+            ec_string_free(&probe, file, line);
         }
         total += completed;
+        if (total > limit) {
+            (void)ec_file_close(&resource, file, line);
+            ec_string_free(&staged, file, line);
+            return 0;
+        }
         bool end = false;
         status = ec_file_end(&resource, &end, file, line);
         if (status != EC_FILE_STATUS_SUCCESS) {
@@ -2054,6 +2130,7 @@ EC_RUNTIME_FN int ec_file_read_path_text(ec_string path,
 
 EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
                                      const char *file, int line) {
+    if (content.length > 0 && content.data == NULL) return 0;
     ec_file resource = ec_file_init();
     ec_file_status status = ec_file_open(&resource, path, EC_FILE_MODE_WRITE, file, line);
     if (status != EC_FILE_STATUS_SUCCESS) return 0;
@@ -2672,23 +2749,28 @@ EC_RUNTIME_FN int ec_input_native_byte(unsigned char *byte) {
     if (ec_input_byte_eof) return 0;
     for (;;) {
 #if defined(_WIN32)
-        int got = _read(0, ec_input_byte_buffer,
-                        (unsigned int)sizeof(ec_input_byte_buffer));
-#else
-        ssize_t got = read(0, ec_input_byte_buffer, sizeof(ec_input_byte_buffer));
-#endif
-        if (got < 0) {
-#if !defined(_WIN32)
-            if (errno == EINTR) continue;
-#endif
+        HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD got = 0;
+        if (input == INVALID_HANDLE_VALUE ||
+            !ReadFile(input, ec_input_byte_buffer,
+                      (DWORD)sizeof(ec_input_byte_buffer), &got, NULL)) {
             return -1;
         }
-        if (got == 0) {
+        size_t native_read = (size_t)got;
+#else
+        ssize_t got = read(0, ec_input_byte_buffer, sizeof(ec_input_byte_buffer));
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        size_t native_read = (size_t)got;
+#endif
+        if (native_read == 0) {
             ec_input_byte_eof = 1;
             return 0;
         }
         ec_input_byte_start = 0;
-        ec_input_byte_end = (size_t)got;
+        ec_input_byte_end = native_read;
         *byte = ec_input_byte_buffer[ec_input_byte_start++];
         return 1;
     }

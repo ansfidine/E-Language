@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 023 (runtime safety stabilization)
+
+### Fixed
+
+- Writable output pointers now require direct addresses or approved forwarded
+  output parameters; indirect pointer variables, heap pointers, member/index
+  addresses and unknown provenance are rejected (`E-T0097`).
+- File reads retain complete undelivered bytes and incomplete UTF-8 scalars in a
+  per-resource 64 KiB buffer across native and destination-allocation failures;
+  retries are lossless and non-duplicating.
+- Beginner path reading validates its destination before opening, enforces the
+  64 MiB limit before substantial staging growth, accepts exactly 64 MiB and
+  rejects one byte or a multibyte scalar beyond it.
+- Windows redirected standard input uses native byte handles instead of CRT
+  `_read`, preserving `0x1A`, NUL, CRLF and UTF-8 bytes.
+- Signed file-read request conversion is checked before native `size_t` use.
+
+### Added
+
+- Runtime stabilization, writable-pointer provenance and read-recovery
+  architecture records; ADR-109 through ADR-114.
+- Repeated allocation-failure, native-failure, exact-limit and byte-input
+  regression tests.
+
+### Verified
+
+- 655 tests pass locally; formatting, clippy, build and sanitizers pass.
+
 ## [Unreleased] — Development Order 022 (file reading and input)
 
 ### Added

@@ -193,3 +193,26 @@ progress was made.
 
 Approval basis: DO022 Gate B owner answer. Later contract changes require a new
 explicit checkpoint.
+
+---
+
+## DO023 correction record (2026-12-14)
+
+The DO022 approval record above remains historical. DO023 owner-approved runtime
+decisions D03–D09 ratify the following corrections without rewriting the DO022
+record:
+
+| Topic | DO023 ratified behavior |
+|---|---|
+| Advanced destination limit | No arbitrary 64 MiB limit; bounded by signed 64-bit lengths, checked capacity arithmetic, `size_t` representability, available memory and per-call requests |
+| Beginner destination limit | 64 MiB logical UTF-8 bytes, enforced before substantial staging growth; exact 64 MiB succeeds |
+| Recovery storage | One bounded 64 KiB per-resource read buffer; complete undelivered text and incomplete UTF-8 scalars are retained |
+| Native read failure | Destination unchanged; buffer retained; retry delivers bytes exactly once |
+| Destination allocation failure | Content/length and buffered bytes preserved; retry commits exactly once; capacity may grow only after successful reserve |
+| Native position | No rollback promise; lossless recovery uses internal buffering |
+| EOF | `FileEnd` false while retained bytes exist; true only after native EOF and buffer drain |
+| Destination validation | Before open, staging allocation and native consumption for beginner reading; output scalars are null-guarded and provenance-checked |
+| Close/reopen | Buffer freed; read-failed state reset; no recovery across close |
+
+The detailed state model and tests are in `FILE_READ_RECOVERY_MODEL.md`,
+`DO023_AUDIT_DISPOSITIONS.md` and `DO023_RUNTIME_STABILIZATION.md`.

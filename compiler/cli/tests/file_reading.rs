@@ -2,6 +2,7 @@
 
 use std::env;
 use std::fs;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -308,4 +309,63 @@ function main() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "10\n");
+}
+
+fn sparse_file(path: &Path, length: u64, tail: &[u8]) {
+    let mut file = fs::File::create(path).expect("sparse file");
+    file.set_len(length).expect("set length");
+    if !tail.is_empty() {
+        file.seek(SeekFrom::Start(length - tail.len() as u64))
+            .expect("seek tail");
+        file.write_all(tail).expect("write tail");
+    }
+}
+
+#[test]
+fn beginner_limit_is_enforced_at_exact_and_over_limit_boundaries() {
+    if !native_available() {
+        return;
+    }
+    let temp = TempDir::new("limit");
+    let limit: u64 = 64 * 1024 * 1024;
+    temp.write("zero.bin", []);
+    temp.write("one.bin", b"a");
+    sparse_file(&temp.path.join("minus.bin"), limit - 1, &[]);
+    sparse_file(&temp.path.join("exact.bin"), limit, &[]);
+    sparse_file(&temp.path.join("exact-multi.bin"), limit, "é".as_bytes());
+    sparse_file(&temp.path.join("over.bin"), limit + 1, &[]);
+    sparse_file(&temp.path.join("over-multi.bin"), limit + 1, "é".as_bytes());
+    temp.write(
+        "main.e",
+        r#"@lang en;
+#include<file.eh>
+#include<string.eh>
+function main() {
+    define DynamicString content = StringCreate();
+    if (not read("zero.bin", PointerAddress(content))) { return 1; }
+    if (StringLength(content) != 0) { return 2; }
+    if (not read("one.bin", PointerAddress(content))) { return 3; }
+    if (StringLength(content) != 1) { return 4; }
+    if (not read("minus.bin", PointerAddress(content))) { return 5; }
+    if (StringLength(content) != 67108863) { return 6; }
+    if (not read("exact.bin", PointerAddress(content))) { return 7; }
+    if (StringLength(content) != 67108864) { return 8; }
+    if (not read("exact-multi.bin", PointerAddress(content))) { return 9; }
+    if (StringLength(content) != 67108864) { return 10; }
+    if (read("over.bin", PointerAddress(content))) { return 11; }
+    if (StringLength(content) != 67108864) { return 12; }
+    if (read("over-multi.bin", PointerAddress(content))) { return 13; }
+    if (StringLength(content) != 67108864) { return 14; }
+    StringFree(PointerAddress(content));
+    return 0;
+}
+"#,
+    );
+    let output = temp.run();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

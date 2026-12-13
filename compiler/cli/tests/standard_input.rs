@@ -239,3 +239,67 @@ function main() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n");
 }
+
+#[test]
+fn redirected_input_preserves_control_bytes_and_split_crlf() {
+    if !native_available() {
+        return;
+    }
+    let temp = TempDir::new("bytes");
+    temp.write(
+        "main.e",
+        r#"@lang en;
+#include<input.eh>
+#include<string.eh>
+function main() {
+    define DynamicString line = StringCreate();
+    if (not input(PointerAddress(line))) { return 1; }
+    display StringLength(line);
+    display line;
+    if (not input(PointerAddress(line))) { return 2; }
+    display StringLength(line);
+    display line;
+    if (input(PointerAddress(line))) { return 3; }
+    StringFree(PointerAddress(line));
+    return 0;
+}
+"#,
+    );
+    let output = temp.run(b"A\x1aB\r\nC\rD\n");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"3\nA\x1aB\n3\nC\rD\n");
+
+    let split = TempDir::new("split");
+    split.write(
+        "main.e",
+        r#"@lang en;
+#include<input.eh>
+#include<string.eh>
+function main() {
+    define DynamicString line = StringCreate();
+    if (not input(PointerAddress(line))) { return 1; }
+    display StringLength(line);
+    if (not input(PointerAddress(line))) { return 2; }
+    display StringLength(line);
+    display line;
+    StringFree(PointerAddress(line));
+    return 0;
+}
+"#,
+    );
+    let mut stdin = vec![b'a'; 4095];
+    stdin.extend_from_slice(b"\r\nnext\n");
+    let output = split.run(&stdin);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "4095\n4\nnext\n");
+}

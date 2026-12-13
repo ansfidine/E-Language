@@ -146,6 +146,16 @@ struct FunctionEffects {
     mutates_collections: bool,
 }
 
+/// Recorded call site used to validate writable-output parameter forwarding.
+#[derive(Debug, Clone)]
+struct OutputCallRecord {
+    caller: Option<SymbolId>,
+    callee: SymbolId,
+    args: Vec<HirExpr>,
+    arg_spans: Vec<Span>,
+    source: usize,
+}
+
 /// Statically tracked pointer provenance for local-address escape checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PointerOrigin {
@@ -257,6 +267,10 @@ struct Analyzer {
     file_module: bool,
     string_module: bool,
     input_module: bool,
+    current_function: Option<SymbolId>,
+    parameter_indices: HashMap<SymbolId, usize>,
+    function_output_params: HashMap<SymbolId, HashSet<usize>>,
+    output_calls: Vec<OutputCallRecord>,
 }
 
 impl Analyzer {
@@ -310,6 +324,10 @@ impl Analyzer {
             file_module: false,
             string_module: false,
             input_module: false,
+            current_function: None,
+            parameter_indices: HashMap::new(),
+            function_output_params: HashMap::new(),
+            output_calls: Vec::new(),
         }
     }
 
@@ -413,6 +431,7 @@ impl Analyzer {
             }
         }
 
+        self.validate_output_parameter_forwarding();
         self.compute_and_validate_effects();
 
         if self.entry_declarations.len() > 1 {
@@ -1713,15 +1732,18 @@ impl Analyzer {
         // Nullness is a per-function flow state. Provenance uses stable symbol
         // IDs and is intentionally retained across function analyses.
         self.pointer_nullness.clear();
+        let previous_function = self.current_function;
+        self.current_function = Some(self.symbols.canonical_symbol(header.symbol));
         let function_scope = self
             .symbols
             .new_scope(self.module_scope, ScopeKind::Function);
         let mut params = Vec::with_capacity(header.function.params.len());
-        for (param, ty) in header
+        for (index, (param, ty)) in header
             .function
             .params
             .iter()
             .zip(header.param_types.iter().copied())
+            .enumerate()
         {
             let symbol = self.declare_symbol(
                 function_scope,
@@ -1730,6 +1752,7 @@ impl Analyzer {
                 param.name_span,
                 Some(ty),
             );
+            self.parameter_indices.insert(symbol, index);
             if self.types.is_pointer(ty) {
                 self.pointer_origins.insert(symbol, PointerOrigin::Caller);
                 self.pointer_nullness.insert(symbol, Nullness::Uncertain);
@@ -1757,6 +1780,7 @@ impl Analyzer {
             );
         }
 
+        self.current_function = previous_function;
         HirFunction {
             symbol: header.symbol,
             name: header.function.name.clone(),
@@ -4020,6 +4044,7 @@ impl Analyzer {
         // A call may mutate pointer variables through pointer-to-pointer
         // arguments or otherwise return aliases. Refined nullness is not
         // propagated across an arbitrary call boundary.
+        self.record_output_call(canonical, &hir_args, args);
         self.weaken_mutated_pointer_targets(&hir_args, &signature.params);
         self.weaken_all_pointer_nullness();
         HirExpr {
@@ -4392,11 +4417,7 @@ impl Analyzer {
             );
             return None;
         }
-        if !dynamic_string_pointer_valid(&expression, dynamic, &self.symbols) {
-            self.report(
-                SemanticMessage::StringQueryExpressionInvalid,
-                argument.span(),
-            );
+        if !self.require_writable_output(&expression, argument.span()) {
             return None;
         }
         Some(expression)
@@ -4723,17 +4744,163 @@ impl Analyzer {
             );
             return None;
         }
-        if !file_resource_pointer_valid(&expression, file, &self.symbols) {
-            self.report(
-                SemanticMessage::FileOperationInvalid {
-                    operation: "resource".to_string(),
-                    reason: "unsupported resource pointer alias".to_string(),
-                },
-                argument.span(),
-            );
+        if !self.require_writable_output(&expression, argument.span()) {
             return None;
         }
         Some(expression)
+    }
+
+    fn mark_writable_output_parameter(&mut self, symbol: SymbolId) {
+        let (Some(function), Some(index)) = (
+            self.current_function,
+            self.parameter_indices.get(&symbol).copied(),
+        ) else {
+            return;
+        };
+        self.function_output_params
+            .entry(function)
+            .or_default()
+            .insert(index);
+    }
+
+    fn require_writable_output(&mut self, expression: &HirExpr, span: Span) -> bool {
+        match &expression.kind {
+            HirExprKind::Parenthesized { inner } => self.require_writable_output(inner, span),
+            HirExprKind::PointerAddress { operand } if hir_identifier(operand).is_some() => true,
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } if self
+                .symbols
+                .symbol(*symbol)
+                .map(|symbol| symbol.kind == SymbolKind::Parameter)
+                .unwrap_or(false) =>
+            {
+                self.mark_writable_output_parameter(*symbol);
+                true
+            }
+            _ => {
+                self.report(SemanticMessage::WritablePointerProvenanceInvalid, span);
+                false
+            }
+        }
+    }
+
+    fn record_output_call(
+        &mut self,
+        callee: SymbolId,
+        args: &[HirExpr],
+        syntax_args: &[ast::Expr],
+    ) {
+        if !args
+            .iter()
+            .any(|argument| self.types.is_pointer(argument.ty))
+        {
+            return;
+        }
+        self.output_calls.push(OutputCallRecord {
+            caller: self.current_function,
+            callee,
+            args: args.to_vec(),
+            arg_spans: syntax_args.iter().map(|argument| argument.span()).collect(),
+            source: self.current_source,
+        });
+    }
+
+    fn writable_output_argument_valid(
+        &self,
+        expression: &HirExpr,
+        caller: Option<SymbolId>,
+    ) -> bool {
+        match &expression.kind {
+            HirExprKind::Parenthesized { inner } => {
+                self.writable_output_argument_valid(inner, caller)
+            }
+            HirExprKind::PointerAddress { operand } => hir_identifier(operand).is_some(),
+            HirExprKind::Identifier {
+                symbol: Some(symbol),
+                ..
+            } => {
+                let Some(caller) = caller else {
+                    return false;
+                };
+                let Some(index) = self.parameter_indices.get(symbol).copied() else {
+                    return false;
+                };
+                self.function_output_params
+                    .get(&caller)
+                    .map(|outputs| outputs.contains(&index))
+                    .unwrap_or(false)
+            }
+            _ => false,
+        }
+    }
+
+    fn validate_output_parameter_forwarding(&mut self) {
+        loop {
+            let mut changed = false;
+            let calls = self.output_calls.clone();
+            for call in &calls {
+                let Some(outputs) = self.function_output_params.get(&call.callee).cloned() else {
+                    continue;
+                };
+                for index in outputs {
+                    let Some(argument) = call.args.get(index) else {
+                        continue;
+                    };
+                    let parameter = match &argument.kind {
+                        HirExprKind::Parenthesized { inner } => match &inner.kind {
+                            HirExprKind::Identifier {
+                                symbol: Some(symbol),
+                                ..
+                            } => Some(*symbol),
+                            _ => None,
+                        },
+                        HirExprKind::Identifier {
+                            symbol: Some(symbol),
+                            ..
+                        } => Some(*symbol),
+                        _ => None,
+                    };
+                    let (Some(caller), Some(parameter)) = (call.caller, parameter) else {
+                        continue;
+                    };
+                    let Some(parameter_index) = self.parameter_indices.get(&parameter).copied()
+                    else {
+                        continue;
+                    };
+                    if self
+                        .function_output_params
+                        .entry(caller)
+                        .or_default()
+                        .insert(parameter_index)
+                    {
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        let calls = self.output_calls.clone();
+        for call in &calls {
+            let Some(outputs) = self.function_output_params.get(&call.callee).cloned() else {
+                continue;
+            };
+            for index in outputs {
+                let Some(argument) = call.args.get(index) else {
+                    continue;
+                };
+                if self.writable_output_argument_valid(argument, call.caller) {
+                    continue;
+                }
+                let span = call.arg_spans.get(index).copied().unwrap_or(argument.span);
+                self.current_source = call.source;
+                self.report(SemanticMessage::WritablePointerProvenanceInvalid, span);
+            }
+        }
     }
 
     fn check_file_output_pointer(
@@ -4764,13 +4931,7 @@ impl Analyzer {
             );
             return None;
         }
-        if !file_output_pointer_valid(&expression, expected, &self.symbols) {
-            self.report(
-                SemanticMessage::FileOutputPointerInvalid {
-                    expected: self.type_name(expected),
-                },
-                argument.span(),
-            );
+        if !self.require_writable_output(&expression, argument.span()) {
             return None;
         }
         Some(expression)
@@ -8671,58 +8832,6 @@ fn hir_identifier(expression: &HirExpr) -> Option<&HirExpr> {
         HirExprKind::Parenthesized { inner } => hir_identifier(inner),
         HirExprKind::Identifier { .. } => Some(expression),
         _ => None,
-    }
-}
-
-fn dynamic_string_pointer_valid(
-    expression: &HirExpr,
-    dynamic: TypeId,
-    symbols: &SymbolTable,
-) -> bool {
-    match &expression.kind {
-        HirExprKind::PointerAddress { operand } => {
-            operand.ty == dynamic && hir_identifier(operand).is_some()
-        }
-        HirExprKind::Identifier { symbol, .. } => symbol
-            .and_then(|symbol| symbols.symbol(symbol))
-            .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
-            .unwrap_or(false),
-        HirExprKind::Parenthesized { inner } => {
-            dynamic_string_pointer_valid(inner, dynamic, symbols)
-        }
-        _ => false,
-    }
-}
-
-fn file_output_pointer_valid(
-    expression: &HirExpr,
-    expected: TypeId,
-    symbols: &SymbolTable,
-) -> bool {
-    match &expression.kind {
-        HirExprKind::PointerAddress { operand } => {
-            operand.ty == expected && hir_identifier(operand).is_some()
-        }
-        HirExprKind::Identifier { symbol, .. } => symbol
-            .and_then(|symbol| symbols.symbol(symbol))
-            .map(|symbol| symbol.kind == SymbolKind::Parameter)
-            .unwrap_or(false),
-        HirExprKind::Parenthesized { inner } => file_output_pointer_valid(inner, expected, symbols),
-        _ => false,
-    }
-}
-
-fn file_resource_pointer_valid(expression: &HirExpr, file: TypeId, symbols: &SymbolTable) -> bool {
-    match &expression.kind {
-        HirExprKind::PointerAddress { operand } => {
-            operand.ty == file && hir_identifier(operand).is_some()
-        }
-        HirExprKind::Identifier { symbol, .. } => symbol
-            .and_then(|symbol| symbols.symbol(symbol))
-            .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
-            .unwrap_or(false),
-        HirExprKind::Parenthesized { inner } => file_resource_pointer_valid(inner, file, symbols),
-        _ => false,
     }
 }
 

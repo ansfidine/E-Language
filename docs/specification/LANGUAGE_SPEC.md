@@ -304,7 +304,6 @@ Approved for the initial compiler line:
 | Standard input | `saisir`/`input` | **Implemented (DO022)**; one logical line, owned destination, UTF-8 validation, CRLF/CR policy, 1 MiB limit |
 | Owned text | `TexteDynamique`/`DynamicString`, `TexteCreer`/`StringCreate`, `TexteAjouter`/`StringAppend`, `TexteLongueur`/`StringLength`, `TexteCapacite`/`StringCapacity`, `TexteReserver`/`StringReserve`, `TexteVider`/`StringClear`, `TexteLiberer`/`StringFree`, `TexteComparer`/`StringCompare` | **Implemented (DO021)**; explicit import, ownership, byte lengths, embedded NUL, direct display |
 | Block | `{ ... }` | Approved |
-| Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
 | Loops | `pour`/`for`, `tantque`/`while`, `faire`/`do`, `arreter`/`break`, `suivant`/`continue` | **Implemented (M06)** |
 | Simplified iteration | `boucle (de 0 a 4)` / `loop (from 0 to 4)`, optional explicit counter and `pas`/`step` | **Implemented (DO009)** |
@@ -621,6 +620,14 @@ return a restricted `StatutFichier`/`FileStatus`; expected filesystem failures
 are recoverable and statuses compare only with `==`/`!=`. `FileWrite` reports
 completed bytes through a `long` output pointer.
 
+Writable output pointers must be direct addresses of writable variables or
+parameters with an approved forwarding chain. DO023 rejects null literals,
+indirect pointer variables, freed/reallocated heap pointers, member/index
+addresses, dereferenced pointers and unknown provenance with `E-T0097`; direct
+and nested modular forwarding remain supported. Output initialization is
+null-guarded and destinations are validated before filesystem or native
+operations.
+
 ### Owned dynamic text
 
 `elib.file` provides advanced `FileRead(Pointer<File>, Pointer<DynamicString>,
@@ -628,10 +635,16 @@ long, Pointer<long>) -> FileStatus` and `FileEnd(Pointer<File>,
 Pointer<boolean>) -> FileStatus`, plus beginner `lire`/`read(path,
 Pointer<DynamicString>) -> boolean`. Advanced reads append complete validated
 UTF-8 units; requested bytes limit delivered bytes; completed bytes count
-committed destination bytes. Beginner reads replace the destination only after
-successful complete reading/closure. EOF and empty/zero-request states are
-distinct; invalid encoding and too-small delivery limits have recoverable
-statuses. The exact approved contract is in `FILE_READING_CONTRACT_DO022.md`.
+committed destination bytes. Each open read resource retains a bounded 64 KiB
+recovery buffer for complete undelivered text and incomplete scalars. Recoverable
+native or destination-allocation failures preserve destination content and
+buffered bytes; retry delivers exactly once. Advanced reading has no arbitrary
+64 MiB destination limit. Beginner reads validate the destination before open,
+replace it only after successful complete reading/closure and enforce a 64 MiB
+logical limit before substantial staging growth; exactly 64 MiB succeeds. EOF
+and empty/zero-request states are distinct; invalid encoding and too-small
+delivery limits have recoverable statuses. The exact approved contract is in
+`FILE_READING_CONTRACT_DO022.md` with the DO023 correction record.
 
 `elib.input` provides beginner `saisir(Pointeur<TexteDynamique>) -> booleen` and
 `input(Pointer<DynamicString>) -> boolean`. A successful call replaces the
@@ -639,8 +652,9 @@ destination with one logical line; failures preserve it. LF and CRLF delimiters
 are stripped, standalone CR and embedded NUL are content, empty lines succeed,
 EOF returns false, invalid UTF-8 or a line over 1 MiB is consumed and returns
 false, and a fixed read-ahead buffer preserves following lines. Interactive
-Windows consoles use validated wide-character input; redirected streams remain
-UTF-8 byte streams. The exact approved contract is in
+Windows consoles use validated wide-character input; redirected Windows input
+uses native byte handles (`ReadFile`) so `0x1A`, NUL, CRLF and UTF-8 bytes are
+not CRT text-translated. The exact approved contract is in
 `STANDARD_INPUT_CONTRACT_DO022.md`.
 
 `elib.string` provides `TexteDynamique`/`DynamicString`, an opaque explicitly
