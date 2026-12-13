@@ -166,3 +166,7 @@ General user generics, nested dynamic arrays, pointer-valued elements, stable
 element addresses, descriptor fields in aggregates, deep copy/move semantics,
 nonzero-capacity creation contract, exact public signatures, zero-count/null
 contracts and initialization guarantees remain pending.
+
+<!-- verified-example: dyn-fr -->
+
+<!-- verified-example: dyn-en -->

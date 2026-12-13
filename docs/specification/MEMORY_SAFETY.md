@@ -237,3 +237,7 @@ Tested source files: `examples/fr/memoire_stabilisee.e`,
 `examples/reference/c17/stabilized_memory.c`. They exercise typed fill, copy,
 overlap move, size, zero-count validation, explicit release and `MemoryFree(null)`.
 Expected numeric output is `20`, `99`, `10`, `10`, `50`, `10`.
+
+<!-- verified-example: mem-fr -->
+
+<!-- verified-example: mem-en -->

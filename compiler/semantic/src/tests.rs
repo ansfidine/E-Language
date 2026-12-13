@@ -4681,7 +4681,7 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
 fn malformed_elib_metadata_is_rejected() {
     let valid = metadata_source("../../elib/memory/module.toml");
     let cases = [
-        (valid.replace("schema = 1", "schema = 99"), "schema"),
+        (valid.replace("schema = 2", "schema = 99"), "schema"),
         (valid.replace("english = \"MemoryAllocate\"", ""), "English"),
         (
             valid.replace(
@@ -4716,7 +4716,7 @@ fn malformed_elib_metadata_is_rejected() {
         (format!("{valid}\nunknown = 1\n"), ""),
         (
             valid.replace("return_contract = \"Pointer<T>\"", ""),
-            "return contract",
+            "return_contract",
         ),
         (
             valid.replace(
@@ -4773,4 +4773,319 @@ fn malformed_elib_metadata_is_rejected() {
     )
     .expect_err("malformed integer must fail");
     assert!(malformed_number.contains("integer"), "{malformed_number}");
+}
+
+#[test]
+fn duplicate_metadata_fields_are_rejected_even_when_values_match() {
+    let valid = metadata_source("../../elib/memory/module.toml");
+    let fields = [
+        "operation = \"allocate\"",
+        "canonical = \"elib.memory.allocate\"",
+        "french = \"MemoireAllouer\"",
+        "english = \"MemoryAllocate\"",
+        "category = \"allocation\"",
+        "implementation = \"compiler-runtime\"",
+        "type_arguments = 1",
+        "value_arguments = 1",
+        "arguments = [\"long\"]",
+        "return_contract = \"Pointer<T>\"",
+        "status = \"implemented\"",
+        "runtime = [\"memory\"]",
+    ];
+    for field in fields {
+        let duplicated = valid.replacen(field, &format!("{field}\n{field}"), 1);
+        let error = crate::elib_metadata::parse_module(&duplicated)
+            .expect_err(&format!("duplicate must fail: {field}"));
+        assert!(error.contains("duplicate export key"), "{field}: {error}");
+    }
+
+    let whitespace = valid.replacen(
+        "operation = \"allocate\"",
+        "operation = \"allocate\"\noperation    = \"allocate\"",
+        1,
+    );
+    assert!(crate::elib_metadata::parse_module(&whitespace)
+        .expect_err("whitespace duplicate")
+        .contains("duplicate export key"));
+
+    let zero = valid.replacen(
+        "type_arguments = 0",
+        "type_arguments = 0\ntype_arguments = 0",
+        1,
+    );
+    assert!(crate::elib_metadata::parse_module(&zero)
+        .expect_err("zero duplicate")
+        .contains("duplicate export key"));
+
+    let empty_runtime = valid.replacen("runtime = [\"memory\"]", "runtime = []\nruntime = []", 1);
+    assert!(crate::elib_metadata::parse_module(&empty_runtime)
+        .expect_err("empty duplicate")
+        .contains("duplicate export key"));
+
+    for (field, expected) in [
+        ("schema = 2", "duplicate key"),
+        ("french = \"memoire.eh\"", "duplicate key"),
+    ] {
+        let duplicated = valid.replacen(field, &format!("{field}\n{field}"), 1);
+        let error = crate::elib_metadata::parse_module(&duplicated)
+            .expect_err(&format!("duplicate singleton field: {field}"));
+        assert!(error.contains(expected), "{field}: {error}");
+    }
+
+    let collection = metadata_source("../../elib/collection/module.toml");
+    let duplicate_type = collection.replacen(
+        "french = \"TableauDynamique\"",
+        "french = \"TableauDynamique\"\nfrench = \"TableauDynamique\"",
+        1,
+    );
+    assert!(crate::elib_metadata::parse_module(&duplicate_type)
+        .expect_err("duplicate type field")
+        .contains("duplicate key"));
+
+    let repeated_section = format!("{valid}\n[module]\n");
+    assert!(crate::elib_metadata::parse_module(&repeated_section)
+        .expect_err("repeated singleton section")
+        .contains("duplicate singleton section"));
+
+    let crlf = valid.replace('\n', "\r\n");
+    assert!(crate::elib_metadata::parse_module(&crlf).is_ok());
+}
+
+#[test]
+fn every_required_export_field_must_be_explicit() {
+    let valid = metadata_source("../../elib/memory/module.toml");
+    for field in [
+        "operation = \"allocate\"",
+        "canonical = \"elib.memory.allocate\"",
+        "french = \"MemoireAllouer\"",
+        "english = \"MemoryAllocate\"",
+        "category = \"allocation\"",
+        "implementation = \"compiler-runtime\"",
+        "type_arguments = 1",
+        "value_arguments = 1",
+        "arguments = [\"long\"]",
+        "return_contract = \"Pointer<T>\"",
+        "status = \"implemented\"",
+        "runtime = [\"memory\"]",
+    ] {
+        let source = valid.replacen(&format!("{field}\n"), "", 1);
+        let error = crate::elib_metadata::parse_module(&source)
+            .expect_err(&format!("missing field must fail: {field}"));
+        assert!(error.contains("missing required field"), "{field}: {error}");
+    }
+
+    for field in [
+        "schema = 2\n",
+        "canonical = \"elib.memory\"\n",
+        "version = \"0.1.0-draft\"\n",
+        "requires_native_runtime = true\n",
+        "shared_implementation = true\n",
+    ] {
+        let source = valid.replacen(field, "", 1);
+        assert!(
+            crate::elib_metadata::parse_module(&source).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn canonical_identity_boundaries_and_contract_types_are_validated() {
+    let valid = metadata_source("../../elib/memory/module.toml");
+    let boundary = valid.replace(
+        "canonical = \"elib.memory\"",
+        "canonical = \"elib.memoryOther\"",
+    );
+    assert!(crate::elib_metadata::parse_module(&boundary).is_err());
+
+    let wrong_export = valid.replace(
+        "canonical = \"elib.memory.allocate\"",
+        "canonical = \"elib.memoryOther.allocate\"",
+    );
+    assert!(crate::elib_metadata::parse_module(&wrong_export).is_err());
+
+    let collection = metadata_source("../../elib/collection/module.toml");
+    let wrong_type = collection.replace(
+        "canonical = \"elib.collection.dynamic-array\"",
+        "canonical = \"elib.collectionOther.dynamic-array\"",
+    );
+    assert!(crate::elib_metadata::parse_module(&wrong_type).is_err());
+
+    let bad_contract = valid.replace("arguments = [\"long\"]", "arguments = [\"mystery\"]");
+    assert!(crate::elib_metadata::parse_module(&bad_contract).is_err());
+
+    let bad_return = valid.replace(
+        "return_contract = \"Pointer<T>\"",
+        "return_contract = \"Pointer<mystery>\"",
+    );
+    assert!(crate::elib_metadata::parse_module(&bad_return).is_err());
+
+    let wrong_arity = valid.replace("arguments = [\"long\"]", "arguments = []");
+    assert!(crate::elib_metadata::parse_module(&wrong_arity).is_err());
+}
+
+// --- DO019 Phase A: exhaustive collection mutation coverage -----------------
+
+fn collection_effect_source(rhs: &str) -> String {
+    format!(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<integer>> values) {{\n\
+             if (not ArrayResize(values, 0, 0)) {{ return 0; }}\n\
+             return 1;\n\
+         }}\n\
+         function integer appendAndReturn(Pointer<DynamicArray<integer>> values) {{\n\
+             if (not ArrayAppend(values, 2)) {{ return 0; }}\n\
+             return 1;\n\
+         }}\n\
+         function integer freeAndReturn(Pointer<DynamicArray<integer>> values) {{\n\
+             ArrayFree(values);\n\
+             return 1;\n\
+         }}\n\
+         struct Holder {{ integer value; }}\n\
+         function main() {{\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) {{ return 1; }}\n\
+             define Pointer<DynamicArray<integer>> reference = PointerAddress(numbers);\n\
+             {rhs}\n\
+             return 0;\n\
+         }}\n"
+    )
+}
+
+#[test]
+fn collection_mutation_matrix_rejects_unsafe_indexed_destinations() {
+    let cases = [
+        "numbers[0] = shrinkAndReturn(PointerAddress(numbers));",
+        "numbers[0] = appendAndReturn(PointerAddress(numbers));",
+        "numbers[0] = freeAndReturn(PointerAddress(numbers));",
+        "numbers[0] = shrinkAndReturn(reference);",
+        "numbers[0] = 1 + shrinkAndReturn(PointerAddress(numbers));",
+    ];
+    for rhs in cases {
+        let output = analyze_source(&collection_effect_source(rhs));
+        assert_has_code(&output, "E-T0075");
+    }
+
+    let nested_member = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         struct Holder { integer value; }\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<Holder>> values) {\n\
+             if (not ArrayResize(values, 0, Holder { value: 0 })) { return 0; }\n\
+             return 1;\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<Holder> values = ArrayCreate<Holder>(0);\n\
+             if (not ArrayAppend(PointerAddress(values), Holder { value: 1 })) { return 1; }\n\
+             values[0].value = shrinkAndReturn(PointerAddress(values));\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&nested_member, "E-T0075");
+
+    let nested_index = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<integer>> values) {\n\
+             if (not ArrayResize(values, 0, 0)) { return 0; }\n\
+             return 0;\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             numbers[0] = numbers[shrinkAndReturn(PointerAddress(numbers))];\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&nested_index, "E-T0075");
+
+    let named_initializer = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         struct Pair { integer left; integer right; }\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<Pair>> values) {\n\
+             if (not ArrayResize(values, 0, Pair { left: 0, right: 0 })) { return 0; }\n\
+             return 1;\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<Pair> values = ArrayCreate<Pair>(0);\n\
+             if (not ArrayAppend(PointerAddress(values), Pair { left: 1, right: 2 })) { return 1; }\n\
+             values[0] = Pair { left: shrinkAndReturn(PointerAddress(values)), right: 3 };\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_has_code(&named_initializer, "E-T0075");
+}
+
+#[test]
+fn safe_collection_evaluation_patterns_remain_accepted() {
+    let target_index_mutation = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer indexAndShrink(Pointer<DynamicArray<integer>> values) {\n\
+             if (not ArrayResize(values, 1, 0)) { return 0; }\n\
+             return 0;\n\
+         }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             numbers[indexAndShrink(PointerAddress(numbers))] = 9;\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&target_index_mutation);
+
+    let earlier_argument = analyze_source(
+        "@lang en;\n\
+         #include<collection.eh>\n\
+         function integer shrinkAndReturn(Pointer<DynamicArray<integer>> values) {\n\
+             if (not ArrayResize(values, 1, 0)) { return 0; }\n\
+             return 0;\n\
+         }\n\
+         function integer consume(integer value, integer other) { return value + other; }\n\
+         function main() {\n\
+             define DynamicArray<integer> numbers = ArrayCreate<integer>(0);\n\
+             if (not ArrayAppend(PointerAddress(numbers), 1)) { return 1; }\n\
+             display consume(numbers[0], shrinkAndReturn(PointerAddress(numbers)));\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&earlier_argument);
+}
+
+#[test]
+fn collection_range_diagnostic_is_bilingual() {
+    let french = analyze_source(
+        "@lang fr;\n\
+         #inclure<collection.eh>\n\
+         fonction entier reduire(Pointeur<TableauDynamique<entier>> valeurs) {\n\
+             si (non TableauRedimensionner(valeurs, 0, 0)) { returner 0; }\n\
+             returner 1;\n\
+         }\n\
+         fonction principal() {\n\
+             definir TableauDynamique<entier> nombres = TableauCreer<entier>(0);\n\
+             si (non TableauAjouter(PointeurAdresse(nombres), 1)) { returner 1; }\n\
+             nombres[0] = reduire(PointeurAdresse(nombres));\n\
+             returner 0;\n\
+         }\n",
+    );
+    assert_has_code(&french, "E-T0075");
+    let english = analyze_source(&collection_effect_source(
+        "numbers[0] = shrinkAndReturn(PointerAddress(numbers));",
+    ));
+    assert_has_code(&english, "E-T0075");
+    let french_message = french
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E-T0075")
+        .map(|diagnostic| diagnostic.message.clone())
+        .expect("French E-T0075");
+    let english_message = english
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E-T0075")
+        .map(|diagnostic| diagnostic.message.clone())
+        .expect("English E-T0075");
+    assert_ne!(french_message, english_message);
 }

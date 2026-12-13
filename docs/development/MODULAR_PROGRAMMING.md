@@ -226,3 +226,11 @@ copying, by-value signatures, fields and fixed arrays remain rejected.
 - `examples/reference/c17/modular/stabilized_collection/`
 
 All variants output `100` and use the same canonical collection element type.
+
+<!-- verified-example: mod-fr -->
+
+<!-- verified-example: mod-en -->
+
+<!-- verified-example: mod-mixed -->
+
+<!-- verified-example: mod-reverse -->

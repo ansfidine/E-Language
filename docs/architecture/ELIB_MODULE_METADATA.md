@@ -14,13 +14,21 @@ metadata and the backward-compatible memory descriptors.
 
 ## Schema
 
-Module fields: schema version, canonical identity, version, kind, native-runtime
-requirement, shared implementation, French/English headers and optional
-descriptor type names/canonical identity.
+Schema version 2 requires explicit module fields: schema version, canonical
+identity, version, kind, native-runtime requirement, shared implementation,
+French/English headers and optional descriptor type names/canonical identity.
 
-Export fields: operation, canonical identity, French/English names, category,
-implementation classification, type/value argument counts, return contract,
-status and runtime capabilities.
+Export fields are mandatory: operation, canonical identity, French/English
+names, category, implementation classification, type/value argument counts,
+typed argument contracts, typed return contract, status and runtime
+capabilities. Missing and explicitly-zero values are distinct. Duplicate export
+fields and repeated singleton sections are rejected.
+
+Contract types use a restricted grammar: primitive names, `void`, `T`,
+`pointer<T>`, `dynamic_array<T>`, `descriptor_reference<...>`, plus reserved
+file resource/mode tokens. Argument count must equal the contract list. Known
+memory/collection semantic contracts are validated against metadata at build
+time.
 
 No metadata contains executable code. The compiler remains responsible for
 type checking, operation semantics, code generation and diagnostics.

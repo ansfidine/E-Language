@@ -32,6 +32,23 @@ explicitly classified as a fragment/proposal below.
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
 
+## Manifest columns
+
+`id`, documentation path, classification, mode, root source, complete project
+files, exact stdout, diagnostic code, C17 reference, C17 reason, execution
+profiles. Empty/absent C17 requires an explicit reason. Runnable/multi-file
+entries require debug/release profiles.
+
+## Contributor procedure
+
+1. Add or reuse a canonical tested source file under `examples/`.
+2. Add its C17 equivalent where applicable.
+3. Add one manifest row with complete file lists and exact output.
+4. Add `<!-- verified-example: id -->` to the documentation page.
+5. Run `cargo test -p ec-cli --test documentation_examples`.
+6. Do not paste a second independently maintained complete program into the
+   documentation.
+
 ## Explicitly non-executable material
 
 - API signature tables and grammar fragments are illustrative.

@@ -12,6 +12,10 @@ use std::path::PathBuf;
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("elib_metadata.rs").display()
+    );
     let mut modules = Vec::new();
     for relative in [
         "../../elib/memory/module.toml",
@@ -67,6 +71,7 @@ fn main() {
          \x20   pub implementation: &'static str,\n\
          \x20   pub type_arguments: usize,\n\
          \x20   pub value_arguments: usize,\n\
+         \x20   pub arguments: &'static [&'static str],\n\
          \x20   pub return_contract: &'static str,\n\
          \x20   pub implemented: bool,\n\
          \x20   pub runtime: &'static [&'static str],\n\
@@ -94,7 +99,7 @@ fn main() {
     for module in &modules {
         for export in &module.exports {
             generated.push_str(&format!(
-                "    ElibExportSpec {{ module_canonical: {:?}, operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, category: {:?}, implementation: {:?}, type_arguments: {}, value_arguments: {}, return_contract: {:?}, implemented: {}, runtime: &[{}] }},\n",
+                "    ElibExportSpec {{ module_canonical: {:?}, operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, category: {:?}, implementation: {:?}, type_arguments: {}, value_arguments: {}, arguments: &[{}], return_contract: {:?}, implemented: {}, runtime: &[{}] }},\n",
                 module.canonical,
                 export.operation,
                 export.canonical,
@@ -104,6 +109,7 @@ fn main() {
                 export.implementation,
                 export.type_arguments,
                 export.value_arguments,
+                export.arguments.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(", "),
                 export.return_contract,
                 export.status == "implemented",
                 export.runtime.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(", ")
@@ -150,6 +156,7 @@ fn main() {
          \x20   pub english: &'static str,\n\
          \x20   pub type_arguments: usize,\n\
          \x20   pub value_arguments: usize,\n\
+         \x20   pub arguments: &'static [&'static str],\n\
          \x20   pub return_contract: &'static str,\n\
          \x20   pub implemented: bool,\n\
          }\n\n",
@@ -157,13 +164,14 @@ fn main() {
     generated.push_str("pub const MEMORY_EXPORT_SPECS: &[MemoryExportSpec] = &[\n");
     for export in &memory.exports {
         generated.push_str(&format!(
-            "    MemoryExportSpec {{ operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, type_arguments: {}, value_arguments: {}, return_contract: {:?}, implemented: {} }},\n",
+            "    MemoryExportSpec {{ operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, type_arguments: {}, value_arguments: {}, arguments: &[{}], return_contract: {:?}, implemented: {} }},\n",
             export.operation,
             export.canonical,
             export.french,
             export.english,
             export.type_arguments,
             export.value_arguments,
+            export.arguments.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(", "),
             export.return_contract,
             export.status == "implemented"
         ));
@@ -195,7 +203,7 @@ fn main() {
     generated.push_str("pub const COLLECTION_EXPORTS: &[ElibExportSpec] = &[\n");
     for export in &collection.exports {
         generated.push_str(&format!(
-            "    ElibExportSpec {{ module_canonical: {:?}, operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, category: {:?}, implementation: {:?}, type_arguments: {}, value_arguments: {}, return_contract: {:?}, implemented: {}, runtime: &[{}] }},\n",
+            "    ElibExportSpec {{ module_canonical: {:?}, operation: {:?}, canonical: {:?}, french: {:?}, english: {:?}, category: {:?}, implementation: {:?}, type_arguments: {}, value_arguments: {}, arguments: &[{}], return_contract: {:?}, implemented: {}, runtime: &[{}] }},\n",
             collection.canonical,
             export.operation,
             export.canonical,
@@ -205,6 +213,7 @@ fn main() {
             export.implementation,
             export.type_arguments,
             export.value_arguments,
+            export.arguments.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(", "),
             export.return_contract,
             export.status == "implemented",
             export.runtime.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(", ")

@@ -17,6 +17,7 @@ pub struct ExportMetadata {
     pub implementation: String,
     pub type_arguments: usize,
     pub value_arguments: usize,
+    pub arguments: Vec<String>,
     pub return_contract: String,
     pub status: String,
     pub runtime: Vec<String>,
@@ -58,6 +59,7 @@ const EXPORT_KEYS: &[&str] = &[
     "implementation",
     "type_arguments",
     "value_arguments",
+    "arguments",
     "return_contract",
     "status",
     "runtime",
@@ -76,7 +78,21 @@ const CATEGORIES: &[&str] = &[
 ];
 const IMPLEMENTATIONS: &[&str] = &["compiler-runtime", "compiler-assisted", "e-authored"];
 const STATUSES: &[&str] = &["implemented", "deferred"];
-const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection"];
+const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file"];
+const EXPORT_REQUIRED: &[&str] = &[
+    "operation",
+    "canonical",
+    "french",
+    "english",
+    "category",
+    "implementation",
+    "type_arguments",
+    "value_arguments",
+    "arguments",
+    "return_contract",
+    "status",
+    "runtime",
+];
 
 /// Parse and validate one metadata document.
 pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
@@ -85,6 +101,8 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
     let mut types: BTreeMap<String, String> = BTreeMap::new();
     let mut exports: Vec<ExportMetadata> = Vec::new();
     let mut current: Option<ExportMetadata> = None;
+    let mut current_fields: HashSet<String> = HashSet::new();
+    let mut seen_sections: HashSet<String> = HashSet::new();
     let mut section = String::new();
 
     for (line_number, raw_line) in text.lines().enumerate() {
@@ -93,21 +111,23 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
             continue;
         }
         if line == "[[exports]]" {
-            if let Some(export) = current.take() {
-                exports.push(export);
-            }
+            push_export(&mut exports, current.take(), &mut current_fields)?;
             current = Some(empty_export());
             section = "exports".to_string();
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
-            if let Some(export) = current.take() {
-                exports.push(export);
-            }
+            push_export(&mut exports, current.take(), &mut current_fields)?;
             section = line[1..line.len() - 1].to_string();
             if !matches!(section.as_str(), "module" | "headers" | "types") {
                 return Err(format!(
                     "line {}: unknown section `{section}`",
+                    line_number + 1
+                ));
+            }
+            if !seen_sections.insert(section.clone()) {
+                return Err(format!(
+                    "line {}: duplicate singleton section `[{section}]`",
                     line_number + 1
                 ));
             }
@@ -171,13 +191,14 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
                         line_number + 1
                     ));
                 }
+                if !current_fields.insert(key.to_string()) {
+                    return Err(format!(
+                        "line {}: duplicate export key `{key}`",
+                        line_number + 1
+                    ));
+                }
                 match key {
-                    "operation" => {
-                        if !export.operation.is_empty() {
-                            return Err(format!("line {}: duplicate operation", line_number + 1));
-                        }
-                        export.operation = parse_string(value, line_number)?;
-                    }
+                    "operation" => export.operation = parse_string(value, line_number)?,
                     "canonical" => export.canonical = parse_string(value, line_number)?,
                     "french" => export.french = parse_string(value, line_number)?,
                     "english" => export.english = parse_string(value, line_number)?,
@@ -185,6 +206,7 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
                     "implementation" => export.implementation = parse_string(value, line_number)?,
                     "type_arguments" => export.type_arguments = parse_usize(value, line_number)?,
                     "value_arguments" => export.value_arguments = parse_usize(value, line_number)?,
+                    "arguments" => export.arguments = parse_string_array(value, line_number)?,
                     "return_contract" => export.return_contract = parse_string(value, line_number)?,
                     "status" => export.status = parse_string(value, line_number)?,
                     "runtime" => export.runtime = parse_string_array(value, line_number)?,
@@ -199,12 +221,10 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
             }
         }
     }
-    if let Some(export) = current.take() {
-        exports.push(export);
-    }
+    push_export(&mut exports, current.take(), &mut current_fields)?;
 
     let schema = parse_usize(required(&module, "schema", "module")?, 0)?;
-    if schema != 1 {
+    if schema != 2 {
         return Err(format!("unsupported ELib metadata schema version {schema}"));
     }
     let module = ModuleMetadata {
@@ -231,8 +251,11 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
 
 /// Validate one module and its exports.
 pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
-    if module.canonical.is_empty() || !module.canonical.starts_with("elib.") {
-        return Err("module canonical identity must start with `elib.`".to_string());
+    if !valid_identity(&module.canonical) || !module.canonical.starts_with("elib.") {
+        return Err(format!(
+            "module canonical identity `{}` is not a valid ELib identity",
+            module.canonical
+        ));
     }
     if module.version.is_empty() {
         return Err("module version must not be empty".to_string());
@@ -252,13 +275,14 @@ pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
     ) {
         (false, false, false) => {}
         (true, true, true) => {
-            if !module
-                .type_canonical
-                .as_deref()
-                .unwrap_or("")
-                .starts_with(&module.canonical)
+            let type_canonical = module.type_canonical.as_deref().unwrap_or("");
+            if !valid_identity(type_canonical)
+                || !type_canonical.starts_with(&format!("{}.", module.canonical))
             {
-                return Err("module type canonical identity must belong to its module".to_string());
+                return Err(format!(
+                    "module type canonical identity `{type_canonical}` must belong exactly to `{}`",
+                    module.canonical
+                ));
             }
         }
         _ => return Err("module [types] requires french, english and canonical".to_string()),
@@ -277,13 +301,25 @@ pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
         if !canonicals.insert(export.canonical.clone()) {
             return Err(format!("duplicate export canonical `{}`", export.canonical));
         }
-        if !export
-            .canonical
-            .starts_with(&format!("{}.", module.canonical))
+        if !valid_identity(&export.canonical)
+            || !export
+                .canonical
+                .starts_with(&format!("{}.", module.canonical))
         {
             return Err(format!(
-                "export canonical `{}` must belong to `{}`",
+                "export canonical `{}` must belong exactly to `{}`",
                 export.canonical, module.canonical
+            ));
+        }
+        if module
+            .type_canonical
+            .as_ref()
+            .map(|type_canonical| type_canonical == &export.canonical)
+            .unwrap_or(false)
+        {
+            return Err(format!(
+                "export canonical `{}` conflicts with the module type identity",
+                export.canonical
             ));
         }
         if export.french.is_empty() || export.english.is_empty() {
@@ -325,6 +361,29 @@ pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
                 export.operation
             ));
         }
+        if export.arguments.len() != export.value_arguments {
+            return Err(format!(
+                "export `{}` declares {} value arguments but {} argument contracts",
+                export.operation,
+                export.value_arguments,
+                export.arguments.len()
+            ));
+        }
+        for argument in &export.arguments {
+            if !valid_contract_type(argument) {
+                return Err(format!(
+                    "export `{}` has invalid argument contract `{argument}`",
+                    export.operation
+                ));
+            }
+        }
+        if !valid_contract_type(&export.return_contract) {
+            return Err(format!(
+                "export `{}` has invalid return contract `{}`",
+                export.operation, export.return_contract
+            ));
+        }
+        validate_operation_contract(module, export)?;
         for capability in &export.runtime {
             if !RUNTIME_CAPABILITIES.contains(&capability.as_str()) {
                 return Err(format!(
@@ -382,6 +441,133 @@ pub fn validate_modules(modules: &[ModuleMetadata]) -> Result<(), String> {
     Ok(())
 }
 
+fn valid_identifier_component(component: &str) -> bool {
+    !component.is_empty()
+        && component
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !component.starts_with('-')
+        && !component.ends_with('-')
+}
+
+fn valid_identity(identity: &str) -> bool {
+    let mut components = identity.split('.');
+    let Some(first) = components.next() else {
+        return false;
+    };
+    if first != "elib" || !valid_identifier_component(first) {
+        return false;
+    }
+    let remaining: Vec<&str> = components.collect();
+    !remaining.is_empty()
+        && remaining
+            .iter()
+            .all(|component| valid_identifier_component(component))
+}
+
+fn normalize_contract(contract: &str) -> String {
+    contract
+        .trim()
+        .to_ascii_lowercase()
+        .replace("dynamicarray", "dynamic_array")
+        .replace("descriptorreference", "descriptor_reference")
+}
+
+fn valid_contract_type(contract: &str) -> bool {
+    let contract = normalize_contract(contract);
+    let Some(open) = contract.find('<') else {
+        return matches!(
+            contract.as_str(),
+            "void"
+                | "byte"
+                | "short"
+                | "integer"
+                | "long"
+                | "decimal"
+                | "double"
+                | "boolean"
+                | "character"
+                | "string"
+                | "t"
+                | "file"
+                | "file_mode"
+        );
+    };
+    if !contract.ends_with('>') {
+        return false;
+    }
+    let base = &contract[..open];
+    let inner = &contract[open + 1..contract.len() - 1];
+    if !matches!(base, "pointer" | "dynamic_array" | "descriptor_reference") {
+        return false;
+    }
+    valid_contract_type(inner)
+}
+
+fn validate_operation_contract(
+    module: &ModuleMetadata,
+    export: &ExportMetadata,
+) -> Result<(), String> {
+    let (type_arguments, value_arguments, arguments, return_contract): (
+        usize,
+        usize,
+        &[&str],
+        &str,
+    ) = match module.canonical.as_str() {
+        "elib.memory" => match export.operation.as_str() {
+            "allocate" => (1, 1, &["long"], "pointer<T>"),
+            "reallocate" => (1, 2, &["pointer<T>", "long"], "pointer<T>"),
+            "free" => (0, 1, &["pointer<T>"], "void"),
+            "size" => (0, 1, &["pointer<T>"], "long"),
+            "copy" | "move" => (
+                0,
+                5,
+                &["pointer<T>", "long", "pointer<T>", "long", "long"],
+                "void",
+            ),
+            "fill" => (0, 4, &["pointer<T>", "long", "long", "T"], "void"),
+            other => {
+                return Err(format!(
+                    "elib.memory has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        "elib.collection" => match export.operation.as_str() {
+            "create" => (1, 1, &["long"], "dynamic_array<T>"),
+            "append" => (0, 2, &["pointer<dynamic_array<T>>", "T"], "boolean"),
+            "length" | "capacity" => (0, 1, &["descriptor_reference<dynamic_array<T>>"], "long"),
+            "resize" => (0, 3, &["pointer<dynamic_array<T>>", "long", "T"], "boolean"),
+            "free" => (0, 1, &["pointer<dynamic_array<T>>"], "void"),
+            other => {
+                return Err(format!(
+                    "elib.collection has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        other => return Err(format!("unsupported standard module `{other}`")),
+    };
+    let actual_arguments: Vec<String> = export
+        .arguments
+        .iter()
+        .map(|argument| normalize_contract(argument))
+        .collect();
+    let expected_arguments: Vec<String> = arguments
+        .iter()
+        .map(|argument| normalize_contract(argument))
+        .collect();
+    if export.type_arguments != type_arguments
+        || export.value_arguments != value_arguments
+        || actual_arguments != expected_arguments
+        || normalize_contract(&export.return_contract) != normalize_contract(return_contract)
+    {
+        return Err(format!(
+            "export `{}.{}` metadata does not match its supported semantic contract",
+            module.canonical, export.operation
+        ));
+    }
+    Ok(())
+}
+
 fn empty_export() -> ExportMetadata {
     ExportMetadata {
         operation: String::new(),
@@ -392,10 +578,37 @@ fn empty_export() -> ExportMetadata {
         implementation: String::new(),
         type_arguments: 0,
         value_arguments: 0,
+        arguments: Vec::new(),
         return_contract: String::new(),
         status: String::new(),
         runtime: Vec::new(),
     }
+}
+
+fn push_export(
+    exports: &mut Vec<ExportMetadata>,
+    export: Option<ExportMetadata>,
+    fields: &mut HashSet<String>,
+) -> Result<(), String> {
+    let Some(export) = export else {
+        fields.clear();
+        return Ok(());
+    };
+    let name = if export.operation.is_empty() {
+        "<unknown>"
+    } else {
+        export.operation.as_str()
+    };
+    for required in EXPORT_REQUIRED {
+        if !fields.contains(*required) {
+            return Err(format!(
+                "export `{name}` is missing required field `{required}`"
+            ));
+        }
+    }
+    exports.push(export);
+    fields.clear();
+    Ok(())
 }
 
 fn insert_unique(

@@ -117,6 +117,15 @@ per-element bitset and bounded sorted-range models for:
 
 It is not compiler-generated code and is not a language contract.
 
+Timing limitations: the benchmark uses `clock_gettime(CLOCK_MONOTONIC)` and
+best-of-three runs. The 1,000-element timings (0.0000–0.0040 ms) are below
+reliable wall-clock resolution and are retained only to show scale, not for
+model selection. Allocation and cleanup are included in each workload.
+`volatile sink` keeps results observable, but the compiler may still optimize
+individual loop mechanics. Sparse ranges are capped at 2,048 intervals, so the
+prototype does not model unbounded interval growth. No result is a production
+guarantee.
+
 Environment: Apple M4, 32 GiB RAM, macOS 27.0.1 arm64, Apple clang 21.0.0,
 `-std=c17 -O2`, best of three runs. Times are milliseconds and include
 allocation, tracking, workload and cleanup.
