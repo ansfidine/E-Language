@@ -8,8 +8,8 @@
 | D | Boolean path writing, UTF-8/partial/close handling, references | Implemented |
 | E | Advanced operations | Blocked pending focused owner approval |
 | F | Modular French/English/mixed/reverse/C17 reports | Implemented |
-| G | Integrated regression/performance verification | In progress (local gates green; final CI evidence pending) |
-| H | Standard input/string proposals, final report | In progress (proposals complete; report pending) |
+| G | Integrated regression/performance verification | Implemented (local gates and Gate D CI green; report/evidence pending) |
+| H | Standard input/string proposals, final report | Implemented (proposals and report delivered; final evidence pending) |
 
 The approved path-writing operation must remain stable independently of pending
 advanced contracts.

@@ -252,9 +252,9 @@ unit.
   recorded only as proposals pending focused owner approval.
 - Gates: 608 tests, fmt, clippy, build and sanitizers locally. Gate A CI green
   at `c74be0b` run `49063389507`; Gate B CI green at `1493abf` run
-  `49065184856`; Gate C CI green at `9d91d13` run `49065327393`; Gate D and
-  report evidence are recorded in the DO019 technical report and final evidence
-  commit.
+  `49065184856`; Gate C CI green at `9d91d13` run `49065327393`; Gate D CI green
+  at `03f311e` run `49066359668`. Report and final evidence runs are recorded in
+  the DO019 technical report and final evidence commit.
 
 ### DO018 — ELib stabilization and reliability foundation (2026-12-12)
 
