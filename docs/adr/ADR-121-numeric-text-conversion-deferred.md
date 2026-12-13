@@ -1,6 +1,6 @@
 # ADR-121: Numeric text conversion research only
 
-- **Status:** Proposed deferral (DO023)
+- **Status:** Accepted deferral (DO023)
 - **Date:** 2026-12-14
 - **Related:** ADR-115, NUMERIC_TEXT_CONVERSION_PROPOSAL.md
 

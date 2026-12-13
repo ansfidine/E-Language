@@ -77,11 +77,12 @@ const CATEGORIES: &[&str] = &[
     "file",
     "string",
     "input",
+    "math",
     "prelude",
 ];
 const IMPLEMENTATIONS: &[&str] = &["compiler-runtime", "compiler-assisted", "e-authored"];
 const STATUSES: &[&str] = &["implemented", "deferred"];
-const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file", "string", "input"];
+const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file", "string", "input", "math"];
 const EXPORT_REQUIRED: &[&str] = &[
     "operation",
     "canonical",
@@ -255,7 +256,8 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
 /// Validate one module and its exports.
 fn expected_module_shape(module: &ModuleMetadata) -> Result<(), String> {
     match module.canonical.as_str() {
-        "elib.memory" | "elib.collection" | "elib.file" | "elib.string" | "elib.input" => {
+        "elib.memory" | "elib.collection" | "elib.file" | "elib.string" | "elib.input"
+        | "elib.math" => {
             if module.kind != "specialized-native" {
                 return Err(format!(
                     "module `{}` must use kind `specialized-native`",
@@ -339,6 +341,16 @@ fn expected_export_shape(
             other => {
                 return Err(format!(
                     "elib.input has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        "elib.math" => match export.operation.as_str() {
+            "abs" | "min" | "max" | "pow" | "sqrt" | "round" | "floor" | "ceil" | "sin" | "cos"
+            | "tan" | "log" | "log10" | "exp" | "try-abs" | "try-pow" | "try-sqrt" | "try-tan"
+            | "try-log" | "try-log10" | "try-exp" => (&["math"][..], "compiler-runtime", "math"),
+            other => {
+                return Err(format!(
+                    "elib.math has no supported metadata shape for operation `{other}`"
                 ))
             }
         },
@@ -627,6 +639,7 @@ fn normalize_contract(contract: &str) -> String {
         .replace("filemode", "file_mode")
         .replace("filestatus", "file_status")
         .replace("dynamicstring", "dynamic_string")
+        .replace("mathstatus", "math_status")
 }
 
 fn valid_contract_type(contract: &str) -> bool {
@@ -650,6 +663,8 @@ fn valid_contract_type(contract: &str) -> bool {
                 | "file_status"
                 | "dynamic_string"
                 | "text_source"
+                | "numeric"
+                | "math_status"
         );
     };
     if !contract.ends_with('>') {
@@ -709,6 +724,28 @@ fn validate_operation_contract(
             other => {
                 return Err(format!(
                     "elib.input has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        "elib.math" => match export.operation.as_str() {
+            "abs" => (0, 1, &["numeric"], "numeric"),
+            "min" | "max" => (0, 2, &["numeric", "numeric"], "numeric"),
+            "pow" => (0, 2, &["decimal", "decimal"], "decimal"),
+            "sqrt" | "round" | "floor" | "ceil" | "sin" | "cos" | "tan" | "log" | "log10"
+            | "exp" => (0, 1, &["decimal"], "decimal"),
+            "try-abs" => (0, 2, &["numeric", "pointer<numeric>"], "math_status"),
+            "try-pow" => (
+                0,
+                3,
+                &["decimal", "decimal", "pointer<decimal>"],
+                "math_status",
+            ),
+            "try-sqrt" | "try-tan" | "try-log" | "try-log10" | "try-exp" => {
+                (0, 2, &["decimal", "pointer<decimal>"], "math_status")
+            }
+            other => {
+                return Err(format!(
+                    "elib.math has no supported semantic contract for operation `{other}`"
                 ))
             }
         },

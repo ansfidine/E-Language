@@ -201,6 +201,8 @@ pub enum TypeKind {
     FileStatus,
     /// Explicitly owned dynamic UTF-8 text descriptor.
     DynamicString,
+    /// Restricted mathematical-operation status value.
+    MathStatus,
 }
 
 impl From<Primitive> for TypeKind {
@@ -249,6 +251,7 @@ impl TypeTable {
         kinds.push(TypeKind::FileMode);
         kinds.push(TypeKind::FileStatus);
         kinds.push(TypeKind::DynamicString);
+        kinds.push(TypeKind::MathStatus);
         Self {
             kinds,
             structures: Vec::new(),
@@ -283,6 +286,11 @@ impl TypeTable {
     /// Explicitly owned dynamic UTF-8 text type.
     pub fn dynamic_string(&self) -> TypeId {
         TypeId((Primitive::ALL.len() + 4) as u32)
+    }
+
+    /// Restricted mathematical-operation status type.
+    pub fn math_status(&self) -> TypeId {
+        TypeId((Primitive::ALL.len() + 5) as u32)
     }
 
     /// Intern a pointer type; structurally equal pointers share one ID.
@@ -353,6 +361,11 @@ impl TypeTable {
     /// Whether the type is the restricted file-status value.
     pub fn is_file_status(&self, id: TypeId) -> bool {
         matches!(self.kind(id), Some(TypeKind::FileStatus))
+    }
+
+    /// Whether the type is the restricted mathematical status value.
+    pub fn is_math_status(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::MathStatus))
     }
 
     /// Whether a type stores a file resource by value anywhere.
@@ -652,10 +665,12 @@ impl TypeTable {
                 size: 24,
                 alignment: 8,
             }),
-            TypeKind::FileMode | TypeKind::FileStatus => Some(NativeLayout {
-                size: 4,
-                alignment: 4,
-            }),
+            TypeKind::FileMode | TypeKind::FileStatus | TypeKind::MathStatus => {
+                Some(NativeLayout {
+                    size: 4,
+                    alignment: 4,
+                })
+            }
             TypeKind::DynamicString => Some(NativeLayout {
                 size: 40,
                 alignment: 8,

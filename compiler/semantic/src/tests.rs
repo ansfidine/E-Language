@@ -4639,20 +4639,24 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     let input =
         crate::elib_metadata::parse_module(&metadata_source("../../elib/input/module.toml"))
             .expect("input metadata");
+    let math = crate::elib_metadata::parse_module(&metadata_source("../../elib/math/module.toml"))
+        .expect("math metadata");
     assert_eq!(file.exports.len(), 9);
     assert_eq!(string.exports.len(), 8);
     assert_eq!(input.exports.len(), 1);
+    assert_eq!(math.exports.len(), 21);
     crate::elib_metadata::validate_modules(&[
         memory.clone(),
         collection.clone(),
         file.clone(),
         string.clone(),
         input.clone(),
+        math.clone(),
     ])
     .expect("module registry");
 
-    assert_eq!(crate::ELIB_MODULES.len(), 5);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 31);
+    assert_eq!(crate::ELIB_MODULES.len(), 6);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 52);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
     assert_eq!(input.canonical, "elib.input");
@@ -4689,6 +4693,15 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
         }));
     }
     for export in &input.exports {
+        assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
+            generated.canonical == export.canonical
+                && generated.french == export.french
+                && generated.english == export.english
+                && generated.implemented
+                && generated.runtime == export.runtime.as_slice()
+        }));
+    }
+    for export in &math.exports {
         assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
             generated.canonical == export.canonical
                 && generated.french == export.french
@@ -4739,6 +4752,14 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     assert_eq!(
         crate::resolve_standard_module("saisie.eh").map(|module| module.canonical()),
         Some("elib.input")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("math.eh").map(|module| module.canonical()),
+        Some("elib.math")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("maths.eh").map(|module| module.canonical()),
+        Some("elib.math")
     );
 }
 
@@ -5393,6 +5414,58 @@ fn console_input_type_checks_in_both_languages_and_requires_modules() {
         "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not input(PointerAddress(s))) { return 1; } if (not input(PointerAddress(s))) { return 2; } StringFree(PointerAddress(s)); return 0; }\n",
     );
     assert_clean(&repeated_destination);
+}
+
+#[test]
+fn mathematical_operations_type_check_bilingually_and_restrict_dispatch() {
+    let english = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { define decimal root = 0.0; define integer integer_value = -25; define long long_value = -25; define decimal decimal_value = 2.5; define MathStatus status = MathTrySqrt(-4.0, PointerAddress(root)); if (status != MathDomainError) { return 1; } display MathAbs(integer_value); display MathAbs(long_value); display MathAbs(decimal_value); display MathMin(10, 20); display MathMax(10.0, 20.0); display MathPow(2.0, 3.0); display MathSqrt(81.0); display MathRound(2.5); display MathFloor(-2.7); display MathCeil(-2.7); display MathSin(0.0); display MathCos(0.0); display MathTan(0.0); display MathLog(MathE); display MathLog10(1000.0); display MathExp(1.0); display MathPi; display MathE; return 0; }\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<maths.eh>\nfonction principal() { definir decimal racine = 0.0; definir entier valeur = -25; definir long grande = -25; definir decimal decimale = 2.5; definir StatutMath statut = MathEssayerRacine(-4.0, PointeurAdresse(racine)); si (statut != MathErreurDomaine) { returner 1; } afficher MathAbsolu(valeur); afficher MathAbsolu(grande); afficher MathAbsolu(decimale); afficher MathMinimum(10, 20); afficher MathMaximum(10.0, 20.0); afficher MathPuissance(2.0, 3.0); afficher MathRacine(81.0); afficher MathArrondir(2.5); afficher MathPlancher(-2.7); afficher MathPlafond(-2.7); afficher MathSinus(0.0); afficher MathCosinus(0.0); afficher MathTangente(0.0); afficher MathLogarithme(MathE); afficher MathLogarithme10(1000.0); afficher MathExponentielle(1.0); afficher MathPi; afficher MathE; returner 0; }\n",
+    );
+    assert_clean(&french);
+
+    let missing_module =
+        analyze_source("@lang en;\nfunction main() { display MathSqrt(4.0); return 0; }\n");
+    assert_has_code(&missing_module, "E-T0100");
+    let missing_status_type = analyze_source(
+        "@lang en;\nfunction main() { define MathStatus status = MathSuccess; return 0; }\n",
+    );
+    assert_has_code(&missing_status_type, "E-T0101");
+    let wrong_header = analyze_source(
+        "@lang fr;\n#inclure<math.eh>\nfonction principal() { afficher MathRacine(4.0); returner 0; }\n",
+    );
+    assert_has_code(&wrong_header, "E-S0014");
+    let mixed_min = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathMin(10, 2.5); return 0; }\n",
+    );
+    assert_has_code(&mixed_min, "E-T0002");
+    let integer_pow = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathPow(2, 3); return 0; }\n",
+    );
+    assert_has_code(&integer_pow, "E-T0002");
+    let wrong_output = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { define integer result = 0; display MathTrySqrt(4.0, PointerAddress(result)); return 0; }\n",
+    );
+    assert_has_code(&wrong_output, "E-T0103");
+    let indirect_output = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { define decimal result = 0.0; define Pointer<decimal> pointer = PointerAddress(result); display MathTrySqrt(4.0, pointer); return 0; }\n",
+    );
+    assert_has_code(&indirect_output, "E-T0097");
+    let constant_write = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { MathPi = 1.0; return 0; }\n",
+    );
+    assert_has_code(&constant_write, "E-T0102");
+    let status_write = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { MathSuccess = MathDomainError; return 0; }\n",
+    );
+    assert_has_code(&status_write, "E-T0102");
+    let wrong_arity = analyze_source(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(); return 0; }\n",
+    );
+    assert_has_code(&wrong_arity, "E-T0005");
 }
 
 // --- DO020 advanced file resources -----------------------------------------

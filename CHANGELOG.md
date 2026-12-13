@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
-## [Unreleased] — Development Order 023 (runtime safety stabilization)
+## [Unreleased] — Development Order 023 (runtime safety and mathematics)
 
 ### Fixed
 
@@ -29,10 +29,18 @@ Milestone numbers refer to the Master Development Specification v1.0.
   architecture records; ADR-109 through ADR-114.
 - Repeated allocation-failure, native-failure, exact-limit and byte-input
   regression tests.
+- `elib.math` with `maths.eh`/`math.eh`, fourteen bilingual beginner
+  operations, `MathPi`/`MathE`, five restricted statuses and seven advanced
+  recoverable operations.
+- Restricted same-type numeric dispatch for `MathAbs`/`MathMin`/`MathMax`,
+  decimal-only transcendental operations, per-operation numerical tolerances
+  and C17 math-library linkage.
+- French/English/mixed/reverse examples and traditional C17 mathematical
+  references.
 
 ### Verified
 
-- 655 tests pass locally; formatting, clippy, build and sanitizers pass.
+- 663 tests pass locally; formatting, clippy, build and sanitizers pass.
 
 ## [Unreleased] — Development Order 022 (file reading and input)
 

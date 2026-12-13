@@ -1,6 +1,6 @@
 # ADR-118: Mathematical edge-case semantics
 
-- **Status:** Proposed — pending Gate C owner approval (DO023)
+- **Status:** Accepted — Gate C approved (DO023)
 - **Date:** 2026-12-14
 - **Related:** ADR-117, MATH_API_CONTRACT_DO023.md
 

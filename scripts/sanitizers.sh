@@ -30,14 +30,14 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 compile() {
     "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
         -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
-        -fsanitize=address,undefined "$1" -o "$2"
+        -fsanitize=address,undefined "$1" -o "$2" -lm
 }
 
 compile_portable() {
     "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
         -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
         -DEC_FORCE_PORTABLE_ARITH \
-        -fsanitize=address,undefined "$1" -o "$2"
+        -fsanitize=address,undefined "$1" -o "$2" -lm
 }
 
 run_success() {
@@ -230,6 +230,13 @@ diff -u "$TMP/sanitizer-dynamic-writing.expected" "$TMP/sanitizer-dynamic-writin
 printf 'caf\303\251\000ok' >"$TMP/sanitizer-dynamic-writing.content"
 diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic.txt"
 diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic-advanced.txt"
+
+"$EC" translate tests/native/sanitizer_math.e --to c -o "$TMP/sanitizer-math.c"
+compile "$TMP/sanitizer-math.c" "$TMP/sanitizer-math"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-math" >"$TMP/sanitizer-math.out" 2>"$TMP/sanitizer-math.err"
+printf '12\n256\n3\n-0\ntrue\n' >"$TMP/sanitizer-math.expected"
+diff -u "$TMP/sanitizer-math.expected" "$TMP/sanitizer-math.out"
 
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"

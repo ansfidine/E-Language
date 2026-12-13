@@ -102,6 +102,10 @@ pub(crate) enum SemanticMessage {
         path: String,
         expected: String,
     },
+    MathHeaderLanguageMismatch {
+        path: String,
+        expected: String,
+    },
     ShadowedDeclaration {
         name: String,
     },
@@ -335,6 +339,14 @@ pub(crate) enum SemanticMessage {
     InputDestinationInvalid,
     TextSourceInvalid,
     WritablePointerProvenanceInvalid,
+    MathOperationRequiresModule,
+    MathTypeRequiresModule,
+    MathConstantReadOnly {
+        name: String,
+    },
+    MathOutputPointerInvalid {
+        expected: String,
+    },
     DuplicateModule {
         module: String,
     },
@@ -389,6 +401,7 @@ impl SemanticMessage {
             Self::FileHeaderLanguageMismatch { .. } => "E-S0011",
             Self::StringHeaderLanguageMismatch { .. } => "E-S0012",
             Self::InputHeaderLanguageMismatch { .. } => "E-S0013",
+            Self::MathHeaderLanguageMismatch { .. } => "E-S0014",
             Self::ShadowedDeclaration { .. } => "E-S0006",
             Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
@@ -483,6 +496,10 @@ impl SemanticMessage {
             Self::InputDestinationInvalid => "E-T0095",
             Self::TextSourceInvalid => "E-T0096",
             Self::WritablePointerProvenanceInvalid => "E-T0097",
+            Self::MathOperationRequiresModule => "E-T0100",
+            Self::MathTypeRequiresModule => "E-T0101",
+            Self::MathConstantReadOnly { .. } => "E-T0102",
+            Self::MathOutputPointerInvalid { .. } => "E-T0103",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -862,6 +879,21 @@ impl SemanticMessage {
                 "writable output pointer must be a direct local address or an approved forwarded output parameter; heap, member, index, null and unknown-provenance pointers are not accepted"
                     .to_string()
             }
+            Self::MathHeaderLanguageMismatch { path, expected } => format!(
+                "math module header `{path}` does not match the program language; use `{expected}`"
+            ),
+            Self::MathOperationRequiresModule => {
+                "mathematical operations require an explicit `math.eh` import".to_string()
+            }
+            Self::MathTypeRequiresModule => {
+                "mathematical status types require an explicit `math.eh` import".to_string()
+            }
+            Self::MathConstantReadOnly { name } => {
+                format!("mathematical constant `{name}` is read-only")
+            }
+            Self::MathOutputPointerInvalid { expected } => format!(
+                "mathematical output pointer must be a non-null address of a writable `{expected}` variable or approved forwarded output parameter"
+            ),
             Self::StringTypeRequiresModule => {
                 "dynamic string types require an explicit `string.eh` import".to_string()
             }
@@ -1318,6 +1350,21 @@ impl SemanticMessage {
             Self::WritablePointerProvenanceInvalid => {
                 "un pointeur de sortie accessible en écriture doit être l'adresse directe d'une variable locale ou un paramètre de sortie transmis approuvé ; les pointeurs de tas, de membre, d'index, nuls ou de provenance inconnue ne sont pas acceptés".to_string()
             }
+            Self::MathHeaderLanguageMismatch { path, expected } => format!(
+                "l'en-tête du module mathématique `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
+            ),
+            Self::MathOperationRequiresModule => {
+                "les opérations mathématiques exigent un import explicite de `maths.eh`".to_string()
+            }
+            Self::MathTypeRequiresModule => {
+                "les types de statut mathématique exigent un import explicite de `maths.eh`".to_string()
+            }
+            Self::MathConstantReadOnly { name } => {
+                format!("la constante mathématique `{name}` est en lecture seule")
+            }
+            Self::MathOutputPointerInvalid { expected } => format!(
+                "le pointeur de sortie mathématique doit être l'adresse non nulle d'une variable `{expected}` accessible en écriture ou un paramètre de sortie transmis approuvé"
+            ),
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()
             }
@@ -1458,6 +1505,7 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryMove => "memory move function",
         SymbolKind::MemoryFill => "memory fill function",
         SymbolKind::FileConstant(_) => "file constant",
+        SymbolKind::MathConstant(_) | SymbolKind::MathStatusConstant(_) => "math constant",
     }
 }
 
@@ -1476,6 +1524,7 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryMove => "fonction de déplacement mémoire",
         SymbolKind::MemoryFill => "fonction de remplissage mémoire",
         SymbolKind::FileConstant(_) => "constante de fichier",
+        SymbolKind::MathConstant(_) | SymbolKind::MathStatusConstant(_) => "constante mathématique",
     }
 }
 

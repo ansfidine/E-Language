@@ -23,6 +23,7 @@ fn main() {
         "../../elib/file/module.toml",
         "../../elib/string/module.toml",
         "../../elib/input/module.toml",
+        "../../elib/math/module.toml",
     ] {
         let path = manifest.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());
@@ -55,6 +56,10 @@ fn main() {
         .iter()
         .find(|module| module.canonical == "elib.input")
         .expect("elib.input metadata");
+    let math = modules
+        .iter()
+        .find(|module| module.canonical == "elib.math")
+        .expect("elib.math metadata");
 
     let mut generated = String::new();
     generated.push_str("// Generated from elib/*/module.toml. Do not edit.\n\n");
@@ -287,6 +292,26 @@ fn main() {
     generated.push_str(&format!(
         "pub const INPUT_HEADER_ENGLISH: &str = {:?};\n",
         input.english_header
+    ));
+    generated.push_str(&format!(
+        "pub const MATH_MODULE_CANONICAL: &str = {:?};\n",
+        math.canonical
+    ));
+    generated.push_str(&format!(
+        "pub const MATH_HEADER_FRENCH: &str = {:?};\n",
+        math.french_header
+    ));
+    generated.push_str(&format!(
+        "pub const MATH_HEADER_ENGLISH: &str = {:?};\n",
+        math.english_header
+    ));
+    generated.push_str(&format!(
+        "pub const MATH_TYPE_FRENCH: &str = {:?};\n",
+        math.french_type.as_deref().expect("math French type")
+    ));
+    generated.push_str(&format!(
+        "pub const MATH_TYPE_ENGLISH: &str = {:?};\n",
+        math.english_type.as_deref().expect("math English type")
     ));
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("out dir"));

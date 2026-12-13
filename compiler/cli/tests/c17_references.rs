@@ -107,6 +107,7 @@ fn compile_reference(compiler: &(String, bool), sources: &[PathBuf], executable:
         for source in sources {
             command.arg(source);
         }
+        command.arg("-lm");
     }
     match command.output() {
         Ok(output) => {
@@ -248,6 +249,42 @@ fn traditional_c17_references_compile_and_execute() {
         &["examples/reference/c17/file_reading/advanced.c"],
         "Bonjour Easy C\n14\ntrue\n",
         &[("examples/fixtures/file_reading.txt", "data.txt")],
+    );
+    run_case(
+        &compiler,
+        "math-basic",
+        &["examples/reference/c17/mathematics/basic.c"],
+        "25\n10\n20\n8\n9\n3\n-3\n-2\n",
+    );
+    run_case(
+        &compiler,
+        "math-geometry",
+        &["examples/reference/c17/mathematics/geometry.c"],
+        "5\n",
+    );
+    run_case(
+        &compiler,
+        "math-trigonometry",
+        &["examples/reference/c17/mathematics/trigonometry.c"],
+        "0\n1\n0\n",
+    );
+    run_case(
+        &compiler,
+        "math-advanced",
+        &["examples/reference/c17/mathematics/advanced.c"],
+        "true\n99\n9\ntrue\n",
+    );
+    run_case(
+        &compiler,
+        "math-mixed-square",
+        &["examples/reference/c17/mathematics/mixed_square.c"],
+        "9\n",
+    );
+    run_case(
+        &compiler,
+        "math-reverse-square",
+        &["examples/reference/c17/mathematics/reverse_square.c"],
+        "16\n",
     );
     run_case(
         &compiler,

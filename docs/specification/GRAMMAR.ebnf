@@ -184,6 +184,12 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
+(* MATHEMATICS (DO023, ADR-115-121):
+   MathAbs/MathMin/MathMax, the other Math* beginner operations and MathTry*
+   advanced operations are ordinary ELib calls requiring maths.eh/math.eh.
+   MathPi/MathE and MathStatus constants are compiler-known ELib names. No
+   mathematical operator grammar is introduced. *)
+
 (* STANDARD INPUT (DO022, ADR-106-107):
    saisir/input are ordinary ELib calls requiring saisie.eh/input.eh.
    They accept one owned-text pointer and return boolean. No input keyword or

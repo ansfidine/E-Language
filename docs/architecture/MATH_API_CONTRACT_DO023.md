@@ -1,8 +1,9 @@
 # DO023 Mathematical API Contract
 
-**Status:** PENDING explicit project-owner approval at Gate C. This document is
-the decision package; no public `elib.math` implementation is authorized until
-it is approved.
+**Status:** APPROVED by the project owner at the mandatory Gate C checkpoint.
+The module, signatures, dispatch, constants, statuses, edge-case semantics,
+numerical tolerances and native linkage policy are frozen for DO023
+implementation.
 
 ## 1. Module
 
@@ -293,23 +294,24 @@ FFI and automatic memory management remain deferred.
 
 ## 14. Owner decision checklist
 
-- [ ] Approve exact `MathAbs`, `MathMin`, `MathMax` numeric dispatch and
+- [x] Approve exact `MathAbs`, `MathMin`, `MathMax` numeric dispatch and
   same-type rule.
-- [ ] Approve exact decimal signatures for the other eleven operations.
-- [ ] Approve decimal literal/long/integer typing and mixed-type rejection.
-- [ ] Approve `MathPi`/`MathE` decimal constants and bit patterns.
-- [ ] Approve beginner direct-value/fatal-diagnostic behavior and E-R0034–0038.
-- [ ] Approve the seven advanced operations and bilingual names.
-- [ ] Approve `MathStatus` values and restricted semantics.
-- [ ] Approve advanced output preservation and provenance model.
-- [ ] Approve signed-minimum absolute overflow classification.
-- [ ] Approve signed-zero and min/max policy.
-- [ ] Approve pow, sqrt, tangent, logarithm and exponential edge cases.
-- [ ] Approve underflow-as-success and subnormal policy.
-- [ ] Approve non-finite operand/result rejection.
-- [ ] Approve numerical tolerances and reference methodology.
-- [ ] Approve native linkage, runtime emission and unsafe-optimization
+- [x] Approve exact decimal signatures for the other eleven operations.
+- [x] Approve decimal literal/long/integer typing and mixed-type rejection.
+- [x] Approve `MathPi`/`MathE` decimal constants and bit patterns.
+- [x] Approve beginner direct-value/fatal-diagnostic behavior and E-R0034–0038.
+- [x] Approve the seven advanced operations and bilingual names.
+- [x] Approve `MathStatus` values and restricted semantics.
+- [x] Approve advanced output preservation and provenance model.
+- [x] Approve signed-minimum absolute overflow classification.
+- [x] Approve signed-zero and min/max policy.
+- [x] Approve pow, sqrt, tangent, logarithm and exponential edge cases.
+- [x] Approve underflow-as-success and subnormal policy.
+- [x] Approve non-finite operand/result rejection.
+- [x] Approve numerical tolerances and reference methodology.
+- [x] Approve native linkage, runtime emission and unsafe-optimization
   prohibition.
-- [ ] Approve deferred numeric text conversion and borrowed views.
+- [x] Approve deferred numeric text conversion and borrowed views.
 
-Until this checklist is approved, Gate D/E/F implementation is blocked.
+Approval basis: DO023 Gate C owner answer. Implementation is authorized under
+this frozen contract; later changes require a new explicit checkpoint.

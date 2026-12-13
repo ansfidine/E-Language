@@ -5,11 +5,11 @@
 | A | Eight DO022 audit corrections | Not required if compatible | Implemented |
 | B | Runtime safety stabilization | Compatibility checkpoint if incompatible | Implemented |
 | C | Mathematical contract package | Mandatory approval | Prepared, awaiting owner approval |
-| D | Shared mathematical runtime | After Gate C approval | Blocked |
-| E | Beginner mathematical interface | After Gate C approval | Blocked |
-| F | Advanced mathematical interface | After Gate C approval | Blocked |
-| G | References and documentation | Approved contracts only | Blocked |
-| H | Integrated verification and benchmarks | No new feature approval implied | Blocked |
+| D | Shared mathematical runtime | After Gate C approval | Implemented |
+| E | Beginner mathematical interface | After Gate C approval | Implemented |
+| F | Advanced mathematical interface | After Gate C approval | Implemented |
+| G | References and documentation | Approved contracts only | Implemented |
+| H | Integrated verification and benchmarks | No new feature approval implied | In preparation |
 | I | Final technical report | Independent review | Blocked |
 
 DO023 Gate A/B changes preserve approved signatures. The only tightening is

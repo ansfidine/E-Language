@@ -1,6 +1,6 @@
 # ADR-120: Mathematical native linkage and emission
 
-- **Status:** Proposed — pending Gate C owner approval (DO023)
+- **Status:** Accepted — Gate C approved (DO023)
 - **Date:** 2026-12-14
 - **Related:** ADR-115, MATH_API_CONTRACT_DO023.md
 

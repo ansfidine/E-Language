@@ -261,6 +261,14 @@ They require an explicit `collection.eh` import. `DynamicArray<T>` /
 generic applications are rejected.
 
 
+## DO023 mathematical vocabulary
+
+The fourteen beginner and seven advanced `Math*` names, `MathPi`, `MathE` and
+the five `MathStatus` constants are ordinary ELib identifiers. They are not
+lexer keywords and require `maths.eh`/`math.eh`. `MathAbs`/`MathMin`/`MathMax`
+use restricted same-type dispatch; all other mathematical operations are
+decimal-only.
+
 ## DO022 standard-input vocabulary
 
 `saisir`/`input` are ordinary `elib.input` API names, not lexer keywords. They

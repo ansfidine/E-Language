@@ -46,9 +46,12 @@ and filesystem artifacts.
 | read-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO022 reading modules | 14 |
 | input-en/fr | STANDARD_INPUT.md | runnable | DO022 input EOF fallback examples | no-input text |
 | dynamic-write-en/fr | FILE_LIBRARY.md | runnable | DO022 owned-text writing examples | 8 + exact artifacts |
+| math-basic/geometry/trig/advanced-en/fr | MATH_LIBRARY.md | runnable | DO023 mathematical examples | exact stable values |
+| math-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO023 bilingual math modules | 9 / 16 |
 
 C17 relationships are recorded in the manifest and compiled/executed by
-`compiler/cli/tests/c17_references.rs`.
+`compiler/cli/tests/c17_references.rs`. Mathematical references link the C17 math
+library where required.
 
 ## Manifest columns
 

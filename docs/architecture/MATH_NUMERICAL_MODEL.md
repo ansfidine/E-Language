@@ -1,7 +1,7 @@
 # Mathematical Numerical Model — DO023
 
-**Status:** Proposed — subject to Gate C approval. No public math implementation
-is authorized until the owner approves `MATH_API_CONTRACT_DO023.md`.
+**Status:** Implemented in DO023 under the approved Gate C contract. This model
+describes the numerical behavior verified by the math runtime and references.
 
 ## Representation
 

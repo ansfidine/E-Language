@@ -118,6 +118,7 @@ Do **not** register library functions in the keyword registry.
 | `fichier.eh` | `file.eh` | File operations |
 | `texte.eh` | `string.eh` | String manipulation |
 | `saisie.eh` | `input.eh` | Standard-input lines into owned text |
+| `maths.eh` | `math.eh` | Mathematical operations, constants and statuses |
 | `temps.eh` | `time.eh` | Date and time |
 | `aleatoire.eh` | `random.eh` | Random generation |
 | `reseau.eh` | `network.eh` | Networking |
@@ -244,7 +245,8 @@ are added progressively; no empty placeholder implementations.
 schema and one build-time parser/validator; DO019/DO020/DO021 add
 `elib/file/module.toml` and `elib/string/module.toml` with their beginner/advanced
 exports through the same schema. DO022 adds `elib/input/module.toml` with the
-approved beginner line-input export. Generated metadata drives
+approved beginner line-input export; DO023 adds `elib/math/module.toml` with
+fourteen beginner and seven advanced exports. Generated metadata drives
 standard-module header resolution, bilingual operation names, descriptor type
 names, arity/return contracts, implementation classification, status and runtime
 capabilities. The Prelude remains E-authored and automatic. See ADR-070 and

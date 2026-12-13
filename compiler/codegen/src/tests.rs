@@ -77,6 +77,18 @@ fn hello_generates_c17_without_manual_headers() {
 }
 
 #[test]
+fn math_selects_math_runtime_and_native_library() {
+    let output = generated(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(81.0); display MathAbs(-25); return 0; }\n",
+    );
+    assert!(output.c_source.contains("ec_math_sqrt_beginner"));
+    assert!(output.c_source.contains("ec_math_abs_i32"));
+    assert!(output.c_source.contains("ec_math_try_sqrt"));
+    assert_eq!(output.link_libraries, vec!["m"]);
+    assert!(!output.c_source.contains("ec_file_open"));
+}
+
+#[test]
 fn generated_c_is_ascii_even_for_french_and_emoji_sources() {
     let output =
         generated("@lang fr;\nfonction principal() { afficher \"Bonjour é😀\"; returner 0; }\n");

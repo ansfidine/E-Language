@@ -1,0 +1,312 @@
+# Authoritative declaration of the DO023 elib.math module.
+
+[module]
+schema = 2
+canonical = "elib.math"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "maths.eh"
+english = "math.eh"
+
+[types]
+french = "StatutMath"
+english = "MathStatus"
+canonical = "elib.math.math-status"
+
+[[exports]]
+operation = "abs"
+canonical = "elib.math.abs"
+french = "MathAbsolu"
+english = "MathAbs"
+type_arguments = 0
+arguments = ["numeric"]
+value_arguments = 1
+return_contract = "numeric"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "min"
+canonical = "elib.math.min"
+french = "MathMinimum"
+english = "MathMin"
+type_arguments = 0
+arguments = ["numeric", "numeric"]
+value_arguments = 2
+return_contract = "numeric"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "max"
+canonical = "elib.math.max"
+french = "MathMaximum"
+english = "MathMax"
+type_arguments = 0
+arguments = ["numeric", "numeric"]
+value_arguments = 2
+return_contract = "numeric"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "pow"
+canonical = "elib.math.pow"
+french = "MathPuissance"
+english = "MathPow"
+type_arguments = 0
+arguments = ["decimal", "decimal"]
+value_arguments = 2
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "sqrt"
+canonical = "elib.math.sqrt"
+french = "MathRacine"
+english = "MathSqrt"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "round"
+canonical = "elib.math.round"
+french = "MathArrondir"
+english = "MathRound"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "floor"
+canonical = "elib.math.floor"
+french = "MathPlancher"
+english = "MathFloor"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "ceil"
+canonical = "elib.math.ceil"
+french = "MathPlafond"
+english = "MathCeil"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "sin"
+canonical = "elib.math.sin"
+french = "MathSinus"
+english = "MathSin"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "cos"
+canonical = "elib.math.cos"
+french = "MathCosinus"
+english = "MathCos"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "tan"
+canonical = "elib.math.tan"
+french = "MathTangente"
+english = "MathTan"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "log"
+canonical = "elib.math.log"
+french = "MathLogarithme"
+english = "MathLog"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "log10"
+canonical = "elib.math.log10"
+french = "MathLogarithme10"
+english = "MathLog10"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "exp"
+canonical = "elib.math.exp"
+french = "MathExponentielle"
+english = "MathExp"
+type_arguments = 0
+arguments = ["decimal"]
+value_arguments = 1
+return_contract = "decimal"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-abs"
+canonical = "elib.math.try-abs"
+french = "MathEssayerAbsolu"
+english = "MathTryAbs"
+type_arguments = 0
+arguments = ["numeric", "pointer<numeric>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-pow"
+canonical = "elib.math.try-pow"
+french = "MathEssayerPuissance"
+english = "MathTryPow"
+type_arguments = 0
+arguments = ["decimal", "decimal", "pointer<decimal>"]
+value_arguments = 3
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-sqrt"
+canonical = "elib.math.try-sqrt"
+french = "MathEssayerRacine"
+english = "MathTrySqrt"
+type_arguments = 0
+arguments = ["decimal", "pointer<decimal>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-tan"
+canonical = "elib.math.try-tan"
+french = "MathEssayerTangente"
+english = "MathTryTan"
+type_arguments = 0
+arguments = ["decimal", "pointer<decimal>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-log"
+canonical = "elib.math.try-log"
+french = "MathEssayerLogarithme"
+english = "MathTryLog"
+type_arguments = 0
+arguments = ["decimal", "pointer<decimal>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-log10"
+canonical = "elib.math.try-log10"
+french = "MathEssayerLogarithme10"
+english = "MathTryLog10"
+type_arguments = 0
+arguments = ["decimal", "pointer<decimal>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]
+
+[[exports]]
+operation = "try-exp"
+canonical = "elib.math.try-exp"
+french = "MathEssayerExponentielle"
+english = "MathTryExp"
+type_arguments = 0
+arguments = ["decimal", "pointer<decimal>"]
+value_arguments = 2
+return_contract = "MathStatus"
+category = "math"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["math"]

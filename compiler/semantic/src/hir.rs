@@ -446,6 +446,24 @@ pub enum HirExprKind {
     InputLine {
         destination: Box<HirExpr>,
     },
+    /// DO023 approved mathematical constant.
+    MathConstant {
+        constant: crate::math::MathConstant,
+    },
+    /// DO023 approved mathematical status constant.
+    MathStatusConstant {
+        status: crate::math::MathStatus,
+    },
+    /// DO023 beginner mathematical operation with resolved numeric type.
+    MathCall {
+        operation: crate::math::MathOperation,
+        args: Vec<HirExpr>,
+    },
+    /// DO023 advanced recoverable mathematical operation.
+    MathTryCall {
+        operation: crate::math::MathOperation,
+        args: Vec<HirExpr>,
+    },
     /// Reserve usable capacity.
     DynamicStringReserve {
         string: Box<HirExpr>,

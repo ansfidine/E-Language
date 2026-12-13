@@ -675,3 +675,13 @@ owned `TexteDynamique`/`DynamicString` identifier. The owned form is a
 validated, non-owning internal string view. Pointers, temporaries, arbitrary
 descriptor expressions, copying and ownership transfer are rejected. Literal
 and immutable writing keeps its previous behavior.
+
+
+## DO023 mathematical types
+
+`StatutMath`/`MathStatus` is a restricted int32 status type with five approved
+constants. `decimal` remains IEEE binary32. `MathAbs`/`MathMin`/`MathMax`
+return their accepted same-type `integer`/`long`/`decimal` operand; the
+remaining beginner operations return `decimal`. Advanced `MathTry*` operations
+return `MathStatus` and write through a validated output pointer. Mixed numeric
+operands are rejected; no general overloading or implicit widening is added.

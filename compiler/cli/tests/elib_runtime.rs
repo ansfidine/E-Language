@@ -169,6 +169,14 @@ fn runtime_capabilities_follow_imported_modules() {
     assert!(input.contains("ec_memory_allocate_core"));
     assert!(!input.contains("ec_file_open"));
 
+    let math = translate(
+        "math",
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(81.0); return 0; }\n",
+    );
+    assert!(math.contains("ec_math_sqrt_beginner"));
+    assert!(math.contains("ec_math_try_sqrt"));
+    assert!(!math.contains("ec_file_open"));
+
     let string_memory = translate(
         "string-memory",
         "@lang en;\n#include<string.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); return 0; }\n",

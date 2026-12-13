@@ -302,6 +302,7 @@ Approved for the initial compiler line:
 | File resources | `FichierInitialiser`/`FileInit`, `FichierOuvrir`/`FileOpen`, `FichierFermer`/`FileClose`, `FichierEcrire`/`FileWrite`, `FichierExiste`/`FileExists`, `FichierTaille`/`FileSize` | **Implemented (DO020)**; opaque resources, typed modes/statuses, explicit close |
 | File reading | `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read` | **Implemented (DO022)**; owned destination, UTF-8 boundaries, EOF, partial progress |
 | Standard input | `saisir`/`input` | **Implemented (DO022)**; one logical line, owned destination, UTF-8 validation, CRLF/CR policy, 1 MiB limit |
+| Mathematics | `elib.math`, fourteen `Math*` operations, `MathPi`/`MathE` | **Implemented (DO023)**; restricted same-type numeric dispatch, binary32 decimal, five statuses, seven advanced recoverable operations |
 | Owned text | `TexteDynamique`/`DynamicString`, `TexteCreer`/`StringCreate`, `TexteAjouter`/`StringAppend`, `TexteLongueur`/`StringLength`, `TexteCapacite`/`StringCapacity`, `TexteReserver`/`StringReserve`, `TexteVider`/`StringClear`, `TexteLiberer`/`StringFree`, `TexteComparer`/`StringCompare` | **Implemented (DO021)**; explicit import, ownership, byte lengths, embedded NUL, direct display |
 | Block | `{ ... }` | Approved |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
@@ -657,6 +658,16 @@ uses native byte handles (`ReadFile`) so `0x1A`, NUL, CRLF and UTF-8 bytes are
 not CRT text-translated. The exact approved contract is in
 `STANDARD_INPUT_CONTRACT_DO022.md`.
 
+`elib.math` provides fourteen bilingual beginner operations, `MathPi`/`MathE`
+binary32 constants, five restricted statuses and seven advanced `MathTry*`
+operations. `MathAbs`/`MathMin`/`MathMax` use same-type `integer`/`long`/
+`decimal` dispatch; other operations are decimal-only. Mixed numeric types are
+rejected without implicit widening. Beginner domain/overflow/pole/invalid/
+signed-minimum-absolute failures are controlled E-R0034–E-R0038 diagnostics;
+advanced operations return `MathStatus` and preserve output on failure.
+Underflow is a successful IEEE-compatible subnormal/zero result. The exact
+approved contract is in `MATH_API_CONTRACT_DO023.md`.
+
 `elib.string` provides `TexteDynamique`/`DynamicString`, an opaque explicitly
 owned UTF-8 text resource distinct from immutable `texte`/`string`.
 `StringCreate` is allocation-free; append/reserve perform checked growth;
@@ -671,7 +682,8 @@ conversion, runtime concatenation and borrowed views remain deferred.
 ## DO020 implemented boundary and deferred proposals
 
 Path writing, explicit file resources, file reading, standard input, owned
-dynamic strings and dynamic-text writing sources are implemented. Native C
+dynamic strings, dynamic-text writing sources and the mathematical standard
+library are implemented. Native C
 interoperability remains a proposal. Advanced typed-status input, pointer-form
 writer sources, seeking, locking, atomic replacement, deletion, renaming and
 directory management remain deferred. `ecrire`/`write` are never console-output aliases. File type identities

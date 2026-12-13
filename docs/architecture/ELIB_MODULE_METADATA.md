@@ -77,3 +77,12 @@ types, implementation classification and runtime capabilities.
 `text_source` argument contract for their content parameter. It means either an
 immutable `string`/`texte` value or an existing owned `DynamicString` identifier.
 It is a contract token, not a new public type or runtime capability.
+
+
+## DO023 math module
+
+`elib/math/module.toml` registers `elib.math`, headers `maths.eh`/`math.eh`, the
+`StatutMath`/`MathStatus` type and 21 exports. It uses the restricted `numeric`
+and `pointer<numeric>` contract tokens for same-type Abs/Min/Max dispatch and
+the `math` runtime capability. Constants and status constants remain
+compiler-known restricted names.

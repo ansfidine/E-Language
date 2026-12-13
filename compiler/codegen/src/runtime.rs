@@ -48,6 +48,11 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_STALE_DYNAMIC_STRING: return "identité de stockage de texte dynamique périmée";
         case EC_R_STRING_REGISTRY_FAILURE: return "invariant interne du registre de textes violé";
         case EC_R_INVALID_STRING_STATE: return "longueur ou capacité de texte dynamique invalide";
+        case EC_R_MATH_DOMAIN: return "opérande hors du domaine mathématique";
+        case EC_R_MATH_OVERFLOW: return "résultat mathématique hors de la plage représentable";
+        case EC_R_MATH_POLE: return "pôle mathématique indéfini";
+        case EC_R_MATH_INVALID: return "opérande ou résultat mathématique invalide";
+        case EC_R_MATH_ABS_OVERFLOW: return "débordement de la valeur absolue minimale signée";
         default: return "erreur d'exécution inconnue";
 "#
         }
@@ -85,6 +90,11 @@ pub(crate) fn runtime_preamble(language: LanguageMode) -> String {
         case EC_R_STALE_DYNAMIC_STRING: return "stale dynamic-string storage identity";
         case EC_R_STRING_REGISTRY_FAILURE: return "internal dynamic-string registry invariant failure";
         case EC_R_INVALID_STRING_STATE: return "invalid dynamic-string length or capacity state";
+        case EC_R_MATH_DOMAIN: return "mathematical operand outside its domain";
+        case EC_R_MATH_OVERFLOW: return "mathematical result outside the representable range";
+        case EC_R_MATH_POLE: return "undefined mathematical pole";
+        case EC_R_MATH_INVALID: return "invalid mathematical operand or result";
+        case EC_R_MATH_ABS_OVERFLOW: return "signed-minimum absolute-value overflow";
         default: return "unknown runtime error";
 "#
         }
@@ -212,7 +222,12 @@ enum {
     EC_R_INVALID_DYNAMIC_STRING,
     EC_R_STALE_DYNAMIC_STRING,
     EC_R_STRING_REGISTRY_FAILURE,
-    EC_R_INVALID_STRING_STATE
+    EC_R_INVALID_STRING_STATE,
+    EC_R_MATH_DOMAIN,
+    EC_R_MATH_OVERFLOW,
+    EC_R_MATH_POLE,
+    EC_R_MATH_INVALID,
+    EC_R_MATH_ABS_OVERFLOW
 };
 
 EC_RUNTIME_FN const char *ec_runtime_code(int code) {
@@ -250,6 +265,11 @@ EC_RUNTIME_FN const char *ec_runtime_code(int code) {
         case EC_R_STALE_DYNAMIC_STRING: return "E-R0031";
         case EC_R_STRING_REGISTRY_FAILURE: return "E-R0032";
         case EC_R_INVALID_STRING_STATE: return "E-R0033";
+        case EC_R_MATH_DOMAIN: return "E-R0034";
+        case EC_R_MATH_OVERFLOW: return "E-R0035";
+        case EC_R_MATH_POLE: return "E-R0036";
+        case EC_R_MATH_INVALID: return "E-R0037";
+        case EC_R_MATH_ABS_OVERFLOW: return "E-R0038";
         default: return "E-R9999";
     }
 }
@@ -3058,6 +3078,264 @@ EC_RUNTIME_FN int ec_input_line(ec_dynamic_string *destination,
     }
 #endif
     return ec_input_line_bytes(destination, file, line);
+}
+"#
+}
+
+/// DO023 approved mathematical runtime. Emitted for `elib.math` use; integer
+/// helpers require no C math library, decimal helpers use the C17 math library.
+pub(crate) fn math_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: approved mathematical operations --- */
+#include <math.h>
+
+typedef int32_t ec_math_status;
+
+enum {
+    EC_MATH_STATUS_SUCCESS = 0,
+    EC_MATH_STATUS_DOMAIN = 1,
+    EC_MATH_STATUS_OVERFLOW = 2,
+    EC_MATH_STATUS_POLE = 3,
+    EC_MATH_STATUS_INVALID = 4
+};
+
+EC_RUNTIME_FN void ec_math_beginner_fail(ec_math_status status,
+                                          const char *file, int line) {
+    switch (status) {
+        case EC_MATH_STATUS_DOMAIN:
+            ec_runtime_fail(EC_R_MATH_DOMAIN, file, line);
+        case EC_MATH_STATUS_OVERFLOW:
+            ec_runtime_fail(EC_R_MATH_OVERFLOW, file, line);
+        case EC_MATH_STATUS_POLE:
+            ec_runtime_fail(EC_R_MATH_POLE, file, line);
+        case EC_MATH_STATUS_INVALID:
+        default:
+            ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    }
+}
+
+EC_RUNTIME_FN int32_t ec_math_abs_i32(int32_t value, const char *file, int line) {
+    if (value == INT32_MIN) {
+        ec_runtime_fail(EC_R_MATH_ABS_OVERFLOW, file, line);
+    }
+    return value < 0 ? -value : value;
+}
+
+EC_RUNTIME_FN int64_t ec_math_abs_i64(int64_t value, const char *file, int line) {
+    if (value == INT64_MIN) {
+        ec_runtime_fail(EC_R_MATH_ABS_OVERFLOW, file, line);
+    }
+    return value < 0 ? -value : value;
+}
+
+EC_RUNTIME_FN float ec_math_abs_f32(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return fabsf(value);
+}
+
+EC_RUNTIME_FN int32_t ec_math_min_i32(int32_t left, int32_t right) {
+    return left < right ? left : right;
+}
+EC_RUNTIME_FN int32_t ec_math_max_i32(int32_t left, int32_t right) {
+    return left > right ? left : right;
+}
+EC_RUNTIME_FN int64_t ec_math_min_i64(int64_t left, int64_t right) {
+    return left < right ? left : right;
+}
+EC_RUNTIME_FN int64_t ec_math_max_i64(int64_t left, int64_t right) {
+    return left > right ? left : right;
+}
+EC_RUNTIME_FN float ec_math_min_f32(float left, float right,
+                                      const char *file, int line) {
+    if (!isfinite(left) || !isfinite(right)) {
+        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    }
+    if (left == 0.0f && right == 0.0f) {
+        return (signbit(left) || signbit(right)) ? -0.0f : 0.0f;
+    }
+    return left < right ? left : right;
+}
+EC_RUNTIME_FN float ec_math_max_f32(float left, float right,
+                                      const char *file, int line) {
+    if (!isfinite(left) || !isfinite(right)) {
+        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    }
+    if (left == 0.0f && right == 0.0f) {
+        return (signbit(left) && signbit(right)) ? -0.0f : 0.0f;
+    }
+    return left > right ? left : right;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_abs_i32(int32_t value, int32_t *out,
+                                                 const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL) return EC_MATH_STATUS_INVALID;
+    if (value == INT32_MIN) return EC_MATH_STATUS_OVERFLOW;
+    *out = value < 0 ? -value : value;
+    return EC_MATH_STATUS_SUCCESS;
+}
+EC_RUNTIME_FN ec_math_status ec_math_try_abs_i64(int64_t value, int64_t *out,
+                                                 const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL) return EC_MATH_STATUS_INVALID;
+    if (value == INT64_MIN) return EC_MATH_STATUS_OVERFLOW;
+    *out = value < 0 ? -value : value;
+    return EC_MATH_STATUS_SUCCESS;
+}
+EC_RUNTIME_FN ec_math_status ec_math_try_abs_f32(float value, float *out,
+                                                 const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    *out = fabsf(value);
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_pow(float base, float exponent,
+                                             float *out, const char *file,
+                                             int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(base) || !isfinite(exponent)) {
+        return EC_MATH_STATUS_INVALID;
+    }
+    if (base == 0.0f && exponent < 0.0f) return EC_MATH_STATUS_POLE;
+    if (base < 0.0f && exponent != truncf(exponent)) {
+        return EC_MATH_STATUS_DOMAIN;
+    }
+    float result = powf(base, exponent);
+    if (isnan(result)) return EC_MATH_STATUS_DOMAIN;
+    if (isinf(result)) return EC_MATH_STATUS_OVERFLOW;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_sqrt(float value, float *out,
+                                              const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    if (value < 0.0f) return EC_MATH_STATUS_DOMAIN;
+    float result = sqrtf(value);
+    if (!isfinite(result)) return EC_MATH_STATUS_OVERFLOW;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_tan(float value, float *out,
+                                             const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    float result = tanf(value);
+    if (isnan(result)) return EC_MATH_STATUS_DOMAIN;
+    if (isinf(result)) return EC_MATH_STATUS_OVERFLOW;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_log(float value, float *out,
+                                             const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    if (value == 0.0f) {
+        return signbit(value) ? EC_MATH_STATUS_DOMAIN : EC_MATH_STATUS_POLE;
+    }
+    if (value < 0.0f) return EC_MATH_STATUS_DOMAIN;
+    float result = logf(value);
+    if (!isfinite(result)) return EC_MATH_STATUS_OVERFLOW;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_log10(float value, float *out,
+                                               const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    if (value == 0.0f) {
+        return signbit(value) ? EC_MATH_STATUS_DOMAIN : EC_MATH_STATUS_POLE;
+    }
+    if (value < 0.0f) return EC_MATH_STATUS_DOMAIN;
+    float result = log10f(value);
+    if (!isfinite(result)) return EC_MATH_STATUS_OVERFLOW;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_math_status ec_math_try_exp(float value, float *out,
+                                             const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (out == NULL || !isfinite(value)) return EC_MATH_STATUS_INVALID;
+    float result = expf(value);
+    if (isinf(result)) return EC_MATH_STATUS_OVERFLOW;
+    if (isnan(result)) return EC_MATH_STATUS_INVALID;
+    *out = result;
+    return EC_MATH_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN float ec_math_beginner_unary(ec_math_status status, float value,
+                                            const char *file, int line) {
+    if (status != EC_MATH_STATUS_SUCCESS) {
+        ec_math_beginner_fail(status, file, line);
+    }
+    return value;
+}
+
+EC_RUNTIME_FN float ec_math_pow_beginner(float base, float exponent,
+                                          const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_pow(base, exponent, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_sqrt_beginner(float value, const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_sqrt(value, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_tan_beginner(float value, const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_tan(value, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_log_beginner(float value, const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_log(value, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_log10_beginner(float value, const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_log10(value, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_exp_beginner(float value, const char *file, int line) {
+    float result = 0.0f;
+    ec_math_status status = ec_math_try_exp(value, &result, file, line);
+    return ec_math_beginner_unary(status, result, file, line);
+}
+EC_RUNTIME_FN float ec_math_round_beginner(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return roundf(value);
+}
+EC_RUNTIME_FN float ec_math_floor_beginner(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return floorf(value);
+}
+EC_RUNTIME_FN float ec_math_ceil_beginner(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return ceilf(value);
+}
+EC_RUNTIME_FN float ec_math_sin_beginner(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return sinf(value);
+}
+EC_RUNTIME_FN float ec_math_cos_beginner(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return cosf(value);
 }
 "#
 }

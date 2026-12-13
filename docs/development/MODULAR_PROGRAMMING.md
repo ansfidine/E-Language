@@ -278,3 +278,11 @@ Both read `data.txt` and display `Bonjour Easy C` / 14.
 
 <!-- verified-example: read-mixed -->
 <!-- verified-example: read-reverse -->
+
+## DO023 mathematics modular references
+
+- `examples/modular/mixed/mathematics/` — English consumer of a French decimal square module.
+- `examples/modular/mixed/mathematics_reverse/` — French consumer of an English decimal square module.
+
+<!-- verified-example: math-mixed -->
+<!-- verified-example: math-reverse -->

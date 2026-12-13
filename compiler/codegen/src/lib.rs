@@ -30,8 +30,8 @@ use ec_semantic::{
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
 use runtime::{
-    collection_runtime, extended_memory_runtime, file_runtime, input_runtime, memory_runtime,
-    runtime_preamble, string_runtime,
+    collection_runtime, extended_memory_runtime, file_runtime, input_runtime, math_runtime,
+    memory_runtime, runtime_preamble, string_runtime,
 };
 
 /// Conservative cumulative local/temporary storage per generated function.
@@ -296,6 +296,7 @@ struct Generator<'a> {
     uses_file: bool,
     uses_string: bool,
     uses_input: bool,
+    uses_math: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -314,6 +315,11 @@ impl<'a> Generator<'a> {
             .modules
             .iter()
             .any(|module| module.canonical == ec_semantic::input::INPUT_MODULE_CANONICAL);
+        let uses_math = input
+            .program
+            .modules
+            .iter()
+            .any(|module| module.canonical == ec_semantic::math::MATH_MODULE_CANONICAL);
         let uses_string = input
             .program
             .modules
@@ -360,6 +366,7 @@ impl<'a> Generator<'a> {
             uses_file,
             uses_string,
             uses_input,
+            uses_math,
         }
     }
 
@@ -442,6 +449,9 @@ impl<'a> Generator<'a> {
         if self.uses_input {
             out.push_str(input_runtime())?;
         }
+        if self.uses_math {
+            out.push_str(math_runtime())?;
+        }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
         }
@@ -514,7 +524,11 @@ impl<'a> Generator<'a> {
         Ok(GeneratedC {
             c_source: out.finish()?,
             dependencies: self.dependencies.iter().copied().collect(),
-            link_libraries: Vec::new(),
+            link_libraries: if self.uses_math {
+                vec!["m"]
+            } else {
+                Vec::new()
+            },
             has_entry_point: entry_point.is_some(),
             entry_point_has_parameters: entry_point
                 .map(|function| !function.params.is_empty())
@@ -842,6 +856,7 @@ impl<'a> Generator<'a> {
             Some(TypeKind::File) => "ec_file".to_string(),
             Some(TypeKind::FileMode) => "ec_file_mode".to_string(),
             Some(TypeKind::FileStatus) => "ec_file_status".to_string(),
+            Some(TypeKind::MathStatus) => "ec_math_status".to_string(),
             Some(TypeKind::DynamicString) => "ec_dynamic_string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
@@ -1800,6 +1815,104 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                     self.source.line_col(expression.span.start).0
                 ))
             }
+            HirExprKind::MathConstant { constant } => Ok(match constant {
+                ec_semantic::math::MathConstant::Pi => "3.1415927410125732f".to_string(),
+                ec_semantic::math::MathConstant::E => "2.7182817459106445f".to_string(),
+            }),
+            HirExprKind::MathStatusConstant { status } => Ok(match status {
+                ec_semantic::math::MathStatus::Success => "EC_MATH_STATUS_SUCCESS".to_string(),
+                ec_semantic::math::MathStatus::DomainError => "EC_MATH_STATUS_DOMAIN".to_string(),
+                ec_semantic::math::MathStatus::Overflow => "EC_MATH_STATUS_OVERFLOW".to_string(),
+                ec_semantic::math::MathStatus::PoleError => "EC_MATH_STATUS_POLE".to_string(),
+                ec_semantic::math::MathStatus::InvalidValue => "EC_MATH_STATUS_INVALID".to_string(),
+            }),
+            HirExprKind::MathCall { operation, args } => {
+                let mut lowered = Vec::with_capacity(args.len());
+                for argument in args {
+                    let value = self.lower_expr(argument)?;
+                    lowered.push(self.spill(value, argument.ty)?);
+                }
+                let (helper, needs_context) = match operation {
+                    ec_semantic::math::MathOperation::Abs => match self.types.kind(expression.ty) {
+                        Some(TypeKind::Integer) => ("ec_math_abs_i32", true),
+                        Some(TypeKind::Long) => ("ec_math_abs_i64", true),
+                        Some(TypeKind::Decimal) => ("ec_math_abs_f32", true),
+                        _ => return Err(BackendError::new("E-C0005", "invalid MathAbs type")),
+                    },
+                    ec_semantic::math::MathOperation::Min => match self.types.kind(expression.ty) {
+                        Some(TypeKind::Integer) => ("ec_math_min_i32", false),
+                        Some(TypeKind::Long) => ("ec_math_min_i64", false),
+                        Some(TypeKind::Decimal) => ("ec_math_min_f32", true),
+                        _ => return Err(BackendError::new("E-C0005", "invalid MathMin type")),
+                    },
+                    ec_semantic::math::MathOperation::Max => match self.types.kind(expression.ty) {
+                        Some(TypeKind::Integer) => ("ec_math_max_i32", false),
+                        Some(TypeKind::Long) => ("ec_math_max_i64", false),
+                        Some(TypeKind::Decimal) => ("ec_math_max_f32", true),
+                        _ => return Err(BackendError::new("E-C0005", "invalid MathMax type")),
+                    },
+                    ec_semantic::math::MathOperation::Pow => ("ec_math_pow_beginner", true),
+                    ec_semantic::math::MathOperation::Sqrt => ("ec_math_sqrt_beginner", true),
+                    ec_semantic::math::MathOperation::Round => ("ec_math_round_beginner", true),
+                    ec_semantic::math::MathOperation::Floor => ("ec_math_floor_beginner", true),
+                    ec_semantic::math::MathOperation::Ceil => ("ec_math_ceil_beginner", true),
+                    ec_semantic::math::MathOperation::Sin => ("ec_math_sin_beginner", true),
+                    ec_semantic::math::MathOperation::Cos => ("ec_math_cos_beginner", true),
+                    ec_semantic::math::MathOperation::Tan => ("ec_math_tan_beginner", true),
+                    ec_semantic::math::MathOperation::Log => ("ec_math_log_beginner", true),
+                    ec_semantic::math::MathOperation::Log10 => ("ec_math_log10_beginner", true),
+                    ec_semantic::math::MathOperation::Exp => ("ec_math_exp_beginner", true),
+                    _ => {
+                        return Err(BackendError::new(
+                            "E-C0005",
+                            "advanced mathematical operation reached beginner lowering",
+                        ))
+                    }
+                };
+                let mut call = format!("{helper}(");
+                call.push_str(&lowered.join(", "));
+                if needs_context {
+                    call.push_str(", ");
+                    call.push_str(c_source_literal(self.source.name()).as_str());
+                    call.push_str(", ");
+                    call.push_str(&self.source.line_col(expression.span.start).0.to_string());
+                }
+                call.push(')');
+                Ok(call)
+            }
+            HirExprKind::MathTryCall { operation, args } => {
+                let mut lowered = Vec::with_capacity(args.len());
+                for argument in args {
+                    let value = self.lower_expr(argument)?;
+                    lowered.push(self.spill(value, argument.ty)?);
+                }
+                let helper = match operation {
+                    ec_semantic::math::MathOperation::TryAbs => match self.types.kind(args[0].ty) {
+                        Some(TypeKind::Integer) => "ec_math_try_abs_i32",
+                        Some(TypeKind::Long) => "ec_math_try_abs_i64",
+                        Some(TypeKind::Decimal) => "ec_math_try_abs_f32",
+                        _ => return Err(BackendError::new("E-C0005", "invalid MathTryAbs type")),
+                    },
+                    ec_semantic::math::MathOperation::TryPow => "ec_math_try_pow",
+                    ec_semantic::math::MathOperation::TrySqrt => "ec_math_try_sqrt",
+                    ec_semantic::math::MathOperation::TryTan => "ec_math_try_tan",
+                    ec_semantic::math::MathOperation::TryLog => "ec_math_try_log",
+                    ec_semantic::math::MathOperation::TryLog10 => "ec_math_try_log10",
+                    ec_semantic::math::MathOperation::TryExp => "ec_math_try_exp",
+                    _ => {
+                        return Err(BackendError::new(
+                            "E-C0005",
+                            "beginner mathematical operation reached advanced lowering",
+                        ))
+                    }
+                };
+                Ok(format!(
+                    "{helper}({}, {}, {})",
+                    lowered.join(", "),
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
             HirExprKind::DynamicStringCreate => Ok("ec_string_create()".to_string()),
             HirExprKind::DynamicStringAppend { string, text } => {
                 let target = self.lower_expr(string)?;
@@ -2149,6 +2262,7 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             Some(TypeKind::File) => "File".to_string(),
             Some(TypeKind::FileMode) => "FileMode".to_string(),
             Some(TypeKind::FileStatus) => "FileStatus".to_string(),
+            Some(TypeKind::MathStatus) => "MathStatus".to_string(),
             Some(TypeKind::DynamicString) => "DynamicString".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Struct(id)) => self

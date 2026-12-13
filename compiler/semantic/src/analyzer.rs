@@ -28,6 +28,7 @@ use crate::hir::{
     HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
 };
 use crate::input;
+use crate::math;
 use crate::memory;
 use crate::messages::{
     CollectionProblem, LoopControl, MemoryProblem, PointerProblem, SemanticMessage, TypeContext,
@@ -267,6 +268,7 @@ struct Analyzer {
     file_module: bool,
     string_module: bool,
     input_module: bool,
+    math_module: bool,
     current_function: Option<SymbolId>,
     parameter_indices: HashMap<SymbolId, usize>,
     function_output_params: HashMap<SymbolId, HashSet<usize>>,
@@ -324,6 +326,7 @@ impl Analyzer {
             file_module: false,
             string_module: false,
             input_module: false,
+            math_module: false,
             current_function: None,
             parameter_indices: HashMap::new(),
             function_output_params: HashMap::new(),
@@ -486,6 +489,7 @@ impl Analyzer {
         self.file_module = false;
         self.string_module = false;
         self.input_module = false;
+        self.math_module = false;
         self.header_declaration_context = false;
         self.prepare_structure_imports(module);
 
@@ -563,6 +567,9 @@ impl Analyzer {
                     }
                     crate::standard_modules::StandardModule::Input => {
                         self.process_input_include(include, standard);
+                    }
+                    crate::standard_modules::StandardModule::Math => {
+                        self.process_math_include(include, standard);
                     }
                 }
             } else {
@@ -683,6 +690,60 @@ impl Analyzer {
             return;
         }
         self.input_module = true;
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
+        }
+    }
+
+    fn process_math_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        let expected_header = match self.language() {
+            LanguageMode::French => standard.french_header(),
+            LanguageMode::English => standard.english_header(),
+        };
+        if include.path != expected_header {
+            self.report(
+                SemanticMessage::MathHeaderLanguageMismatch {
+                    path: include.path.clone(),
+                    expected: expected_header.to_string(),
+                },
+                include.span,
+            );
+        }
+        if self.math_module {
+            return;
+        }
+        self.math_module = true;
+        let decimal = self.types.primitive(Primitive::Decimal);
+        for constant in math::MathConstant::ALL {
+            let _ = self.symbols.declare(
+                self.module_scope,
+                constant.name(),
+                SymbolKind::MathConstant(constant),
+                include.span,
+                Some(decimal),
+            );
+        }
+        let status = self.types.math_status();
+        for constant in math::MathStatus::ALL {
+            let _ = self.symbols.declare(
+                self.module_scope,
+                constant.name(self.language()),
+                SymbolKind::MathStatusConstant(constant),
+                include.span,
+                Some(status),
+            );
+        }
         if !self
             .modules
             .iter()
@@ -1946,6 +2007,13 @@ impl Analyzer {
                     }
                     return self.types.file_status();
                 }
+                if name == math::status_type_name(self.language()) {
+                    if !self.math_module {
+                        self.report(SemanticMessage::MathTypeRequiresModule, syntax.span);
+                        return self.types.error();
+                    }
+                    return self.types.math_status();
+                }
                 if name == collection::type_name(self.language()) {
                     if !self.collection_module {
                         self.report(SemanticMessage::DynamicArrayRequiresModule, syntax.span);
@@ -2948,6 +3016,15 @@ impl Analyzer {
                         *span,
                     );
                     self.types.error()
+                } else if matches!(
+                    kind,
+                    Some(SymbolKind::MathConstant(_) | SymbolKind::MathStatusConstant(_))
+                ) {
+                    self.report(
+                        SemanticMessage::MathConstantReadOnly { name: name.clone() },
+                        *span,
+                    );
+                    self.types.error()
                 } else {
                     type_id.unwrap_or_else(|| self.types.error())
                 };
@@ -3089,6 +3166,20 @@ impl Analyzer {
                     };
                     return HirExpr {
                         kind,
+                        ty,
+                        span: *span,
+                    };
+                }
+                if let Some(SymbolKind::MathConstant(constant)) = kind {
+                    return HirExpr {
+                        kind: HirExprKind::MathConstant { constant },
+                        ty,
+                        span: *span,
+                    };
+                }
+                if let Some(SymbolKind::MathStatusConstant(status)) = kind {
+                    return HirExpr {
+                        kind: HirExprKind::MathStatusConstant { status },
                         ty,
                         span: *span,
                     };
@@ -3770,6 +3861,7 @@ impl Analyzer {
             || (matches!(
                 (self.types.kind(left.ty), self.types.kind(right.ty)),
                 (Some(TypeKind::FileStatus), Some(TypeKind::FileStatus))
+                    | (Some(TypeKind::MathStatus), Some(TypeKind::MathStatus))
                     | (Some(TypeKind::FileMode), Some(TypeKind::FileMode))
             ) && matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual))
         {
@@ -3948,6 +4040,9 @@ impl Analyzer {
         }
         if let Some(operation) = input::operation(callee, self.language()) {
             return self.check_input_operation(operation, callee, args, span, scope);
+        }
+        if let Some(operation) = math::operation(callee, self.language()) {
+            return self.check_math_operation(operation, callee, args, span, scope);
         }
         if let Some(operation) = file::operation(callee, self.language()) {
             return self.check_file_operation(operation, callee, args, span, scope);
@@ -4440,6 +4535,263 @@ impl Analyzer {
             return None;
         }
         Some(expression)
+    }
+
+    fn check_math_operation(
+        &mut self,
+        operation: math::MathOperation,
+        callee: &str,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if !self.math_module {
+            self.report(SemanticMessage::MathOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if args.len() != operation.argument_count() {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected: operation.argument_count(),
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if operation.is_advanced() {
+            return self.check_advanced_math(operation, args, span, scope);
+        }
+        let checked = match operation {
+            math::MathOperation::Abs => {
+                let value = self.check_math_numeric_argument(&args[0], scope);
+                if !self.is_math_numeric(value.ty) {
+                    self.report(
+                        SemanticMessage::IncompatibleTypes {
+                            found: self.type_name(value.ty),
+                            expected: "integer, long or decimal".to_string(),
+                            context: TypeContext::Argument,
+                        },
+                        args[0].span(),
+                    );
+                    return self.error_expr(span);
+                }
+                vec![value]
+            }
+            math::MathOperation::Min | math::MathOperation::Max => {
+                let left = self.check_math_numeric_argument(&args[0], scope);
+                if !self.is_math_numeric(left.ty) {
+                    self.report(
+                        SemanticMessage::IncompatibleTypes {
+                            found: self.type_name(left.ty),
+                            expected: "integer, long or decimal".to_string(),
+                            context: TypeContext::Argument,
+                        },
+                        args[0].span(),
+                    );
+                    return self.error_expr(span);
+                }
+                let right = self.check_math_numeric_argument(&args[1], scope);
+                if right.ty != left.ty {
+                    self.report(
+                        SemanticMessage::IncompatibleTypes {
+                            found: self.type_name(right.ty),
+                            expected: self.type_name(left.ty),
+                            context: TypeContext::Argument,
+                        },
+                        args[1].span(),
+                    );
+                    return self.error_expr(span);
+                }
+                vec![left, right]
+            }
+            math::MathOperation::Pow => {
+                let left = self.check_math_decimal_argument(&args[0], scope);
+                let right = self.check_math_decimal_argument(&args[1], scope);
+                let (Some(left), Some(right)) = (left, right) else {
+                    return self.error_expr(span);
+                };
+                vec![left, right]
+            }
+            _ => {
+                let Some(value) = self.check_math_decimal_argument(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                vec![value]
+            }
+        };
+        let ty = if operation.is_numeric_dispatch() {
+            checked[0].ty
+        } else {
+            self.types.primitive(Primitive::Decimal)
+        };
+        HirExpr {
+            kind: HirExprKind::MathCall {
+                operation,
+                args: checked,
+            },
+            ty,
+            span,
+        }
+    }
+
+    fn check_advanced_math(
+        &mut self,
+        operation: math::MathOperation,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        let status = self.types.math_status();
+        let (value_args, expected) = match operation {
+            math::MathOperation::TryAbs => {
+                let value = self.check_math_numeric_argument(&args[0], scope);
+                if !self.is_math_numeric(value.ty) {
+                    self.report(
+                        SemanticMessage::IncompatibleTypes {
+                            found: self.type_name(value.ty),
+                            expected: "integer, long or decimal".to_string(),
+                            context: TypeContext::Argument,
+                        },
+                        args[0].span(),
+                    );
+                    return self.error_expr(span);
+                }
+                (vec![value.clone()], value.ty)
+            }
+            math::MathOperation::TryPow => {
+                let left = self.check_math_decimal_argument(&args[0], scope);
+                let right = self.check_math_decimal_argument(&args[1], scope);
+                let (Some(left), Some(right)) = (left, right) else {
+                    return self.error_expr(span);
+                };
+                (vec![left, right], self.types.primitive(Primitive::Decimal))
+            }
+            _ => {
+                let Some(value) = self.check_math_decimal_argument(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                (vec![value], self.types.primitive(Primitive::Decimal))
+            }
+        };
+        let output = self.check_math_output_pointer(&args[args.len() - 1], expected, scope);
+        let Some(output) = output else {
+            return self.error_expr(span);
+        };
+        let mut checked = value_args;
+        checked.push(output);
+        HirExpr {
+            kind: HirExprKind::MathTryCall {
+                operation,
+                args: checked,
+            },
+            ty: status,
+            span,
+        }
+    }
+
+    fn check_math_numeric_argument(&mut self, argument: &ast::Expr, scope: ScopeId) -> HirExpr {
+        let value = self.check_expr(argument, scope, None);
+        if self.types.is_error(value.ty) {
+            return value;
+        }
+        if self.types.kind(value.ty) == Some(TypeKind::Double) && is_float_literal_expr(argument) {
+            return self.check_expr(
+                argument,
+                scope,
+                Some(self.types.primitive(Primitive::Decimal)),
+            );
+        }
+        if !self.is_math_numeric(value.ty) {
+            self.report(
+                SemanticMessage::IncompatibleTypes {
+                    found: self.type_name(value.ty),
+                    expected: "integer, long or decimal".to_string(),
+                    context: TypeContext::Argument,
+                },
+                argument.span(),
+            );
+            return self.error_expr(argument.span());
+        }
+        value
+    }
+
+    fn check_math_decimal_argument(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        let value = self.check_expr(argument, scope, None);
+        if self.types.kind(value.ty) == Some(TypeKind::Decimal) {
+            return Some(value);
+        }
+        if self.types.kind(value.ty) == Some(TypeKind::Double) && is_float_literal_expr(argument) {
+            let value = self.check_expr(
+                argument,
+                scope,
+                Some(self.types.primitive(Primitive::Decimal)),
+            );
+            if self.types.kind(value.ty) == Some(TypeKind::Decimal) {
+                return Some(value);
+            }
+        }
+        self.report(
+            SemanticMessage::IncompatibleTypes {
+                found: self.type_name(value.ty),
+                expected: "decimal".to_string(),
+                context: TypeContext::Argument,
+            },
+            argument.span(),
+        );
+        None
+    }
+
+    fn check_math_output_pointer(
+        &mut self,
+        argument: &ast::Expr,
+        expected: TypeId,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        if is_null_literal(argument) {
+            self.report(
+                SemanticMessage::MathOutputPointerInvalid {
+                    expected: self.type_name(expected),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        if self.types.pointer_target(expression.ty) != Some(expected) {
+            self.report(
+                SemanticMessage::MathOutputPointerInvalid {
+                    expected: self.type_name(expected),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        if !self.require_writable_output(&expression, argument.span()) {
+            return None;
+        }
+        Some(expression)
+    }
+
+    fn is_math_numeric(&self, ty: TypeId) -> bool {
+        matches!(
+            self.types.kind(ty),
+            Some(TypeKind::Integer | TypeKind::Long | TypeKind::Decimal)
+        )
     }
 
     fn check_input_operation(
@@ -6582,7 +6934,9 @@ impl Analyzer {
                     }
                 }
             }
-            HirExprKind::Call { args, .. } => {
+            HirExprKind::Call { args, .. }
+            | HirExprKind::MathCall { args, .. }
+            | HirExprKind::MathTryCall { args, .. } => {
                 for argument in args {
                     self.apply_expression_call_effects(argument, state);
                 }
@@ -7584,6 +7938,7 @@ impl Analyzer {
             Some(TypeKind::File) => file::type_name(self.language()).to_string(),
             Some(TypeKind::FileMode) => file::mode_type_name(self.language()).to_string(),
             Some(TypeKind::FileStatus) => file::status_type_name(self.language()).to_string(),
+            Some(TypeKind::MathStatus) => math::status_type_name(self.language()).to_string(),
             Some(TypeKind::DynamicString) => string::type_name(self.language()).to_string(),
             Some(TypeKind::Pointer(target)) => {
                 format!(
@@ -8425,6 +8780,18 @@ fn scan_expression_direct_effects(
                 pure_symbols,
             );
         }
+        HirExprKind::MathConstant { .. } | HirExprKind::MathStatusConstant { .. } => {}
+        HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
+            for argument in args {
+                scan_expression_direct_effects(
+                    argument,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -8693,6 +9060,12 @@ fn expression_may_release(
     prelude_scope: ScopeId,
 ) -> bool {
     match &expression.kind {
+        HirExprKind::MathConstant { .. } | HirExprKind::MathStatusConstant { .. } => false,
+        HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
+            args.iter().any(|argument| {
+                expression_may_release(argument, types, effects, symbols, prelude_scope)
+            })
+        }
         HirExprKind::Call { symbol, args } => {
             let callee_effect =
                 symbol.and_then(|symbol| call_effect(symbol, effects, symbols, prelude_scope));
@@ -8845,6 +9218,19 @@ fn is_string_create_expr(expression: &ast::Expr, language: LanguageMode) -> bool
     }
 }
 
+fn is_float_literal_expr(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::FloatLiteral { .. } => true,
+        ast::Expr::Unary {
+            op: ast::UnaryOp::Negate,
+            operand,
+            ..
+        }
+        | ast::Expr::Parenthesized { inner: operand, .. } => is_float_literal_expr(operand),
+        _ => false,
+    }
+}
+
 fn is_read_path_name(name: &str, language: LanguageMode) -> bool {
     match language {
         LanguageMode::French => name == "lire",
@@ -8888,6 +9274,12 @@ fn expression_may_mutate_collection(
                 || args.iter().any(|argument| {
                     expression_may_mutate_collection(argument, effects, symbols, prelude_scope)
                 })
+        }
+        HirExprKind::MathConstant { .. } | HirExprKind::MathStatusConstant { .. } => false,
+        HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
+            args.iter().any(|argument| {
+                expression_may_mutate_collection(argument, effects, symbols, prelude_scope)
+            })
         }
         HirExprKind::Unary { operand, .. }
         | HirExprKind::Convert { value: operand, .. }
@@ -9998,6 +10390,20 @@ fn validate_expression_effects(
                 reports,
             );
         }
+        HirExprKind::MathConstant { .. } | HirExprKind::MathStatusConstant { .. } => {}
+        HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
+            for argument in args {
+                validate_expression_effects(
+                    argument,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => validate_expression_effects(
             capacity,
             source,
@@ -10191,6 +10597,9 @@ fn validate_expression_effects(
 fn expression_contains_call(expression: &HirExpr) -> bool {
     match &expression.kind {
         HirExprKind::Call { .. } => true,
+        HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
+            args.iter().any(expression_contains_call)
+        }
         HirExprKind::Unary { operand, .. } => expression_contains_call(operand),
         HirExprKind::Binary { left, right, .. } => {
             expression_contains_call(left) || expression_contains_call(right)

@@ -35,8 +35,9 @@ concepts to learn.
 > path-based UTF-8 file writing and explicit native file resources via
 > `fichier.eh`/`file.eh`, UTF-8 file reading and EOF via the same module,
 > standard-input lines via `saisie.eh`/`input.eh`, explicitly owned dynamic UTF-8
-> text via `texte.eh`/`string.eh`, mixed French/English sources, and the integer
-> ELib Prelude.
+> text via `texte.eh`/`string.eh`, binary32 mathematics via
+> `maths.eh`/`math.eh`, mixed French/English sources, and the integer ELib
+> Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
 > Switch statements, unions/enums, borrowed text views, runtime string
@@ -495,8 +496,9 @@ restricted `DynamicArray<T>` collections, extended typed memory operations and
 validated ELib module metadata **are** implemented. Native C interoperability
 remains a proposal. Path-based file writing, explicit native file resources,
 public file reading, standard input, owned dynamic strings and non-owning
-dynamic-text writing sources are implemented. Borrowed views, pointer-form
-writer sources and runtime concatenation remain deferred. Null
+dynamic-text writing sources and the mathematical standard library are
+implemented. Borrowed views, pointer-form writer sources, numeric text
+conversion and runtime concatenation remain deferred. Null
 pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**

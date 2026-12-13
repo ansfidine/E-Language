@@ -67,6 +67,10 @@ pub enum SymbolKind {
     MemoryFill,
     /// Approved file mode or status constant.
     FileConstant(crate::file::FileConstant),
+    /// Approved mathematical value constant.
+    MathConstant(crate::math::MathConstant),
+    /// Approved mathematical status constant.
+    MathStatusConstant(crate::math::MathStatus),
 }
 
 /// A declared symbol with its declaration provenance.
