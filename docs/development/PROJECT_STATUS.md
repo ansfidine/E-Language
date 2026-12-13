@@ -76,7 +76,7 @@ mathematical contract pending).
 | Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
 | Specification | Draft v1.3 + DO023 runtime safety (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-114 (mixed accepted/pending status per ADR) | `docs/adr/` |
+| ADRs | ADR-001 … ADR-121 (mixed accepted/pending status per ADR) | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
@@ -257,8 +257,9 @@ semantic unit, 10 type-table unit. Documentation entries: 50.
 - Added direct-address/output-parameter provenance analysis with `E-T0097`,
   per-resource 64 KiB read buffers, repeated-failure retry tests, exact-limit
   boundary coverage and native Windows `ReadFile` input.
-- Gate A/B runtime stabilization is implemented; Gate C mathematical contract
-  approval is pending before `elib.math` implementation.
+- Gate A/B runtime stabilization is implemented; the Gate C `elib.math`
+  contract and ADR-115–121 package is prepared for mandatory owner approval
+  before any mathematical implementation.
 
 ### DO022 — File reading and input (in progress, 2026-12-13)
 

@@ -75,4 +75,7 @@ addresses/output parameters.
 - `file_runtime_faults.rs` covers native and allocation recovery.
 - `standard_input.rs` covers byte-exact redirected input.
 - `file_reading.rs` covers beginner boundaries.
-- Exact-commit tri-platform CI is recorded in the Gate A/B commit evidence.
+- Gate A/B commit `6882b8b`; exact-commit CI `49149489803` passed Ubuntu,
+  macOS and Windows. The earlier run `49148952218` failed Windows redirected
+  input at a broken-pipe EOF boundary; the corrective commit treats
+  `ERROR_BROKEN_PIPE`/`ERROR_HANDLE_EOF` as EOF.

@@ -257,5 +257,6 @@ ABI requires 64-bit `size_t`.
 | Read size policy | ADR-112 |
 | Native conversion | ADR-113 |
 | Stabilization record | `DO023_RUNTIME_STABILIZATION.md`, ADR-114 |
-| Gate A/B commit | Pending Gate A/B commit |
-| Exact-commit CI | Pending Gate A/B CI |
+| Gate A/B commit | `6882b8b` |
+| Exact-commit CI | `49149489803` green (Ubuntu/macOS/Windows) |
+| Corrective note | `49148952218` failed Windows only because `ReadFile` reported `ERROR_BROKEN_PIPE` for a partial final pipe line; `6882b8b` classifies broken-pipe/end-of-file as EOF |
