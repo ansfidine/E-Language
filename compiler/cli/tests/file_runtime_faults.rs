@@ -139,7 +139,8 @@ fn file_runtime_is_length_aware_partial_safe_and_failure_transactional() {
     let harness = temp.path.join("harness.c");
     fs::write(
         &harness,
-        r#"#define main ec_program_main
+        r#"#define _POSIX_C_SOURCE 200809L
+#define main ec_program_main
 #include "program.c"
 #undef main
 #include <assert.h>
