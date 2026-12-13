@@ -1,11 +1,11 @@
 # Compiler Architecture — v0.2
 
-**Status:** Describes the implemented compiler through DO019: modular loader,
+**Status:** Describes the implemented compiler through DO020: modular loader,
 bilingual front end, typed HIR (including public structures, restricted dynamic
-arrays, extended memory and path-based file writing), conservative function
-effects, deterministic C17 backend, checked runtime, native toolchain invocation
-and native tests. General user generics, dynamic strings, advanced file
-resources/reading, packages and separate object compilation remain deferred.
+arrays, extended memory, path writing and opaque file resources), conservative
+function effects, deterministic C17 backend, checked runtime, native toolchain
+invocation and native tests. General user generics, dynamic strings, public file
+reading, packages and separate object compilation remain deferred.
 
 ## 1. Principles
 

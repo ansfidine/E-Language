@@ -1,6 +1,6 @@
 # ADR-079: Opaque file resources and modes
 
-- **Status:** **Proposed (DO019 architecture only)**
+- **Status:** **Superseded/refined by ADR-083/084/086 (DO020)**
 - **Date:** 2026-12-13
 - **Related:** ADR-066, ADR-077, ADR-080
 

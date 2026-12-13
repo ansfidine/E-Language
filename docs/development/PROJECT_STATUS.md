@@ -256,7 +256,8 @@ fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
 - Established the hybrid string ownership architecture and documented deferred
   reading, `FileEnd` and standard input.
 - Gates: 627 tests, fmt, clippy, build and sanitizers locally; exact-commit CI
-  results are recorded in the DO020 technical report.
+  results and report run `49086596393` are recorded in the DO020 technical
+  report.
 
 ### DO019 — File operations and audit hardening (2026-12-13)
 

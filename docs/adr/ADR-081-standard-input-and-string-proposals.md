@@ -1,6 +1,6 @@
 # ADR-081: Standard input and string ownership proposals
 
-- **Status:** **Proposed (DO019)**
+- **Status:** **Proposals remain; refined by ADR-091/092 and STRING_OWNERSHIP_MODEL.md**
 - **Date:** 2026-12-13
 - **Related:** ADR-012, ADR-016, ADR-077
 

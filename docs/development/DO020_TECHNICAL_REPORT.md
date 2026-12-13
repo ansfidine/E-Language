@@ -534,7 +534,7 @@ Local platform: macOS. C17 references and documentation artifacts also pass.
 | B | `7a64bc0` | `49085554462` | green Ubuntu/macOS/Windows |
 | C–G initial | `f6bdeb4` | `49085872678` | failed Ubuntu harness `symlink` declaration |
 | C–G corrected | `4247c4f` | `49086231013` | green Ubuntu/macOS/Windows |
-| Report | report commit | report run | recorded by final evidence |
+| Report | `f71615f` | `49086596393` | green Ubuntu/macOS/Windows |
 | Final evidence | evidence commit | evidence run | recorded in external delivery message |
 
 The A failure was a test-root canonicalization issue; the C–G failure was a

@@ -1,6 +1,6 @@
 # ADR-080: File error contract proposal
 
-- **Status:** **Proposed (DO019)**
+- **Status:** **Accepted/refined as ADR-087 (DO020)**
 - **Date:** 2026-12-13
 - **Related:** ADR-069, ADR-077, ADR-079
 
