@@ -9,7 +9,7 @@
 | E | Beginner mathematical interface | After Gate C approval | Implemented |
 | F | Advanced mathematical interface | After Gate C approval | Implemented |
 | G | References and documentation | Approved contracts only | Implemented |
-| H | Integrated verification and benchmarks | No new feature approval implied | In preparation |
+| H | Integrated verification and benchmarks | No new feature approval implied | Implemented |
 | I | Final technical report | Independent review | Blocked |
 
 DO023 Gate A/B changes preserve approved signatures. The only tightening is

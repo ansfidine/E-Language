@@ -262,8 +262,9 @@ unit. Documentation entries: 60.
 - Gate C owner approval recorded; `elib.math`, `maths.eh`/`math.eh`, fourteen
   beginner operations, `MathPi`/`MathE`, five statuses and seven advanced
   recoverable operations are implemented with bilingual/mixed/C17 references.
-- Gate D/E/F/G integration is implemented; Gate H verification/benchmarks and
-  Gate I report remain.
+- Gate D/E/F/G integration is implemented; Gate H records local/sanitizer/
+  tri-platform CI evidence, mathematical and I/O benchmarks. Gate I report
+  remains.
 
 ### DO022 — File reading and input (in progress, 2026-12-13)
 
