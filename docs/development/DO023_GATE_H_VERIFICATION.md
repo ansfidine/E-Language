@@ -43,6 +43,7 @@ codegen and documentation counts are recorded in `PROJECT_STATUS.md`.
 | A/B runtime stabilization | `6882b8b` | `49149489803` | green Ubuntu/macOS/Windows |
 | C mathematical contract | `6ada0c3` | `49149942612` | green |
 | D/E/F/G mathematical implementation | `d4eeef0` | `49154056274` | green |
+| H verification package | `3a568ee` | `49154501421` | green |
 
 Failed attempt: `49148952218` failed Windows only because redirected stdin's
 partial final line produced `ERROR_BROKEN_PIPE`. `6882b8b` classifies

@@ -68,3 +68,14 @@ input, EOF, empty lines, encoding and buffer lifetime require separate design.
 - Alias/invalidation rules across modules.
 - Whether views can be stored in aggregates (currently no).
 - Native ABI/FFI exposure.
+
+---
+
+## DO023 research update
+
+DO023 does not implement public borrowed text views. The writable-pointer
+provenance model, owned-string registry, file-read recovery buffer and non-owning
+file-writing view confirm that any future borrowed view needs an explicit owner,
+lifetime, invalidation, retry and output-pointer contract. Views must not be
+smuggled through raw pointer aliases or become implicit writable storage. This
+remains research only.

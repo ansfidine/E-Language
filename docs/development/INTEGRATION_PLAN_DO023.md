@@ -10,7 +10,7 @@
 | F | Advanced mathematical interface | After Gate C approval | Implemented |
 | G | References and documentation | Approved contracts only | Implemented |
 | H | Integrated verification and benchmarks | No new feature approval implied | Implemented |
-| I | Final technical report | Independent review | Blocked |
+| I | Final technical report | Independent review | Prepared for review |
 
 DO023 Gate A/B changes preserve approved signatures. The only tightening is
 rejection of unsupported writable-output provenance (`E-T0097`); direct

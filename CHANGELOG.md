@@ -43,6 +43,7 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - 663 tests pass locally; formatting, clippy, build and sanitizers pass.
 - Gate H records exact-commit CI, numerical references, mathematical
   microbenchmarks and runtime-stabilization I/O measurements.
+- Gate I adds the 120-section technical report and external Desktop copy.
 
 ## [Unreleased] — Development Order 022 (file reading and input)
 

@@ -263,8 +263,8 @@ unit. Documentation entries: 60.
   beginner operations, `MathPi`/`MathE`, five statuses and seven advanced
   recoverable operations are implemented with bilingual/mixed/C17 references.
 - Gate D/E/F/G integration is implemented; Gate H records local/sanitizer/
-  tri-platform CI evidence, mathematical and I/O benchmarks. Gate I report
-  remains.
+  tri-platform CI evidence, mathematical and I/O benchmarks. The 120-section
+  Gate I report is prepared for independent review.
 
 ### DO022 — File reading and input (in progress, 2026-12-13)
 
