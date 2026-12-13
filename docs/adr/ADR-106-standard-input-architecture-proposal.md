@@ -1,6 +1,6 @@
 # ADR-106: Standard-input architecture proposal
 
-- **Status:** Proposed — pending Gate D approval (DO022)
+- **Status:** Accepted — Gate D approved (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-081, ADR-094, STANDARD_INPUT_CONTRACT_DO022.md
 

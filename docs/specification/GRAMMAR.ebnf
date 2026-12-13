@@ -184,6 +184,11 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
+(* STANDARD INPUT (DO022, ADR-106-107):
+   saisir/input are ordinary ELib calls requiring saisie.eh/input.eh.
+   They accept one owned-text pointer and return boolean. No input keyword or
+   console grammar is introduced. *)
+
 (* FILE READING (DO022, ADR-102-105):
    FichierLire/FileRead, FichierFin/FileEnd and lire/read are ordinary ELib calls
    requiring their explicit headers. read/lire consume path + owned-text pointer;
@@ -202,8 +207,8 @@ continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
    fichier.eh/file.eh import. File resources are opaque and non-copyable;
    Pointer<File> is the non-owning access form. Modes and statuses are typed
    ELib constants, not keywords or a general enum. Public reading, FileEnd and
-   standard input remain deferred. File operations MUST NOT print to the
-   console. *)
+   standard input are separate DO022 ELib calls. File operations MUST NOT print
+   to the console. *)
 
 (* --------------------------- Expressions ----------------------------- *)
 

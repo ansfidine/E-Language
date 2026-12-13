@@ -30,8 +30,8 @@ use ec_semantic::{
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
 use runtime::{
-    collection_runtime, extended_memory_runtime, file_runtime, memory_runtime, runtime_preamble,
-    string_runtime,
+    collection_runtime, extended_memory_runtime, file_runtime, input_runtime, memory_runtime,
+    runtime_preamble, string_runtime,
 };
 
 /// Conservative cumulative local/temporary storage per generated function.
@@ -295,6 +295,7 @@ struct Generator<'a> {
     uses_collection: bool,
     uses_file: bool,
     uses_string: bool,
+    uses_input: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -308,6 +309,11 @@ impl<'a> Generator<'a> {
             .modules
             .iter()
             .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL);
+        let uses_input = input
+            .program
+            .modules
+            .iter()
+            .any(|module| module.canonical == ec_semantic::input::INPUT_MODULE_CANONICAL);
         let uses_string = input
             .program
             .modules
@@ -317,7 +323,8 @@ impl<'a> Generator<'a> {
                 .program
                 .modules
                 .iter()
-                .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL);
+                .any(|module| module.canonical == ec_semantic::FILE_MODULE_CANONICAL)
+            || uses_input;
         let uses_memory = uses_collection
             || uses_string
             || input
@@ -352,6 +359,7 @@ impl<'a> Generator<'a> {
             uses_collection,
             uses_file,
             uses_string,
+            uses_input,
         }
     }
 
@@ -430,6 +438,9 @@ impl<'a> Generator<'a> {
         }
         if self.uses_string {
             out.push_str(string_runtime())?;
+        }
+        if self.uses_input {
+            out.push_str(input_runtime())?;
         }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
@@ -1756,6 +1767,15 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                 let destination_value = self.spill(destination_value, destination.ty)?;
                 Ok(format!(
                     "ec_file_read_path_text({path_value}, {destination_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::InputLine { destination } => {
+                let destination_value = self.lower_expr(destination)?;
+                let destination_value = self.spill(destination_value, destination.ty)?;
+                Ok(format!(
+                    "ec_input_line({destination_value}, {}, {})",
                     c_source_literal(self.source.name()),
                     self.source.line_col(expression.span.start).0
                 ))

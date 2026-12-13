@@ -117,6 +117,7 @@ Do **not** register library functions in the keyword registry.
 | `memoire.eh` | `memory.eh` | Memory management; allocation, release and typed reallocation implemented through the compiler-assisted `elib.memory` runtime. The authoritative contract is `elib/memory/module.toml`, embedded at compiler build time. |
 | `fichier.eh` | `file.eh` | File operations |
 | `texte.eh` | `string.eh` | String manipulation |
+| `saisie.eh` | `input.eh` | Standard-input lines into owned text |
 | `temps.eh` | `time.eh` | Date and time |
 | `aleatoire.eh` | `random.eh` | Random generation |
 | `reseau.eh` | `network.eh` | Networking |
@@ -242,7 +243,8 @@ are added progressively; no empty placeholder implementations.
 `elib/memory/module.toml` and `elib/collection/module.toml` share one validated
 schema and one build-time parser/validator; DO019/DO020/DO021 add
 `elib/file/module.toml` and `elib/string/module.toml` with their beginner/advanced
-exports through the same schema. Generated metadata drives
+exports through the same schema. DO022 adds `elib/input/module.toml` with the
+approved beginner line-input export. Generated metadata drives
 standard-module header resolution, bilingual operation names, descriptor type
 names, arity/return contracts, implementation classification, status and runtime
 capabilities. The Prelude remains E-authored and automatic. See ADR-070 and

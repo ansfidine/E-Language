@@ -4636,20 +4636,26 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     let string =
         crate::elib_metadata::parse_module(&metadata_source("../../elib/string/module.toml"))
             .expect("string metadata");
+    let input =
+        crate::elib_metadata::parse_module(&metadata_source("../../elib/input/module.toml"))
+            .expect("input metadata");
     assert_eq!(file.exports.len(), 9);
     assert_eq!(string.exports.len(), 8);
+    assert_eq!(input.exports.len(), 1);
     crate::elib_metadata::validate_modules(&[
         memory.clone(),
         collection.clone(),
         file.clone(),
         string.clone(),
+        input.clone(),
     ])
     .expect("module registry");
 
-    assert_eq!(crate::ELIB_MODULES.len(), 4);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 30);
+    assert_eq!(crate::ELIB_MODULES.len(), 5);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 31);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
+    assert_eq!(input.canonical, "elib.input");
     assert_eq!(
         crate::collection::COLLECTION_MODULE_CANONICAL,
         collection.canonical
@@ -4674,6 +4680,15 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
         }));
     }
     for export in &string.exports {
+        assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
+            generated.canonical == export.canonical
+                && generated.french == export.french
+                && generated.english == export.english
+                && generated.implemented
+                && generated.runtime == export.runtime.as_slice()
+        }));
+    }
+    for export in &input.exports {
         assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
             generated.canonical == export.canonical
                 && generated.french == export.french
@@ -4716,6 +4731,14 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     assert_eq!(
         crate::resolve_standard_module("texte.eh").map(|module| module.canonical()),
         Some("elib.string")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("input.eh").map(|module| module.canonical()),
+        Some("elib.input")
+    );
+    assert_eq!(
+        crate::resolve_standard_module("saisie.eh").map(|module| module.canonical()),
+        Some("elib.input")
     );
 }
 
@@ -5312,6 +5335,39 @@ fn file_reading_type_checks_in_both_languages_and_requires_modules() {
         "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); FileEnd(PointerAddress(f), null); return 0; }\n",
     );
     assert_has_code(&end_null, "E-T0083");
+}
+
+#[test]
+fn console_input_type_checks_in_both_languages_and_requires_modules() {
+    let english = analyze_source(
+        "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not input(PointerAddress(s))) { return 1; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\n#inclure<saisie.eh>\n#inclure<texte.eh>\nfonction principal() { definir TexteDynamique s = TexteCreer(); si (non saisir(PointeurAdresse(s))) { returner 1; } TexteLiberer(PointeurAdresse(s)); returner 0; }\n",
+    );
+    assert_clean(&french);
+
+    let missing_input_module = analyze_source(
+        "@lang en;\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); input(PointerAddress(s)); return 0; }\n",
+    );
+    assert_has_code(&missing_input_module, "E-T0094");
+    let missing_string_module = analyze_source(
+        "@lang en;\n#include<input.eh>\nfunction main() { input(null); return 0; }\n",
+    );
+    assert_has_code(&missing_string_module, "E-T0087");
+    let null_destination = analyze_source(
+        "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { input(null); return 0; }\n",
+    );
+    assert_has_code(&null_destination, "E-T0095");
+    let arity = analyze_source(
+        "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { input(); return 0; }\n",
+    );
+    assert_has_code(&arity, "E-T0005");
+    let repeated_destination = analyze_source(
+        "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not input(PointerAddress(s))) { return 1; } if (not input(PointerAddress(s))) { return 2; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert_clean(&repeated_destination);
 }
 
 // --- DO020 advanced file resources -----------------------------------------

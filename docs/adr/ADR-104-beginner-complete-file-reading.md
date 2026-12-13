@@ -1,6 +1,6 @@
 # ADR-104: Beginner complete-file reading proposal
 
-- **Status:** Proposed — pending Gate B owner approval (DO022)
+- **Status:** Accepted — Gate B approved (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-102, ADR-105
 

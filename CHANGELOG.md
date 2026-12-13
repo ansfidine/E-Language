@@ -17,6 +17,9 @@ Milestone numbers refer to the Master Development Specification v1.0.
   semantics, invalid-encoding and too-small-request statuses.
 - Beginner transactional complete-file replacement with 64 MiB limit and
   destination preservation on failure.
+- Approved beginner `saisir`/`input` line input with owned-text replacement,
+  LF/CRLF/CR and NUL policy, UTF-8 validation, 1 MiB limit, persistent buffering
+  and Windows interactive/redirected handling.
 - Executable documentation input fixtures and French/English/mixed/reverse/C17
   file-reading references.
 
@@ -33,10 +36,10 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 ### Verified
 
-- 642 tests pass, including 5 file-reading integration tests, 10 documentation
-  tests and 26 C17 reference programs; formatting, clippy, build and sanitizers
-  pass locally.
-- Standard input and owned-text writing remain at mandatory approval checkpoints.
+- 648 tests pass, including 5 file-reading and 4 standard-input integration
+  tests, 10 documentation tests and 26 C17 reference programs; formatting,
+  clippy, build and sanitizers pass locally.
+- Owned-text writing remains at the mandatory Gate F approval checkpoint.
 
 ## [Unreleased] — Development Order 021 (dynamic strings and ownership foundations)
 

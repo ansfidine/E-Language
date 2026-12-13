@@ -1,8 +1,9 @@
 # ELib File Library — `elib.file`
 
 **Status:** DO022 implements advanced UTF-8 file reading, `FileEnd` and beginner
-path-based reading after explicit owner approval. Standard input and owned-text
-writing integration remain separate checkpoints.
+path-based reading after explicit owner approval. Standard input is implemented
+as the separate `elib.input` module; owned-text writing integration remains a
+separate checkpoint.
 
 ## Module
 
@@ -197,9 +198,9 @@ deferred.
 
 ## Deferred vocabulary
 
-Public file reading and EOF are implemented. Standard input, binary file APIs,
-general enums, integer conversions, resource serialization, arbitrary native
-handle exposure and a stable file-descriptor ABI remain unavailable.
+Public file reading and EOF are implemented. Binary file APIs, general enums,
+integer conversions, resource serialization, arbitrary native handle exposure
+and a stable file-descriptor ABI remain unavailable.
 
 Future owned-text integration is not part of the ratified file signatures.
 `ecrire`/`write` and `FileWrite` continue to accept immutable `texte`/`string`

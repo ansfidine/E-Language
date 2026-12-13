@@ -2,8 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v1.2 — DO022 adds approved UTF-8 file reading, EOF queries and
-beginner path-based reading (pre-alpha).
+**Status:** Draft v1.3 — DO022 adds approved UTF-8 file reading, EOF queries,
+beginner path-based reading and beginner standard-input lines (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -301,6 +301,7 @@ Approved for the initial compiler line:
 | File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019)**; explicit `fichier.eh`/`file.eh`; `(string, string) -> boolean` |
 | File resources | `FichierInitialiser`/`FileInit`, `FichierOuvrir`/`FileOpen`, `FichierFermer`/`FileClose`, `FichierEcrire`/`FileWrite`, `FichierExiste`/`FileExists`, `FichierTaille`/`FileSize` | **Implemented (DO020)**; opaque resources, typed modes/statuses, explicit close |
 | File reading | `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read` | **Implemented (DO022)**; owned destination, UTF-8 boundaries, EOF, partial progress |
+| Standard input | `saisir`/`input` | **Implemented (DO022)**; one logical line, owned destination, UTF-8 validation, CRLF/CR policy, 1 MiB limit |
 | Owned text | `TexteDynamique`/`DynamicString`, `TexteCreer`/`StringCreate`, `TexteAjouter`/`StringAppend`, `TexteLongueur`/`StringLength`, `TexteCapacite`/`StringCapacity`, `TexteReserver`/`StringReserve`, `TexteVider`/`StringClear`, `TexteLiberer`/`StringFree`, `TexteComparer`/`StringCompare` | **Implemented (DO021)**; explicit import, ownership, byte lengths, embedded NUL, direct display |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
@@ -628,6 +629,16 @@ successful complete reading/closure. EOF and empty/zero-request states are
 distinct; invalid encoding and too-small delivery limits have recoverable
 statuses. The exact approved contract is in `FILE_READING_CONTRACT_DO022.md`.
 
+`elib.input` provides beginner `saisir(Pointeur<TexteDynamique>) -> booleen` and
+`input(Pointer<DynamicString>) -> boolean`. A successful call replaces the
+destination with one logical line; failures preserve it. LF and CRLF delimiters
+are stripped, standalone CR and embedded NUL are content, empty lines succeed,
+EOF returns false, invalid UTF-8 or a line over 1 MiB is consumed and returns
+false, and a fixed read-ahead buffer preserves following lines. Interactive
+Windows consoles use validated wide-character input; redirected streams remain
+UTF-8 byte streams. The exact approved contract is in
+`STANDARD_INPUT_CONTRACT_DO022.md`.
+
 `elib.string` provides `TexteDynamique`/`DynamicString`, an opaque explicitly
 owned UTF-8 text resource distinct from immutable `texte`/`string`.
 `StringCreate` is allocation-free; append/reserve perform checked growth;
@@ -637,14 +648,13 @@ display of a dynamic-string identifier is non-owning. Invalid UTF-8 append and
 allocation failure return false without mutation. Embedded NUL is content.
 
 The exact approved contract is in `STRING_API_CONTRACT_DO021.md`. Automatic
-conversion, runtime concatenation, borrowed views, file reading and standard
-input remain deferred.
+conversion, runtime concatenation and borrowed views remain deferred.
 
 ## DO020 implemented boundary and deferred proposals
 
-Path writing, explicit file resources, file reading and owned dynamic strings
-are implemented. Native C interoperability remains a proposal. Standard input
-(`FichierLire`/`FileRead`, `lire`/`read`), `FichierFin`/`FileEnd`, standard input,
-dynamic strings, seeking, locking, atomic replacement, deletion, renaming and
-directory management remain deferred. `ecrire`/`write` are never console-output
-aliases. File type identities are not a stable external ABI.
+Path writing, explicit file resources, file reading, standard input and owned
+dynamic strings are implemented. Native C interoperability remains a proposal.
+Advanced typed-status input, dynamic-text writing integration, seeking, locking,
+atomic replacement, deletion, renaming and directory management remain
+deferred. `ecrire`/`write` are never console-output aliases. File type identities
+are not a stable external ABI.

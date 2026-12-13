@@ -99,8 +99,9 @@ remains unchanged.
 ## Deferred
 
 Borrowed views, automatic conversions, runtime concatenation, Unicode indexing/
-grapheme segmentation, normalization, locale collation, formatting, file reading,
-standard input, FFI exposure and a stable external ABI.
+grapheme segmentation, normalization, locale collation, formatting, FFI exposure
+and a stable external ABI. DO022 provides separate file-reading and standard-
+input operations that use owned text destinations.
 
 <!-- verified-example: string-en -->
 <!-- verified-example: string-fr -->

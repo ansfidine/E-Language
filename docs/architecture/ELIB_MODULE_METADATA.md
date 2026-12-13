@@ -60,3 +60,12 @@ existing five arithmetic names.
 Public package manifests, external module metadata, remote discovery, plugin
 registries, native library descriptors and user-defined metadata remain
 deferred.
+
+
+## DO022 input module
+
+`elib/input/module.toml` registers `elib.input`, headers `saisie.eh`/
+`input.eh`, and the approved `saisir`/`input(Pointer<DynamicString>) -> boolean`
+export. Its runtime capabilities are `input`, `string` and `memory`; it does not
+expose file operations. The same schema-v2 validator checks arity, contract
+types, implementation classification and runtime capabilities.

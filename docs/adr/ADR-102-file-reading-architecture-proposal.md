@@ -1,6 +1,6 @@
 # ADR-102: File-reading architecture proposal
 
-- **Status:** Proposed — pending Gate B owner approval (DO022)
+- **Status:** Accepted — Gate B approved (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-083, ADR-087, FILE_READING_CONTRACT_DO022.md
 

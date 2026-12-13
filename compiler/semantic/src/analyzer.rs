@@ -27,6 +27,7 @@ use crate::hir::{
     HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
     HirInitializer, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt, HirWhile,
 };
+use crate::input;
 use crate::memory;
 use crate::messages::{
     CollectionProblem, LoopControl, MemoryProblem, PointerProblem, SemanticMessage, TypeContext,
@@ -255,6 +256,7 @@ struct Analyzer {
     collection_module: bool,
     file_module: bool,
     string_module: bool,
+    input_module: bool,
 }
 
 impl Analyzer {
@@ -307,6 +309,7 @@ impl Analyzer {
             collection_module: false,
             file_module: false,
             string_module: false,
+            input_module: false,
         }
     }
 
@@ -463,6 +466,7 @@ impl Analyzer {
         self.collection_module = false;
         self.file_module = false;
         self.string_module = false;
+        self.input_module = false;
         self.header_declaration_context = false;
         self.prepare_structure_imports(module);
 
@@ -537,6 +541,9 @@ impl Analyzer {
                     }
                     crate::standard_modules::StandardModule::String => {
                         self.process_string_include(include, standard);
+                    }
+                    crate::standard_modules::StandardModule::Input => {
+                        self.process_input_include(include, standard);
                     }
                 }
             } else {
@@ -623,6 +630,40 @@ impl Analyzer {
             return;
         }
         self.string_module = true;
+        if !self
+            .modules
+            .iter()
+            .any(|module| module.canonical == standard.canonical())
+        {
+            self.modules.push(crate::hir::HirModule {
+                canonical: standard.canonical().to_string(),
+                source_paths: vec![include.path.clone()],
+            });
+        }
+    }
+
+    fn process_input_include(
+        &mut self,
+        include: &ast::IncludeDecl,
+        standard: crate::standard_modules::StandardModule,
+    ) {
+        let expected_header = match self.language() {
+            LanguageMode::French => standard.french_header(),
+            LanguageMode::English => standard.english_header(),
+        };
+        if include.path != expected_header {
+            self.report(
+                SemanticMessage::InputHeaderLanguageMismatch {
+                    path: include.path.clone(),
+                    expected: expected_header.to_string(),
+                },
+                include.span,
+            );
+        }
+        if self.input_module {
+            return;
+        }
+        self.input_module = true;
         if !self
             .modules
             .iter()
@@ -3881,6 +3922,9 @@ impl Analyzer {
         if is_read_path_name(callee, self.language()) {
             return self.check_file_read_path(args, span, scope);
         }
+        if let Some(operation) = input::operation(callee, self.language()) {
+            return self.check_input_operation(operation, callee, args, span, scope);
+        }
         if let Some(operation) = file::operation(callee, self.language()) {
             return self.check_file_operation(operation, callee, args, span, scope);
         }
@@ -4349,6 +4393,58 @@ impl Analyzer {
             return None;
         }
         Some(expression)
+    }
+
+    fn check_input_operation(
+        &mut self,
+        _operation: input::InputOperation,
+        callee: &str,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if !self.input_module {
+            self.report(SemanticMessage::InputOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if !self.string_module {
+            self.report(SemanticMessage::StringOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if args.len() != 1 {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected: 1,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        if is_null_literal(&args[0]) {
+            self.report(SemanticMessage::InputDestinationInvalid, args[0].span());
+            return self.error_expr(span);
+        }
+        let Some(destination) = self.check_dynamic_string_pointer(&args[0], scope) else {
+            return self.error_expr(span);
+        };
+        HirExpr {
+            kind: HirExprKind::InputLine {
+                destination: Box::new(destination),
+            },
+            ty: self.types.primitive(Primitive::Boolean),
+            span,
+        }
     }
 
     fn check_file_operation(
@@ -8127,6 +8223,15 @@ fn scan_expression_direct_effects(
                 pure_symbols,
             );
         }
+        HirExprKind::InputLine { destination } => {
+            scan_expression_direct_effects(
+                destination,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -8788,6 +8893,9 @@ fn expression_may_mutate_collection(
         HirExprKind::FileReadPath { path, destination } => {
             expression_may_mutate_collection(path, effects, symbols, prelude_scope)
                 || expression_may_mutate_collection(destination, effects, symbols, prelude_scope)
+        }
+        HirExprKind::InputLine { destination } => {
+            expression_may_mutate_collection(destination, effects, symbols, prelude_scope)
         }
         HirExprKind::DynamicArrayCreate { capacity, .. }
         | HirExprKind::DynamicArrayLength { array: capacity }
@@ -9714,6 +9822,17 @@ fn validate_expression_effects(
                 prelude_scope,
                 reports,
             );
+            validate_expression_effects(
+                destination,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::InputLine { destination } => {
             validate_expression_effects(
                 destination,
                 source,

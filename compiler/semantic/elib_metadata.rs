@@ -76,11 +76,12 @@ const CATEGORIES: &[&str] = &[
     "collection",
     "file",
     "string",
+    "input",
     "prelude",
 ];
 const IMPLEMENTATIONS: &[&str] = &["compiler-runtime", "compiler-assisted", "e-authored"];
 const STATUSES: &[&str] = &["implemented", "deferred"];
-const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file", "string"];
+const RUNTIME_CAPABILITIES: &[&str] = &["memory", "collection", "file", "string", "input"];
 const EXPORT_REQUIRED: &[&str] = &[
     "operation",
     "canonical",
@@ -254,7 +255,7 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
 /// Validate one module and its exports.
 fn expected_module_shape(module: &ModuleMetadata) -> Result<(), String> {
     match module.canonical.as_str() {
-        "elib.memory" | "elib.collection" | "elib.file" | "elib.string" => {
+        "elib.memory" | "elib.collection" | "elib.file" | "elib.string" | "elib.input" => {
             if module.kind != "specialized-native" {
                 return Err(format!(
                     "module `{}` must use kind `specialized-native`",
@@ -326,6 +327,18 @@ fn expected_export_shape(
             other => {
                 return Err(format!(
                     "elib.string has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        "elib.input" => match export.operation.as_str() {
+            "input" => (
+                &["input", "string", "memory"][..],
+                "compiler-runtime",
+                "input",
+            ),
+            other => {
+                return Err(format!(
+                    "elib.input has no supported metadata shape for operation `{other}`"
                 ))
             }
         },
@@ -687,6 +700,14 @@ fn validate_operation_contract(
             other => {
                 return Err(format!(
                     "elib.string has no supported semantic contract for operation `{other}`"
+                ))
+            }
+        },
+        "elib.input" => match export.operation.as_str() {
+            "input" => (0, 1, &["pointer<dynamic_string>"], "boolean"),
+            other => {
+                return Err(format!(
+                    "elib.input has no supported semantic contract for operation `{other}`"
                 ))
             }
         },

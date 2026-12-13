@@ -1,7 +1,10 @@
 # DO022 Standard-Input Contract
 
-**Status:** PENDING explicit project-owner approval. Gate D decision package.
-No public console-input implementation is authorized until approved.
+**Status:** APPROVED by the project owner at the mandatory Gate D checkpoint.
+The exact `saisir`/`input` signature, beginner-only scope, replacement/empty/EOF
+semantics, delimiter and NUL policy, UTF-8/limit recovery, buffering, 1 MiB
+limit and Windows interactive/redirected behavior are frozen for DO022
+implementation.
 
 ## Module
 
@@ -95,11 +98,12 @@ and borrowed input views remain deferred.
 
 ## Approval record
 
-- [ ] Owner approves exact input/saisir signature and beginner-only scope.
-- [ ] Owner approves replacement/empty/EOF/final-line semantics.
-- [ ] Owner approves LF/CRLF/standalone-CR/NUL policy.
-- [ ] Owner approves invalid-UTF-8 and over-limit recovery.
-- [ ] Owner approves 1 MiB limit, buffering and allocation-failure behavior.
-- [ ] Owner approves Windows interactive/redirected behavior.
+- [x] Owner approves exact input/saisir signature and beginner-only scope.
+- [x] Owner approves replacement/empty/EOF/final-line semantics.
+- [x] Owner approves LF/CRLF/standalone-CR/NUL policy.
+- [x] Owner approves invalid-UTF-8 and over-limit recovery.
+- [x] Owner approves 1 MiB limit, buffering and allocation-failure behavior.
+- [x] Owner approves Windows interactive/redirected behavior.
 
-Until checked, Gate E implementation is blocked.
+Approval basis: DO022 Gate D owner answer. Later contract changes require a new
+explicit checkpoint.

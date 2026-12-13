@@ -98,6 +98,10 @@ pub(crate) enum SemanticMessage {
         path: String,
         expected: String,
     },
+    InputHeaderLanguageMismatch {
+        path: String,
+        expected: String,
+    },
     ShadowedDeclaration {
         name: String,
     },
@@ -327,6 +331,8 @@ pub(crate) enum SemanticMessage {
     },
     StringResourceReturnForbidden,
     StringQueryExpressionInvalid,
+    InputOperationRequiresModule,
+    InputDestinationInvalid,
     DuplicateModule {
         module: String,
     },
@@ -380,6 +386,7 @@ impl SemanticMessage {
             Self::MemoryHeaderLanguageMismatch { .. } => "E-S0009",
             Self::FileHeaderLanguageMismatch { .. } => "E-S0011",
             Self::StringHeaderLanguageMismatch { .. } => "E-S0012",
+            Self::InputHeaderLanguageMismatch { .. } => "E-S0013",
             Self::ShadowedDeclaration { .. } => "E-S0006",
             Self::UnreachableCode => "E-S0007",
             Self::InvalidVariableType { .. } => "E-T0001",
@@ -470,6 +477,8 @@ impl SemanticMessage {
             Self::StringPointerPosition { .. } => "E-T0091",
             Self::StringResourceReturnForbidden => "E-T0092",
             Self::StringQueryExpressionInvalid => "E-T0093",
+            Self::InputOperationRequiresModule => "E-T0094",
+            Self::InputDestinationInvalid => "E-T0095",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -554,6 +563,9 @@ impl SemanticMessage {
             ),
             Self::StringHeaderLanguageMismatch { path, expected } => format!(
                 "string module header `{path}` does not match the program language; use `{expected}`"
+            ),
+            Self::InputHeaderLanguageMismatch { path, expected } => format!(
+                "input module header `{path}` does not match the program language; use `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "declaration `{name}` shadows an outer declaration"
@@ -831,6 +843,13 @@ impl SemanticMessage {
             Self::StringOperationRequiresModule => {
                 "string operations require an explicit `string.eh` import".to_string()
             }
+            Self::InputOperationRequiresModule => {
+                "console input requires an explicit `input.eh` import".to_string()
+            }
+            Self::InputDestinationInvalid => {
+                "console input destination must be a non-null address of an owned dynamic string"
+                    .to_string()
+            }
             Self::StringTypeRequiresModule => {
                 "dynamic string types require an explicit `string.eh` import".to_string()
             }
@@ -990,6 +1009,9 @@ impl SemanticMessage {
             ),
             Self::StringHeaderLanguageMismatch { path, expected } => format!(
                 "l'en-tête du module texte `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
+            ),
+            Self::InputHeaderLanguageMismatch { path, expected } => format!(
+                "l'en-tête du module d'entrée `{path}` ne correspond pas à la langue du programme ; utilisez `{expected}`"
             ),
             Self::ShadowedDeclaration { name } => format!(
                 "la déclaration `{name}` masque une déclaration externe"
@@ -1271,6 +1293,12 @@ impl SemanticMessage {
             }
             Self::StringOperationRequiresModule => {
                 "les opérations de texte exigent un import explicite de `texte.eh`".to_string()
+            }
+            Self::InputOperationRequiresModule => {
+                "l'entrée console exige un import explicite de `saisie.eh`".to_string()
+            }
+            Self::InputDestinationInvalid => {
+                "la destination de l'entrée console doit être l'adresse non nulle d'un texte dynamique possédé".to_string()
             }
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()

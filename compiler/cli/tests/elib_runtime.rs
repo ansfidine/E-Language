@@ -152,6 +152,15 @@ fn runtime_capabilities_follow_imported_modules() {
     assert!(file_reading.contains("ec_file_end"));
     assert!(file_reading.contains("ec_string_create"));
 
+    let input = translate(
+        "input",
+        "@lang en;\n#include<input.eh>\n#include<string.eh>\nfunction main() { define DynamicString s = StringCreate(); if (not input(PointerAddress(s))) { return 1; } StringFree(PointerAddress(s)); return 0; }\n",
+    );
+    assert!(input.contains("ec_input_line"));
+    assert!(input.contains("ec_string_create"));
+    assert!(input.contains("ec_memory_allocate_core"));
+    assert!(!input.contains("ec_file_open"));
+
     let string_memory = translate(
         "string-memory",
         "@lang en;\n#include<string.eh>\n#include<memory.eh>\nfunction main() { define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); define DynamicString s = StringCreate(); StringFree(PointerAddress(s)); return 0; }\n",

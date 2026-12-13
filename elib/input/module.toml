@@ -1,0 +1,27 @@
+# Authoritative declaration of the DO022 elib.input module.
+
+[module]
+schema = 2
+canonical = "elib.input"
+version = "0.1.0-draft"
+kind = "specialized-native"
+requires_native_runtime = true
+shared_implementation = true
+
+[headers]
+french = "saisie.eh"
+english = "input.eh"
+
+[[exports]]
+operation = "input"
+canonical = "elib.input.input"
+french = "saisir"
+english = "input"
+type_arguments = 0
+arguments = ["pointer<DynamicString>"]
+value_arguments = 1
+return_contract = "boolean"
+category = "input"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["input", "string", "memory"]

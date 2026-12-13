@@ -1,10 +1,9 @@
 # String Ownership Model — Architecture Foundations
 
-**Status:** DO021 moves the owned layer to an approved `elib.string` architecture;
-exact public signatures remain at the mandatory focused owner checkpoint. No
-owned-string implementation, borrowed-view type, public file reading or
-standard-input syntax is claimed until that approval and the corresponding
-gates are complete.
+**Status:** DO021 approved and implemented the owned `elib.string` layer.
+DO022 adds approved file-reading and standard-input operations that use owned
+text destinations. Borrowed views remain architecture research and are not
+implemented.
 
 ## Current representation
 
@@ -98,10 +97,11 @@ string.
 
 ## Standard-input integration
 
-Console input remains separate from file reading. Future line/bounded/numeric
-input must define EOF, empty input, invalid UTF-8, conversion failure, terminal
-versus redirected input and Windows/POSIX encoding. `lire`/`read` are not
-authorized for console input.
+Console input remains separate from file reading. DO022 implements the approved
+beginner `saisir`/`input` line operation with EOF, empty-line, UTF-8, delimiter,
+limit, buffering and Windows/POSIX encoding rules. `lire`/`read` remain
+path-based file operations and are not console input. Advanced typed and numeric
+input remain deferred.
 
 ## Unresolved decisions
 

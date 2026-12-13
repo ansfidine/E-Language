@@ -206,6 +206,14 @@ printf 'Bonjour Easy C' >"$TMP/sanitizer-file-reading.dir/sanitizer-read.txt"
 printf 'Bonjour Easy C\n14\n' >"$TMP/sanitizer-file-reading.expected"
 diff -u "$TMP/sanitizer-file-reading.expected" "$TMP/sanitizer-file-reading.out"
 
+"$EC" translate tests/native/sanitizer_input.e --to c -o "$TMP/sanitizer-input.c"
+compile "$TMP/sanitizer-input.c" "$TMP/sanitizer-input"
+printf 'café\r\nsecond\n' >"$TMP/sanitizer-input.stdin"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-input" <"$TMP/sanitizer-input.stdin" >"$TMP/sanitizer-input.out" 2>"$TMP/sanitizer-input.err"
+printf 'café\n5\nsecond\n6\n' >"$TMP/sanitizer-input.expected"
+diff -u "$TMP/sanitizer-input.expected" "$TMP/sanitizer-input.out"
+
 "$EC" translate tests/native/sanitizer_strings.e --to c -o "$TMP/sanitizer-strings.c"
 compile "$TMP/sanitizer-strings.c" "$TMP/sanitizer-strings"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

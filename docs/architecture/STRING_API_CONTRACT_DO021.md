@@ -225,8 +225,9 @@ fonction principal() {
 
 Borrowed public views, automatic conversion between immutable/owned text,
 runtime concatenation syntax, Unicode indexing/graphemes/normalization,
-locale collation, general formatting, file reading, standard input, general
-FFI, package/OOP features.
+locale collation and general formatting. DO022 adds separate approved file
+reading and standard-input operations; general FFI and package/OOP features
+remain deferred.
 
 ## Approval record
 

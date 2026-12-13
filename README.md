@@ -33,13 +33,14 @@ concepts to learn.
 > multi-file project modules with typed headers and public nominal structures,
 > restricted dynamic arrays via `collection.eh`, typed extended memory operations,
 > path-based UTF-8 file writing and explicit native file resources via
-> `fichier.eh`/`file.eh`, explicitly owned dynamic UTF-8 text via
-> `texte.eh`/`string.eh`, mixed French/English sources, and the integer ELib
-> Prelude.
+> `fichier.eh`/`file.eh`, UTF-8 file reading and EOF via the same module,
+> standard-input lines via `saisie.eh`/`input.eh`, explicitly owned dynamic UTF-8
+> text via `texte.eh`/`string.eh`, mixed French/English sources, and the integer
+> ELib Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
 > Switch statements, unions/enums, borrowed text views, runtime string
-> concatenation, public file reading, standard input, package management,
+> concatenation, dynamic-text writing integration, package management,
 > floating-point ranges and unrestricted pointer operations (arithmetic,
 > ordering, subtraction, casts, array decay) remain future milestones. Project-local and standard ELib module imports are
 > implemented. The built-in `elib.memory`, `elib.collection`, `elib.file` and
@@ -250,8 +251,8 @@ function main() {
 Supported operations are create, append, length, capacity, reserve, clear,
 free and compare. Length/capacity are bytes; embedded NUL is content; append
 validates UTF-8. Allocation failure preserves existing content. Borrowed views,
-automatic conversion, runtime concatenation, public file reading and standard
-input remain deferred. See the [string library](docs/architecture/STRING_LIBRARY.md)
+automatic conversion and runtime concatenation remain deferred; file reading and
+standard input are separate approved modules. See the [string library](docs/architecture/STRING_LIBRARY.md)
 and [approved contract](docs/architecture/STRING_API_CONTRACT_DO021.md).
 
 ## Philosophy
@@ -484,7 +485,7 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
 unions/enums/aliases, borrowed text views, runtime string concatenation,
-public file reading, standard input, package management and dependency
+dynamic-text writing integration, package management and dependency
 downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
@@ -492,9 +493,10 @@ pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
 restricted `DynamicArray<T>` collections, extended typed memory operations and
 validated ELib module metadata **are** implemented. Native C interoperability
-remains a proposal. Path-based file writing, explicit native file resources and
-owned dynamic strings are implemented. Public file reading, standard input,
-borrowed views and runtime concatenation remain deferred. Null
+remains a proposal. Path-based file writing, explicit native file resources,
+public file reading, standard input and owned dynamic strings are implemented.
+Dynamic-text writing integration, borrowed views and runtime concatenation
+remain deferred. Null
 pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**

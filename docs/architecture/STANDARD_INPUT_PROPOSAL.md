@@ -1,6 +1,7 @@
 # Standard Input Architecture
 
-**Status:** Proposal only. DO020 does not implement standard input.
+**Status:** Superseded by the approved and implemented DO022 contract in
+`STANDARD_INPUT_CONTRACT_DO022.md` and `STANDARD_INPUT.md`.
 
 ## Scope
 

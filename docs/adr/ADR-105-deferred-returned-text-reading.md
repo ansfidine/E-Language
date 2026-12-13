@@ -1,6 +1,6 @@
 # ADR-105: Deferred returned-text reading
 
-- **Status:** Proposed deferral (DO022)
+- **Status:** Accepted deferral (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-091, ADR-102
 

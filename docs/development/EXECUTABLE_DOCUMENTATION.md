@@ -44,6 +44,7 @@ and filesystem artifacts.
 | combined-en/fr | STRING_LIBRARY.md | runnable | DO021 combined ELib examples | 14/3/8 + artifact |
 | read-en/fr, advanced-read-en/fr | FILE_LIBRARY.md | runnable | DO022 reading examples | `Bonjour Easy C` / 14 |
 | read-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO022 reading modules | 14 |
+| input-en/fr | STANDARD_INPUT.md | runnable | DO022 input EOF fallback examples | no-input text |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
@@ -52,7 +53,8 @@ C17 relationships are recorded in the manifest and compiled/executed by
 
 `id`, documentation path, classification, mode, root source, complete project
 files, exact stdout, diagnostic code, C17 reference, C17 reason, execution
-profiles, artifact contracts and input fixtures. Input fixtures use
+profiles, artifact contracts and input fixtures. Standard-input examples run
+with an empty stream and verify the documented EOF behavior. Input fixtures use
 `repository_source=working_target` mappings and are copied into the temporary
 working directory before execution. Empty/absent C17 requires an explicit reason.
 Runnable/multi-file entries require execution profiles.
@@ -102,9 +104,9 @@ containment. This is documentation containment, not a runtime filesystem sandbox
 - API signature tables and grammar fragments are illustrative.
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
-- C interoperability examples remain proposed future syntax. File-library and
-  advanced file-resource examples are executable and manifest-owned; public file
-  reading, `FileEnd` and standard input remain proposed.
+- C interoperability examples remain proposed future syntax. File-library,
+  file-reading and standard-input examples are executable and manifest-owned;
+  dynamic-text writing remains proposed.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy

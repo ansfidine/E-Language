@@ -2572,3 +2572,399 @@ EC_RUNTIME_FN void ec_display_dynamic_string(const ec_dynamic_string *value,
 }
 "#
 }
+
+/// DO022 approved beginner standard-input runtime. Emitted only when
+/// `elib.input` is imported; it shares the owned-text runtime for staging and
+/// replacement. Interactive Windows consoles use wide Unicode input while
+/// redirected streams remain UTF-8 byte streams.
+pub(crate) fn input_runtime() -> &'static str {
+    r#"
+/* --- EC runtime: UTF-8 standard input --- */
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <io.h>
+#else
+#include <errno.h>
+#include <unistd.h>
+#endif
+
+#define EC_INPUT_MAX_LINE (INT64_C(1024) * INT64_C(1024))
+#define EC_INPUT_BYTE_BUFFER_SIZE 4096
+
+static unsigned char *ec_input_line_data = NULL;
+static size_t ec_input_line_length = 0;
+static size_t ec_input_line_capacity = 0;
+static unsigned char ec_input_byte_buffer[EC_INPUT_BYTE_BUFFER_SIZE];
+static size_t ec_input_byte_start = 0;
+static size_t ec_input_byte_end = 0;
+static int ec_input_byte_eof = 0;
+
+#if defined(EC_INPUT_TEST_FAULTS) && EC_INPUT_TEST_FAULTS
+static int ec_input_test_fail_line_alloc = 0;
+static int ec_input_test_fail_staging_alloc = 0;
+static int ec_input_test_fail_native = 0;
+
+EC_RUNTIME_FN void ec_input_test_fail_line_alloc_next(void) {
+    ec_input_test_fail_line_alloc = 1;
+}
+EC_RUNTIME_FN void ec_input_test_fail_staging_alloc_next(void) {
+    ec_input_test_fail_staging_alloc = 1;
+}
+EC_RUNTIME_FN void ec_input_test_fail_native_next(void) {
+    ec_input_test_fail_native = 1;
+}
+EC_RUNTIME_FN void ec_input_test_reset(void) {
+    ec_input_test_fail_line_alloc = 0;
+    ec_input_test_fail_staging_alloc = 0;
+    ec_input_test_fail_native = 0;
+}
+#endif
+
+EC_RUNTIME_FN void ec_input_line_reset(void) {
+    ec_input_line_length = 0;
+}
+
+/* Returns 1 on success, 0 on allocation failure, -1 when the 1 MiB limit is
+   exceeded. The caller drains the rest of the line in both failure cases. */
+EC_RUNTIME_FN int ec_input_line_push(unsigned char byte) {
+    if (ec_input_line_length >= (size_t)EC_INPUT_MAX_LINE) return -1;
+    if (ec_input_line_length == ec_input_line_capacity) {
+        size_t new_capacity =
+            ec_input_line_capacity == 0 ? 4096 : ec_input_line_capacity * 2;
+        if (new_capacity > (size_t)EC_INPUT_MAX_LINE) {
+            new_capacity = (size_t)EC_INPUT_MAX_LINE;
+        }
+        if (new_capacity <= ec_input_line_capacity) return -1;
+#if defined(EC_INPUT_TEST_FAULTS) && EC_INPUT_TEST_FAULTS
+        if (ec_input_test_fail_line_alloc) {
+            ec_input_test_fail_line_alloc = 0;
+            return 0;
+        }
+#endif
+        unsigned char *resized =
+            (unsigned char *)realloc(ec_input_line_data, new_capacity);
+        if (resized == NULL) return 0;
+        ec_input_line_data = resized;
+        ec_input_line_capacity = new_capacity;
+    }
+    ec_input_line_data[ec_input_line_length++] = byte;
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_input_native_byte(unsigned char *byte) {
+#if defined(EC_INPUT_TEST_FAULTS) && EC_INPUT_TEST_FAULTS
+    if (ec_input_test_fail_native) {
+        ec_input_test_fail_native = 0;
+        return -1;
+    }
+#endif
+    if (ec_input_byte_start < ec_input_byte_end) {
+        *byte = ec_input_byte_buffer[ec_input_byte_start++];
+        return 1;
+    }
+    if (ec_input_byte_eof) return 0;
+    for (;;) {
+#if defined(_WIN32)
+        int got = _read(0, ec_input_byte_buffer,
+                        (unsigned int)sizeof(ec_input_byte_buffer));
+#else
+        ssize_t got = read(0, ec_input_byte_buffer, sizeof(ec_input_byte_buffer));
+#endif
+        if (got < 0) {
+#if !defined(_WIN32)
+            if (errno == EINTR) continue;
+#endif
+            return -1;
+        }
+        if (got == 0) {
+            ec_input_byte_eof = 1;
+            return 0;
+        }
+        ec_input_byte_start = 0;
+        ec_input_byte_end = (size_t)got;
+        *byte = ec_input_byte_buffer[ec_input_byte_start++];
+        return 1;
+    }
+}
+
+EC_RUNTIME_FN int ec_input_finalize(ec_dynamic_string *destination,
+                                    const char *file, int line) {
+    int invalid = 0;
+    size_t prefix = ec_string_utf8_prefix(
+        (const char *)ec_input_line_data, ec_input_line_length, &invalid);
+    if (invalid || prefix != ec_input_line_length) return 0;
+    ec_dynamic_string staged = ec_string_create();
+    if (ec_input_line_length > 0) {
+#if defined(EC_INPUT_TEST_FAULTS) && EC_INPUT_TEST_FAULTS
+        if (ec_input_test_fail_staging_alloc) {
+            ec_input_test_fail_staging_alloc = 0;
+            ec_string_free(&staged, file, line);
+            return 0;
+        }
+#endif
+        ec_string view =
+            ec_make_string((const char *)ec_input_line_data, ec_input_line_length);
+        if (!ec_string_append(&staged, view, file, line)) {
+            ec_string_free(&staged, file, line);
+            return 0;
+        }
+    }
+    ec_string_replace(destination, &staged, file, line);
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_input_line_bytes(ec_dynamic_string *destination,
+                                      const char *file, int line) {
+    ec_input_line_reset();
+    int discard = 0;
+    int complete = 0;
+    int has_byte = 0;
+    unsigned char byte = 0;
+    for (;;) {
+        if (!has_byte) {
+            int got = ec_input_native_byte(&byte);
+            if (got < 0) return 0;
+            if (got == 0) break;
+        } else {
+            has_byte = 0;
+        }
+        if (byte == '\n') {
+            complete = 1;
+            break;
+        }
+        if (byte == '\r') {
+            unsigned char next = 0;
+            int next_got = ec_input_native_byte(&next);
+            if (next_got < 0) return 0;
+            if (next_got == 0) {
+                if (!discard) {
+                    int push = ec_input_line_push('\r');
+                    if (push <= 0) discard = 1;
+                }
+                complete = 1;
+                break;
+            }
+            if (next == '\n') {
+                complete = 1;
+                break;
+            }
+            if (!discard) {
+                int push = ec_input_line_push('\r');
+                if (push <= 0) discard = 1;
+            }
+            byte = next;
+            has_byte = 1;
+            continue;
+        }
+        if (!discard) {
+            int push = ec_input_line_push(byte);
+            if (push <= 0) discard = 1;
+        }
+    }
+    if (discard) return 0;
+    if (!complete && ec_input_line_length == 0) return 0;
+    return ec_input_finalize(destination, file, line);
+}
+
+#if defined(_WIN32)
+static WCHAR ec_input_wide_buffer[1024];
+static size_t ec_input_wide_start = 0;
+static size_t ec_input_wide_end = 0;
+static int ec_input_wide_eof = 0;
+static WCHAR ec_input_wide_pending = 0;
+static int ec_input_wide_pending_valid = 0;
+
+EC_RUNTIME_FN int ec_input_console_unit(WCHAR *unit) {
+    if (ec_input_wide_pending_valid) {
+        ec_input_wide_pending_valid = 0;
+        *unit = ec_input_wide_pending;
+        return 1;
+    }
+    if (ec_input_wide_start < ec_input_wide_end) {
+        *unit = ec_input_wide_buffer[ec_input_wide_start++];
+        return 1;
+    }
+    if (ec_input_wide_eof) return 0;
+    for (;;) {
+#if defined(EC_INPUT_TEST_FAULTS) && EC_INPUT_TEST_FAULTS
+        if (ec_input_test_fail_native) {
+            ec_input_test_fail_native = 0;
+            return -1;
+        }
+#endif
+        DWORD got = 0;
+        if (!ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), ec_input_wide_buffer,
+                          (DWORD)(sizeof(ec_input_wide_buffer) /
+                                  sizeof(ec_input_wide_buffer[0])),
+                          &got, NULL)) {
+            if (GetLastError() == ERROR_OPERATION_ABORTED) return 0;
+            return -1;
+        }
+        if (got == 0) {
+            ec_input_wide_eof = 1;
+            return 0;
+        }
+        ec_input_wide_start = 0;
+        ec_input_wide_end = (size_t)got;
+        *unit = ec_input_wide_buffer[ec_input_wide_start++];
+        return 1;
+    }
+}
+
+EC_RUNTIME_FN int ec_input_console_codepoint(uint32_t *codepoint, int *invalid) {
+    *invalid = 0;
+    WCHAR unit = 0;
+    int got = ec_input_console_unit(&unit);
+    if (got <= 0) return got;
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+        WCHAR low = 0;
+        int low_got = ec_input_console_unit(&low);
+        if (low_got <= 0) {
+            *invalid = 1;
+            return low_got;
+        }
+        if (low < 0xDC00 || low > 0xDFFF) {
+            *invalid = 1;
+            ec_input_wide_pending = low;
+            ec_input_wide_pending_valid = 1;
+            return 1;
+        }
+        *codepoint = 0x10000u +
+                     (((uint32_t)unit - 0xD800u) << 10) +
+                     ((uint32_t)low - 0xDC00u);
+        return 1;
+    }
+    if (unit >= 0xDC00 && unit <= 0xDFFF) {
+        *invalid = 1;
+        return 1;
+    }
+    *codepoint = (uint32_t)unit;
+    return 1;
+}
+
+EC_RUNTIME_FN size_t ec_input_encode_utf8(uint32_t codepoint,
+                                           unsigned char out[4]) {
+    if (codepoint <= 0x7Fu) {
+        out[0] = (unsigned char)codepoint;
+        return 1;
+    }
+    if (codepoint <= 0x7FFu) {
+        out[0] = (unsigned char)(0xC0u | (codepoint >> 6));
+        out[1] = (unsigned char)(0x80u | (codepoint & 0x3Fu));
+        return 2;
+    }
+    if (codepoint >= 0xD800u && codepoint <= 0xDFFFu) return 0;
+    if (codepoint <= 0xFFFFu) {
+        out[0] = (unsigned char)(0xE0u | (codepoint >> 12));
+        out[1] = (unsigned char)(0x80u | ((codepoint >> 6) & 0x3Fu));
+        out[2] = (unsigned char)(0x80u | (codepoint & 0x3Fu));
+        return 3;
+    }
+    if (codepoint <= 0x10FFFFu) {
+        out[0] = (unsigned char)(0xF0u | (codepoint >> 18));
+        out[1] = (unsigned char)(0x80u | ((codepoint >> 12) & 0x3Fu));
+        out[2] = (unsigned char)(0x80u | ((codepoint >> 6) & 0x3Fu));
+        out[3] = (unsigned char)(0x80u | (codepoint & 0x3Fu));
+        return 4;
+    }
+    return 0;
+}
+
+EC_RUNTIME_FN int ec_input_line_console(ec_dynamic_string *destination,
+                                        const char *file, int line) {
+    ec_input_line_reset();
+    int discard = 0;
+    int complete = 0;
+    int invalid = 0;
+    int has_codepoint = 0;
+    uint32_t codepoint = 0;
+    for (;;) {
+        int bad = 0;
+        if (!has_codepoint) {
+            int got = ec_input_console_codepoint(&codepoint, &bad);
+            if (got < 0) return 0;
+            if (got == 0) {
+                if (bad) invalid = 1;
+                break;
+            }
+        } else {
+            has_codepoint = 0;
+        }
+        if (bad) {
+            invalid = 1;
+            continue;
+        }
+        if (codepoint == 0x0Au) {
+            complete = 1;
+            break;
+        }
+        if (codepoint == 0x0Du) {
+            uint32_t next = 0;
+            int next_bad = 0;
+            int next_got = ec_input_console_codepoint(&next, &next_bad);
+            if (next_got < 0) return 0;
+            if (next_got == 0) {
+                if (!discard) {
+                    int push = ec_input_line_push('\r');
+                    if (push <= 0) discard = 1;
+                }
+                if (next_bad) invalid = 1;
+                complete = 1;
+                break;
+            }
+            if (next_bad) {
+                invalid = 1;
+                continue;
+            }
+            if (next == 0x0Au) {
+                complete = 1;
+                break;
+            }
+            if (!discard) {
+                int push = ec_input_line_push('\r');
+                if (push <= 0) discard = 1;
+            }
+            codepoint = next;
+            has_codepoint = 1;
+            continue;
+        }
+        unsigned char encoded[4];
+        size_t count = ec_input_encode_utf8(codepoint, encoded);
+        if (count == 0) {
+            invalid = 1;
+            continue;
+        }
+        if (!discard) {
+            for (size_t index = 0; index < count; index++) {
+                int push = ec_input_line_push(encoded[index]);
+                if (push <= 0) {
+                    discard = 1;
+                    break;
+                }
+            }
+        }
+    }
+    if (discard || invalid) return 0;
+    if (!complete && ec_input_line_length == 0) return 0;
+    return ec_input_finalize(destination, file, line);
+}
+#endif
+
+EC_RUNTIME_FN int ec_input_line(ec_dynamic_string *destination,
+                                const char *file, int line) {
+    if (destination == NULL) {
+        ec_runtime_fail(EC_R_NULL_DEREFERENCE, file, line);
+    }
+    ec_string_validate_owner(destination, file, line);
+#if defined(_WIN32)
+    HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode)) {
+        return ec_input_line_console(destination, file, line);
+    }
+#endif
+    return ec_input_line_bytes(destination, file, line);
+}
+"#
+}

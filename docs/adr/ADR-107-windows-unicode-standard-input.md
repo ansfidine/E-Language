@@ -1,6 +1,6 @@
 # ADR-107: Windows Unicode standard input
 
-- **Status:** Proposed — pending Gate D approval (DO022)
+- **Status:** Accepted — Gate D approved (DO022)
 - **Date:** 2026-12-13
 - **Related:** ADR-106
 

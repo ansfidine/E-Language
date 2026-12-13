@@ -261,6 +261,13 @@ They require an explicit `collection.eh` import. `DynamicArray<T>` /
 generic applications are rejected.
 
 
+## DO022 standard-input vocabulary
+
+`saisir`/`input` are ordinary `elib.input` API names, not lexer keywords. They
+require an explicit `saisie.eh`/`input.eh` header plus the owned-text
+`texte.eh`/`string.eh` header. `lire`/`read` remain the separate path-reading
+operation.
+
 ## DO021 owned text vocabulary
 
 `TexteDynamique`/`DynamicString` and the eight `elib.string` operations are

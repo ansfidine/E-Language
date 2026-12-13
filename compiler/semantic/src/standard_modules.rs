@@ -10,6 +10,7 @@ pub enum StandardModule {
     Collection,
     File,
     String,
+    Input,
 }
 
 impl StandardModule {
@@ -19,6 +20,7 @@ impl StandardModule {
             Self::Collection => "elib.collection",
             Self::File => "elib.file",
             Self::String => "elib.string",
+            Self::Input => "elib.input",
         };
         ELIB_MODULES
             .iter()
@@ -52,6 +54,7 @@ pub fn resolve(path: &str) -> Option<StandardModule> {
         "elib.collection" => Some(StandardModule::Collection),
         "elib.file" => Some(StandardModule::File),
         "elib.string" => Some(StandardModule::String),
+        "elib.input" => Some(StandardModule::Input),
         _ => None,
     }
 }

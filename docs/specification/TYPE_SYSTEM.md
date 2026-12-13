@@ -626,16 +626,15 @@ display of a dynamic-string identifier is non-owning. Invalid UTF-8 append and
 allocation failure return false without mutation. Embedded NUL is content.
 
 The exact approved contract is in `STRING_API_CONTRACT_DO021.md`. Automatic
-conversion, runtime concatenation, borrowed views, file reading and standard
-input remain deferred.
+conversion, runtime concatenation and borrowed views remain deferred.
 
 ## DO020 implemented boundary and deferred proposals
 
-Path writing, explicit file resources and owned dynamic strings are implemented.
-Native C interoperability remains a proposal. Public file reading
-(`FichierLire`/`FileRead`, `lire`/`read`), `FichierFin`/`FileEnd`, standard input,
-dynamic strings, seeking, locking, atomic replacement, deletion, renaming and
-directory management remain deferred. `ecrire`/`write` are never console-output
+Path writing, explicit file resources, public file reading
+(`FichierLire`/`FileRead`, `lire`/`read`), `FichierFin`/`FileEnd`, standard input
+and owned dynamic strings are implemented. Native C interoperability remains a
+proposal. Advanced typed-status input, seeking, locking, atomic replacement,
+deletion, renaming and directory management remain deferred. `ecrire`/`write` are never console-output
 aliases. File type identities are not a stable external ABI.
 
 
@@ -656,3 +655,13 @@ completed-byte output. `FileEnd` writes a `Pointer<boolean>`. Both return
 `FileStatus`; destination/EOF/progress pointers follow the existing typed-output
 rules. Reading preserves the distinction between EOF, empty files, zero-byte
 requests and recoverable errors.
+
+
+## DO022 standard-input types
+
+`saisir`/`input` accepts one non-null `Pointer<TexteDynamique>` /
+`Pointer<DynamicString>` destination and returns `booleen`/`boolean`. The owned
+destination must be an existing writable variable; it is replaced only after a
+successful line read. EOF, empty line, invalid UTF-8, over-limit input and
+allocation failure are distinct runtime outcomes, with recoverable failures
+preserving the destination.

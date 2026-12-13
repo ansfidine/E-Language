@@ -438,6 +438,10 @@ pub enum HirExprKind {
         path: Box<HirExpr>,
         destination: Box<HirExpr>,
     },
+    /// DO022 beginner one-line console input into owned text.
+    InputLine {
+        destination: Box<HirExpr>,
+    },
     /// Reserve usable capacity.
     DynamicStringReserve {
         string: Box<HirExpr>,

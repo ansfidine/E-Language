@@ -189,9 +189,10 @@ unknown failures analogously. Native numeric codes are not exposed.
 
 ## Deferred
 
-`FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read`, dynamic strings,
-standard input, binary APIs, seeking, locking, atomic replacement, deletion,
-renaming, directory management and FFI are not part of this contract.
+This DO020 contract does not define reading, `FileEnd`, `lire`/`read`, dynamic
+strings or standard input; DO022 adds the approved file-reading and standard-
+input contracts separately. Binary APIs, seeking, locking, atomic replacement,
+deletion, renaming, directory management and FFI remain outside this contract.
 
 
 ## DO021 ratification record

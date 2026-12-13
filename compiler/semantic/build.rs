@@ -22,6 +22,7 @@ fn main() {
         "../../elib/collection/module.toml",
         "../../elib/file/module.toml",
         "../../elib/string/module.toml",
+        "../../elib/input/module.toml",
     ] {
         let path = manifest.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());
@@ -50,6 +51,10 @@ fn main() {
         .iter()
         .find(|module| module.canonical == "elib.string")
         .expect("elib.string metadata");
+    let input = modules
+        .iter()
+        .find(|module| module.canonical == "elib.input")
+        .expect("elib.input metadata");
 
     let mut generated = String::new();
     generated.push_str("// Generated from elib/*/module.toml. Do not edit.\n\n");
@@ -270,6 +275,18 @@ fn main() {
     generated.push_str(&format!(
         "pub const STRING_TYPE_ENGLISH: &str = {:?};\n",
         string.english_type.as_deref().expect("string English type")
+    ));
+    generated.push_str(&format!(
+        "pub const INPUT_MODULE_CANONICAL: &str = {:?};\n",
+        input.canonical
+    ));
+    generated.push_str(&format!(
+        "pub const INPUT_HEADER_FRENCH: &str = {:?};\n",
+        input.french_header
+    ));
+    generated.push_str(&format!(
+        "pub const INPUT_HEADER_ENGLISH: &str = {:?};\n",
+        input.english_header
     ));
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("out dir"));
