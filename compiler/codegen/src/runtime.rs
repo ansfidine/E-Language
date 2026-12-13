@@ -2754,6 +2754,11 @@ EC_RUNTIME_FN int ec_input_native_byte(unsigned char *byte) {
         if (input == INVALID_HANDLE_VALUE ||
             !ReadFile(input, ec_input_byte_buffer,
                       (DWORD)sizeof(ec_input_byte_buffer), &got, NULL)) {
+            DWORD error = GetLastError();
+            if (error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF) {
+                ec_input_byte_eof = 1;
+                return 0;
+            }
             return -1;
         }
         size_t native_read = (size_t)got;
