@@ -496,6 +496,7 @@ int main(int argc, char **argv) {
             assert(ec_file_test_active_count() == 0);
         }
 
+        ec_file_test_reset();
         {
             ec_file close_fail = ec_file_init();
             assert(open_path(&close_fail, dir, "close-fail.txt", EC_FILE_MODE_WRITE) ==
