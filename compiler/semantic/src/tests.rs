@@ -5152,3 +5152,59 @@ fn advanced_file_vocabulary_and_path_reading_remain_deferred() {
     );
     assert_has_code(&deferred_read, "E-S0002");
 }
+
+#[test]
+fn metadata_runtime_and_shape_consistency_is_enforced() {
+    let file = metadata_source("../../elib/file/module.toml");
+    let cases = [
+        (
+            file.replace("runtime = [\"file\"]", "runtime = [\"memory\"]"),
+            "runtime capabilities",
+        ),
+        (
+            file.replace(
+                "implementation = \"compiler-runtime\"",
+                "implementation = \"e-authored\"",
+            ),
+            "implementation",
+        ),
+        (
+            file.replace("status = \"implemented\"", "status = \"deferred\""),
+            "must be implemented",
+        ),
+        (
+            file.replace("runtime = [\"file\"]", "runtime = [\"file\", \"file\"]"),
+            "duplicate runtime capability",
+        ),
+        (
+            file.replace(
+                "requires_native_runtime = true",
+                "requires_native_runtime = false",
+            ),
+            "must require the native runtime",
+        ),
+        (
+            file.replace(
+                "shared_implementation = true",
+                "shared_implementation = false",
+            ),
+            "shared implementation",
+        ),
+        (
+            file.replace("kind = \"specialized-native\"", "kind = \"native-library\""),
+            "specialized-native",
+        ),
+        (
+            file.replace("category = \"file\"", "category = \"query\""),
+            "category",
+        ),
+    ];
+    for (source, expected) in cases {
+        let error = crate::elib_metadata::parse_module(&source)
+            .expect_err(&format!("metadata mutation must fail: {expected}"));
+        assert!(
+            error.contains(expected),
+            "expected `{expected}`, got `{error}`"
+        );
+    }
+}

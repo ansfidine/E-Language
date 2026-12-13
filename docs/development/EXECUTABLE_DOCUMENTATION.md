@@ -1,9 +1,10 @@
 # Executable Documentation Verification
 
-**Status:** Implemented in DO018. Every complete official example is either
-executed by `compiler/cli/tests/documentation_examples.rs` through
-`tests/documentation/examples.tsv`, compiled as a strict C17 reference, or
-explicitly classified as a fragment/proposal below.
+**Status:** Implemented and hardened through DO020. Every complete official
+example is either executed through `tests/documentation/examples.tsv`, compiled
+as a strict C17 reference, or explicitly classified as a fragment/proposal
+below. The runner validates markers in both directions, canonical containment
+and filesystem artifacts.
 
 ## Classifications
 
@@ -30,6 +31,9 @@ explicitly classified as a fragment/proposal below.
 | mod-en | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/en/stabilized_collection/` | 100 |
 | mod-mixed | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/mixed/stabilized_collection/` | 100 |
 | mod-reverse | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/mixed/stabilized_collection_reverse/` | 100 |
+| file-fr | FILE_LIBRARY.md | runnable | `examples/fr/ecriture_fichier.e` | `Fichier enregistre.` |
+| file-en | FILE_LIBRARY.md | runnable | `examples/en/file_writing.e` | `File saved.` |
+| report-fr/en/mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO019 file-writing projects | success text |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
@@ -38,14 +42,44 @@ C17 relationships are recorded in the manifest and compiled/executed by
 
 `id`, documentation path, classification, mode, root source, complete project
 files, exact stdout, diagnostic code, C17 reference, C17 reason, execution
-profiles. Empty/absent C17 requires an explicit reason. Runnable/multi-file
-entries require debug/release profiles.
+profiles and artifact contracts. Empty/absent C17 requires an explicit reason.
+Runnable/multi-file entries require execution profiles.
+
+Artifact contracts are semicolon-separated and support:
+
+```text
+path=bytes:HEX     exact bytes (no line-ending normalization)
+path=empty         zero-byte regular file
+path=absent        path must not exist
+path=length:N      exact byte length
+```
+
+Artifacts are checked inside the temporary execution directory before cleanup.
+A missing file, wrong bytes, extra newline, nonempty empty file, changed UTF-8
+sequence, unexpected existing file or escaping/symlinked path fails the test.
+Only process stdout may normalize Windows CRLF; artifact bytes never do.
+
+## Marker and containment rules
+
+The authoritative scan scope is `docs/**/*.md` plus `README.md`, explicitly
+excluding `target`, `.git`, `node_modules` and `vendor`. Markers inside fenced
+code blocks are illustrative and ignored.
+
+A marker must be exactly `<!-- verified-example: id -->`. Unknown, orphaned,
+duplicate, malformed, wrong-document and missing markers are rejected. Every
+manifest entry must have one marker in its declared documentation file.
+
+Manifest paths are repository-relative. Absolute paths, drive-qualified paths,
+UNC paths, backslashes, `.`/`..` components, symlink escapes and wrong
+file/directory kinds are rejected after canonicalization and component-aware
+containment. This is documentation containment, not a runtime filesystem sandbox.
 
 ## Contributor procedure
 
 1. Add or reuse a canonical tested source file under `examples/`.
 2. Add its C17 equivalent where applicable.
-3. Add one manifest row with complete file lists and exact output.
+3. Add one manifest row with complete file lists, exact output and artifact
+   contracts for every generated file.
 4. Add `<!-- verified-example: id -->` to the documentation page.
 5. Run `cargo test -p ec-cli --test documentation_examples`.
 6. Do not paste a second independently maintained complete program into the
@@ -57,8 +91,8 @@ entries require debug/release profiles.
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
 - C interoperability examples remain proposed future syntax. DO019 file-library
-  examples are executable and manifest-owned; advanced file-resource examples
-  remain proposed.
+  examples are executable and manifest-owned; advanced file-resource, public
+  reading, `FileEnd` and standard input examples remain proposed.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy

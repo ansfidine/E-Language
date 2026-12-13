@@ -173,6 +173,9 @@ static long file_size_in(const char *directory, const char *name) {
     snprintf(path, sizeof(path), "%s/%s", directory, name);
     return file_size(path);
 }
+static int file_exists_in(const char *directory, const char *name) {
+    return file_size_in(directory, name) >= 0;
+}
 static int file_equals(const char *path, const char *expected, size_t length) {
     FILE *file = fopen(path, "rb");
     if (file == NULL) return 0;
@@ -221,13 +224,30 @@ int main(int argc, char **argv) {
     assert(!write_path(dir, "close.txt", text("abc")));
     assert(file_equals_in(dir, "close.txt", "abc", 3));
 
+    assert(write_path(dir, "existing.txt", text("keep")));
+    ec_file_test_reset();
+    ec_file_test_fail_open_next();
+    assert(!write_path(dir, "existing.txt", text("changed")));
+    assert(file_equals_in(dir, "existing.txt", "keep", 4));
+
     ec_file_test_reset();
     ec_file_test_fail_open_next();
     assert(!write_path(dir, "never.txt", text("abc")));
+    assert(!file_exists_in(dir, "never.txt"));
+
+    ec_file_test_reset();
+    assert(write_path(dir, "retry.txt", text("retry")));
+    assert(file_equals_in(dir, "retry.txt", "retry", 5));
 
     ec_file_test_reset();
     ec_file_test_fail_path_alloc_next();
-    assert(!write_path(dir, "alloc.txt", text("abc")));
+    assert(!write_path(dir, "alloc-existing.txt", text("abc")));
+    assert(!file_exists_in(dir, "alloc-existing.txt"));
+    assert(write_path(dir, "alloc-existing.txt", text("keep")));
+    ec_file_test_reset();
+    ec_file_test_fail_path_alloc_next();
+    assert(!write_path(dir, "alloc-existing.txt", text("changed")));
+    assert(file_equals_in(dir, "alloc-existing.txt", "keep", 4));
 
     ec_file_test_reset();
     {

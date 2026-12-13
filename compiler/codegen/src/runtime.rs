@@ -1000,17 +1000,17 @@ EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
         return 0;
     }
     wide[wide_length] = L'\0';
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_open) {
+        ec_file_test_fail_open = 0;
+        free(wide);
+        return 0;
+    }
+#endif
     HANDLE handle = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, NULL);
     free(wide);
     if (handle == INVALID_HANDLE_VALUE) return 0;
-#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-    if (ec_file_test_fail_open) {
-        ec_file_test_fail_open = 0;
-        CloseHandle(handle);
-        return 0;
-    }
-#endif
     size_t offset = 0;
     int success = 1;
     while (offset < content.length) {
@@ -1070,15 +1070,15 @@ EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
     if (native == NULL) return 0;
     memcpy(native, path.data, path.length);
     native[path.length] = '\0';
-    int descriptor = open(native, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    free(native);
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_open) {
         ec_file_test_fail_open = 0;
-        if (descriptor >= 0) close(descriptor);
+        free(native);
         return 0;
     }
 #endif
+    int descriptor = open(native, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    free(native);
     if (descriptor < 0) return 0;
     size_t offset = 0;
     int success = 1;

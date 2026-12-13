@@ -958,3 +958,37 @@ paths and rejects missing, swapped, unrelated-but-existing and extra links.
 This is documentation/test hardening, not a compiler-language defect. The
 correction extends the report's earlier sections on documentation integrity;
 final test totals and CI evidence must be updated only after actual execution.
+
+## DO019-C02 — DO020 baseline reconciliation
+
+This addendum preserves the original report above and records the post-report
+calculation walkthrough correction requested by the DO020 audit.
+
+| Item | Recorded value |
+|---|---|
+| Original implementation head | `03f311e` |
+| Original workspace tests | 608 |
+| Original documentation manifest entries | 14 |
+| Original documentation tests | 3 |
+| Calculation walkthrough correction commits | `d389874`, `7cf9cbc`, `fb60a30`, `83ce067` |
+| Additional documentation tests | 2 (`calculation_walkthrough_links_match_executed_files`, `calculation_walkthrough_link_drift_is_rejected`) |
+| Additional calculation examples | 2 (`calc-en`, `calc-fr`) |
+| Final baseline commit | `83ce067c4653cbf1ef8997d705625d25048713fa` |
+| Final baseline workspace tests | **610** (independently executed in DO020) |
+| Final baseline documentation tests | 5 |
+| Final baseline documentation entries | 16 |
+| Final baseline CI run | `49069988113` (Ubuntu, macOS, Windows green) |
+
+Intermediate exact-commit CI failures were preserved:
+
+| Commit | Run | Failure | Correction |
+|---|---|---|---|
+| `d389874` | `49069704748` | calculation walkthrough/format/C17 output work incomplete | `7cf9cbc` |
+| `7cf9cbc` | `49069761306` | Test failures on Ubuntu, macOS and Windows | `fb60a30` |
+| `fb60a30` | `49069815750` | Windows documentation test failed | `83ce067` (CRLF-safe) |
+| `83ce067` | `49069988113` | final tri-platform green | baseline verified |
+
+The original 608/14 claims remain historical evidence for `03f311e`; they are
+not the DO020 baseline. The actual final baseline is 610 tests and 16 manifest
+entries. The report's earlier "14 documentation manifest entries" is superseded
+by this addendum, not silently rewritten.

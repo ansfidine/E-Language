@@ -251,7 +251,87 @@ pub fn parse_module(text: &str) -> Result<ModuleMetadata, String> {
 }
 
 /// Validate one module and its exports.
+fn expected_module_shape(module: &ModuleMetadata) -> Result<(), String> {
+    match module.canonical.as_str() {
+        "elib.memory" | "elib.collection" | "elib.file" => {
+            if module.kind != "specialized-native" {
+                return Err(format!(
+                    "module `{}` must use kind `specialized-native`",
+                    module.canonical
+                ));
+            }
+            if !module.requires_native_runtime {
+                return Err(format!(
+                    "module `{}` must require the native runtime",
+                    module.canonical
+                ));
+            }
+            if !module.shared_implementation {
+                return Err(format!(
+                    "module `{}` must declare one shared implementation",
+                    module.canonical
+                ));
+            }
+            Ok(())
+        }
+        other => Err(format!("unsupported standard module `{other}`")),
+    }
+}
+
+fn expected_export_shape(
+    module: &ModuleMetadata,
+    export: &ExportMetadata,
+) -> Result<(&'static [&'static str], &'static str, &'static str), String> {
+    let shape = match module.canonical.as_str() {
+        "elib.memory" => match export.operation.as_str() {
+            "allocate" => (&["memory"][..], "compiler-runtime", "allocation"),
+            "reallocate" => (&["memory"][..], "compiler-runtime", "reallocation"),
+            "free" => (&["memory"][..], "compiler-runtime", "release"),
+            "size" => (&["memory"][..], "compiler-runtime", "query"),
+            "copy" => (&["memory"][..], "compiler-runtime", "copy"),
+            "move" => (&["memory"][..], "compiler-runtime", "move"),
+            "fill" => (&["memory"][..], "compiler-runtime", "fill"),
+            other => {
+                return Err(format!(
+                    "elib.memory has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        "elib.collection" => match export.operation.as_str() {
+            "create" | "append" | "resize" => (
+                &["memory", "collection"][..],
+                "compiler-assisted",
+                "collection",
+            ),
+            "free" => (
+                &["memory", "collection"][..],
+                "compiler-assisted",
+                "release",
+            ),
+            "length" | "capacity" => (&["collection"][..], "compiler-assisted", "query"),
+            other => {
+                return Err(format!(
+                    "elib.collection has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        "elib.file" => match export.operation.as_str() {
+            "write" | "init" | "open" | "close" | "resource-write" | "exists" | "size" => {
+                (&["file"][..], "compiler-runtime", "file")
+            }
+            other => {
+                return Err(format!(
+                    "elib.file has no supported metadata shape for operation `{other}`"
+                ))
+            }
+        },
+        other => return Err(format!("unsupported standard module `{other}`")),
+    };
+    Ok(shape)
+}
+
 pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
+    expected_module_shape(module)?;
     if !valid_identity(&module.canonical) || !module.canonical.starts_with("elib.") {
         return Err(format!(
             "module canonical identity `{}` is not a valid ELib identity",
@@ -385,6 +465,7 @@ pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
             ));
         }
         validate_operation_contract(module, export)?;
+        let mut seen_runtime = HashSet::new();
         for capability in &export.runtime {
             if !RUNTIME_CAPABILITIES.contains(&capability.as_str()) {
                 return Err(format!(
@@ -392,6 +473,45 @@ pub fn validate_module(module: &ModuleMetadata) -> Result<(), String> {
                     export.operation
                 ));
             }
+            if !seen_runtime.insert(capability) {
+                return Err(format!(
+                    "export `{}` declares duplicate runtime capability `{capability}`",
+                    export.operation
+                ));
+            }
+        }
+        let (expected_runtime, expected_implementation, expected_category) =
+            expected_export_shape(module, export)?;
+        let mut actual_runtime = export.runtime.clone();
+        actual_runtime.sort();
+        let mut required_runtime: Vec<String> = expected_runtime
+            .iter()
+            .map(|value| value.to_string())
+            .collect();
+        required_runtime.sort();
+        if actual_runtime != required_runtime {
+            return Err(format!(
+                "export `{}` runtime capabilities {:?} do not match the required {:?}",
+                export.operation, export.runtime, expected_runtime
+            ));
+        }
+        if export.implementation != expected_implementation {
+            return Err(format!(
+                "export `{}` implementation `{}` does not match `{expected_implementation}`",
+                export.operation, export.implementation
+            ));
+        }
+        if export.category != expected_category {
+            return Err(format!(
+                "export `{}` category `{}` does not match `{expected_category}`",
+                export.operation, export.category
+            ));
+        }
+        if export.status != "implemented" {
+            return Err(format!(
+                "export `{}` is supported by the compiler and must be implemented",
+                export.operation
+            ));
         }
     }
     Ok(())
@@ -472,6 +592,8 @@ fn normalize_contract(contract: &str) -> String {
         .to_ascii_lowercase()
         .replace("dynamicarray", "dynamic_array")
         .replace("descriptorreference", "descriptor_reference")
+        .replace("filemode", "file_mode")
+        .replace("filestatus", "file_status")
 }
 
 fn valid_contract_type(contract: &str) -> bool {
@@ -492,6 +614,7 @@ fn valid_contract_type(contract: &str) -> bool {
                 | "t"
                 | "file"
                 | "file_mode"
+                | "file_status"
         );
     };
     if !contract.ends_with('>') {
@@ -535,6 +658,22 @@ fn validate_operation_contract(
         },
         "elib.file" => match export.operation.as_str() {
             "write" => (0, 2, &["string", "string"], "boolean"),
+            "init" => (0, 0, &[], "file"),
+            "open" => (
+                0,
+                3,
+                &["pointer<file>", "string", "file_mode"],
+                "file_status",
+            ),
+            "close" => (0, 1, &["pointer<file>"], "file_status"),
+            "resource-write" => (
+                0,
+                3,
+                &["pointer<file>", "string", "pointer<long>"],
+                "file_status",
+            ),
+            "exists" => (0, 2, &["string", "pointer<boolean>"], "file_status"),
+            "size" => (0, 2, &["pointer<file>", "pointer<long>"], "file_status"),
             other => {
                 return Err(format!(
                     "elib.file has no supported semantic contract for operation `{other}`"
