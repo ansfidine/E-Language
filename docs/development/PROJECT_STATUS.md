@@ -1,8 +1,8 @@
 # Project Status
 
 **Version:** 0.0.1 (pre-alpha) · **Date:** 2026-12-13
-**Branch of record for this work:** `feature/do019-file-operations` from
-`e8d6db2` (DO018 implementation; DO017 implementation; DO016 implementation; DO015 implementation;
+**Branch of record for this work:** `feature/do020-file-resources` from
+`83ce067` (DO019 final baseline; DO018 implementation; DO017 implementation; DO016 implementation; DO015 implementation;
 DO014 implementation; DO013 implementation; DO012 implementation `1a0dc24`;
 DO011 `7dd91df`; DO010 `12a8af1`; DO009 `537296a`; M07 `931157f`; M06
 corrections `74b4d96`)
@@ -34,7 +34,9 @@ stable contracts, unified ELib metadata, initialization investigation,
 executable documentation and interoperability/file proposals) + DO019 (DO018
 audit corrections, hardened metadata/documentation, canonical `elib.file`,
 bilingual path-based UTF-8 writing, shared native file runtime and executable
-file references).
+file references) + DO020 (six DO019 audit corrections, opaque native file
+resources, generation identities, typed modes/statuses, advanced file
+operations, ownership/lifetime restrictions and string ownership foundations).
 
 ## 1. Snapshot
 
@@ -43,46 +45,47 @@ file references).
 | Repository and governance | Done — pending review | README, LICENSE (GPL-3.0), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, CI |
 | Project identity | Updated | **E Language** (primary), **EC (Easy C)** (secondary), compiler `ec` |
 | Console output vs file writing | Separated (ADR-016) | `afficher`/`display` own console output; `ecrire`/`write` are implemented file operations (DO019), never aliases |
-| File library | Implemented subset (DO019) | `elib.file`, `fichier.eh`/`file.eh`, `ecrire`/`write(path, content) -> boolean`; advanced resources/reading deferred |
+| File library | Implemented subset (DO019/DO020) | `elib.file`, `fichier.eh`/`file.eh`, `ecrire`/`write` boolean helper plus opaque resources, modes, statuses, append, existence and size; public reading deferred |
+| File resource safety | Implemented (DO020) | non-copyable `Fichier`/`File`, `FileInit`, generation registry, explicit close, non-owning `Pointer<File>`, typed modes/statuses, partial-progress output |
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
 | Diagnostics infrastructure | Done, bilingual | `ec-diagnostics`, 12 unit tests |
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 80 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 1 file-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 3 documentation tests |
-| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017, DO019) | **Implemented** | `ec-ast` + `ec-parser`; 50 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax/bilingual file-write calls |
-| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018/DO019) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (190 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects, validated ELib metadata and bilingual file-write typing |
-| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO019) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, file runtime, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
-| Native execution | **Implemented and tested locally** | 134 native execution tests plus 5 file-writing integration tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, path-based file writing and modular French/English/mixed projects |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 8 file-resource + 1 file-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 10 documentation tests |
+| Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017, DO019, DO020) | **Implemented** | `ec-ast` + `ec-parser`; 50 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax/bilingual file-write calls and ELib-resolved file operations |
+| Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018/DO019/DO020) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (194 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects, validated ELib metadata, bilingual file writing and opaque resource ownership |
+| C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO019/DO020) | **Implemented (supported subset)** | `ec-codegen` (42 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, shared file-resource runtime, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
+| Native execution | **Implemented and tested locally** | 134 native execution tests plus 5 beginner-file and 8 advanced-resource integration tests: Hello, arithmetic/Prelude, functions, pointers, UTF-8, conversions, transactions, control flow, loops, recursion, aggregates, simplification, initialization, ABI/addressability, null safety, memory, registry errors, pointer fields, recursive trees, linked lists, heap indexing, pointer arrays, public structures, dynamic arrays, extended memory, path-based writing, explicit file resources and modular French/English/mixed projects |
 | Aggregates (M07) | **Implemented (fixed-size subset)** | Fixed arrays, structures, nested aggregates, positional/default initialization, checked bounds, pointer-member access |
 | Case sensitivity / registry (DO009) | **Implemented and audited** | Exact case-sensitive matching, ADR-034 registry, `E-P0112` suggestions, bilingual tests |
 | Simplified iteration (DO009) | **Implemented** | `boucle`/`loop`, automatic/explicit counters, auto direction, positive steps, overflow-safe bounds, read-only scope, ADR-035 |
 | Aggregate correctness (DO010) | **Implemented** | Ordered initialization, lvalue location temporaries, native layout/limits, resource controls, recovery reporting, ADR-038 |
 | Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
-| Specification | Draft v0.9 (implemented subset documented) | `docs/specification/` |
-| ADRs | ADR-001 … ADR-081 (mixed accepted/pending status per ADR) | `docs/adr/` |
+| Specification | Draft v1.0 (implemented subset documented) | `docs/specification/` |
+| ADRs | ADR-001 … ADR-092 (mixed accepted/pending status per ADR) | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
-Quality gates — all passing locally at the DO019 implementation head:
+Quality gates — all passing locally at the DO020 implementation head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  608 tests PASS
+cargo test --workspace                                  627 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
 Test detail: 38 CLI integration, 11 CLI unit, 8 modular audit, 1 C17
-reference, 3 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
-1 file-runtime fault, 1 collection fault, 1 extended-memory fault, 2
-memory-module contract, 1 memory-runtime fault, 1 linked-list fault, 134 native
-execution, 42 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity,
-50 parser unit, 9 parser bilingual parity, 190 semantic unit, 10 type-table
-unit.
+reference, 10 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
+8 file-resource, 1 file-runtime fault, 1 collection fault, 1 extended-memory
+fault, 2 memory-module contract, 1 memory-runtime fault, 1 linked-list fault,
+134 native execution, 42 codegen unit, 12 diagnostics unit, 80 lexer unit,
+5 lexer parity, 50 parser unit, 9 parser bilingual parity, 194 semantic unit,
+10 type-table unit.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -231,6 +234,29 @@ unit.
   Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
+
+### DO020 — Native file resources and ownership foundations (2026-12-13)
+
+- Resolved all six independent DO019 findings: pre-native open failure injection,
+  bidirectional documentation markers, canonical path containment, filesystem
+  artifact verification, metadata runtime/shape consistency and report
+  reconciliation.
+- Added opaque `Fichier`/`File` resources with `FileInit`, generation-based
+  registry identity, explicit `FileOpen`/`FileClose`, restricted modes and typed
+  statuses.
+- Added `FileWrite` with checked partial-progress output, `FileExists` and
+  checked 64-bit `FileSize`, plus append/read/write mode semantics.
+- Enforced non-copyable ownership, non-owning `Pointer<File>` access, rejection
+  of resource aggregates, nested resource pointers, by-value parameters/returns
+  and resource-pointer escape.
+- Extended the shared POSIX/Win32 runtime, native error mapping, registry
+  expansion/exhaustion, debug leak reporting and deterministic fault harnesses.
+- Added French, English, mixed/reverse modular and traditional C17 references,
+  filesystem artifact contracts and sanitizer coverage.
+- Established the hybrid string ownership architecture and documented deferred
+  reading, `FileEnd` and standard input.
+- Gates: 627 tests, fmt, clippy, build and sanitizers locally; exact-commit CI
+  results are recorded in the DO020 technical report.
 
 ### DO019 — File operations and audit hardening (2026-12-13)
 
@@ -712,7 +738,7 @@ main native/library limitations. Remaining OQs stay open.
 | OQ-24 | Header (`.eh`) semantics: prototypes, include guards, separate compilation model. | M11 |
 | OQ-25 | License expression: `GPL-3.0-only` (current) vs `GPL-3.0-or-later`. | Licensing metadata |
 | OQ-26 | Scalar declarations require initializers; aggregate defaults are implemented. Pointer and pointer-field defaults remain pending. | DO013+ |
-| OQ-27 | File writing semantics: boolean path writing (`create/truncate`, UTF-8 bytes, no implicit newline, partial progress, checked close, recoverable false) is implemented in DO019. Append, reads, handles, modes, error statuses and resource lifetime remain pending. | Implemented subset / advanced file milestone |
+| OQ-27 | File writing/resource semantics: boolean path writing and explicit `File` resources with create/truncate/append, read mode, typed modes/statuses, partial progress, existence and size are implemented in DO019/DO020. Public reading, `FileEnd`, standard input and dynamic strings remain pending. | Implemented subset / reading milestone |
 | OQ-28 | Arithmetic semantics: operators and integer Prelude execute natively; overloads remain pending. | Overloads |
 | OQ-29 | ELib Prelude bootstrap: actual `arithmetic.e` is validated, analyzed and compiled; package metadata format remains proposed. | Package metadata |
 | OQ-30 | Include/module resolution, build-file selection, path security, native dependency manifest and FFI boundary. | Library/build milestone |
@@ -728,14 +754,14 @@ main native/library limitations. Remaining OQs stay open.
   explicit parser/backend rejections: switch (`E-P0101`), constants
   (`E-P0103`), read (`E-P0104`), bitwise/shift operators (`E-P0106`), top-level
   declarations (`E-P0108`), path reading (`E-P0104`) and nesting beyond the
-  guard (`E-P0110`). File writing is implemented for the boolean path helper;
-  advanced file resources/reading are not.
+  guard (`E-P0110`). Boolean path writing and explicit file resources are
+  implemented; public reading, `FileEnd` and standard input are not.
 - Arithmetic and the Prelude execute natively. Runtime overflow, division/remainder
   by zero, signed-minimum `/-1` and negation errors terminate with localized
   `E-R` diagnostics inside conditions, loops and function calls.
 - Structured conditions, comparisons, short-circuit logical operators, loops,
   break/continue, recursion and definite-return analysis are implemented.
-  Switch, unions/enums, dynamic strings, advanced file handles/reading,
+  Switch, unions/enums, dynamic strings, public file reading, `FileEnd`,
   standard input and general package management remain deferred.
 - Strings support static literals, initialization, assignment, function values
   and native display with explicit byte lengths, embedded NUL and UTF-8.
@@ -752,9 +778,13 @@ main native/library limitations. Remaining OQs stay open.
   recursive structures, shallow copies, pointer arrays, checked exact-base heap
   indexing, project-local headers and multi-file native builds are implemented.
   Unrestricted pointer arithmetic/ordering/subtraction/casts, array decay,
-  general interior-pointer indexing, advanced file resources/reading, packages
-  and general generics are not implemented. Public structures/constants/aliases
-  in headers, package metadata and physical separate compilation remain pending.
+  general interior-pointer indexing, public file reading, packages and general
+  generics are not implemented. Public structures/constants/aliases in headers,
+  package metadata and physical separate compilation remain pending.
+- File resources are non-copyable and protected by conservative compiler rules,
+  but DO020 is not a general borrow checker. Native resource identity checks,
+  generation retirement and explicit close are implemented; no sandbox, atomic
+  replacement, durability sync, locking or TOCTOU protection is claimed.
 - The parser has a 96-level nesting guard; semantic tests cover large tables and
   deterministic analysis. Resource-exhaustion safety is not formally proven;
   fuzzing and memory-limit harnesses remain future work.
@@ -765,9 +795,9 @@ main native/library limitations. Remaining OQs stay open.
 
 ## 6. Recommended next actions
 
-1. Independent review of DO019 audit dispositions, schema-v2 metadata,
-   documentation integrity, `elib.file` metadata and path-writing runtime.
-2. Verify tri-platform CI on the DO019 gate, report and final evidence commits.
+1. Independent review of DO020 audit corrections, opaque resource identity,
+   ownership/lifetime restrictions, typed modes/statuses and the shared runtime.
+2. Verify tri-platform CI on the DO020 gate, report and final evidence commits.
    No merge has been performed.
 3. Review/merge only after independent verification and explicit owner
    authorization; retarget each stacked branch in order and re-run CI.

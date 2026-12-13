@@ -811,6 +811,9 @@ impl<'a> Generator<'a> {
             Some(TypeKind::Boolean) => "bool".to_string(),
             Some(TypeKind::Character) => "uint32_t".to_string(),
             Some(TypeKind::String) => "ec_string".to_string(),
+            Some(TypeKind::File) => "ec_file".to_string(),
+            Some(TypeKind::FileMode) => "ec_file_mode".to_string(),
+            Some(TypeKind::FileStatus) => "ec_file_status".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
             Some(TypeKind::Array(_, _)) => format!("ec_array_{}", ty.index()),
@@ -1611,6 +1614,83 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                     self.source.line_col(expression.span.start).0
                 ))
             }
+            HirExprKind::FileInit => Ok("ec_file_init()".to_string()),
+            HirExprKind::FileOpen {
+                resource,
+                path,
+                mode,
+            } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                let path_value = self.lower_expr(path)?;
+                let path_value = self.spill(path_value, path.ty)?;
+                Ok(format!(
+                    "ec_file_open({resource_value}, {path_value}, {}, {}, {})",
+                    match mode {
+                        ec_semantic::file::FileMode::Read => "EC_FILE_MODE_READ",
+                        ec_semantic::file::FileMode::Write => "EC_FILE_MODE_WRITE",
+                        ec_semantic::file::FileMode::Append => "EC_FILE_MODE_APPEND",
+                    },
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileClose { resource } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                Ok(format!(
+                    "ec_file_close({resource_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileWrite {
+                resource,
+                content,
+                progress,
+            } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                let content_value = self.lower_expr(content)?;
+                let content_value = self.spill(content_value, content.ty)?;
+                let progress_value = self.lower_expr(progress)?;
+                let progress_value = self.spill(progress_value, progress.ty)?;
+                Ok(format!(
+                    "ec_file_write({resource_value}, {content_value}, {progress_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileExists { path, exists } => {
+                let path_value = self.lower_expr(path)?;
+                let path_value = self.spill(path_value, path.ty)?;
+                let exists_value = self.lower_expr(exists)?;
+                let exists_value = self.spill(exists_value, exists.ty)?;
+                Ok(format!(
+                    "ec_file_exists({path_value}, {exists_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileSize { resource, size } => {
+                let resource_value = self.lower_expr(resource)?;
+                let resource_value = self.spill(resource_value, resource.ty)?;
+                let size_value = self.lower_expr(size)?;
+                let size_value = self.spill(size_value, size.ty)?;
+                Ok(format!(
+                    "ec_file_size({resource_value}, {size_value}, {}, {})",
+                    c_source_literal(self.source.name()),
+                    self.source.line_col(expression.span.start).0
+                ))
+            }
+            HirExprKind::FileModeConstant { mode } => Ok(match mode {
+                ec_semantic::file::FileMode::Read => "EC_FILE_MODE_READ".to_string(),
+                ec_semantic::file::FileMode::Write => "EC_FILE_MODE_WRITE".to_string(),
+                ec_semantic::file::FileMode::Append => "EC_FILE_MODE_APPEND".to_string(),
+            }),
+            HirExprKind::FileStatusConstant { status } => {
+                Ok(file_status_macro(*status).to_string())
+            }
             HirExprKind::DynamicArrayCreate { .. } => Ok("ec_dyn_create()".to_string()),
             HirExprKind::DynamicArrayLength { array } => {
                 Ok(format!("({}).length", self.lower_lvalue(array)?))
@@ -1891,6 +1971,9 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
             Some(TypeKind::Boolean) => "boolean".to_string(),
             Some(TypeKind::Character) => "character".to_string(),
             Some(TypeKind::String) => "string".to_string(),
+            Some(TypeKind::File) => "File".to_string(),
+            Some(TypeKind::FileMode) => "FileMode".to_string(),
+            Some(TypeKind::FileStatus) => "FileStatus".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Struct(id)) => self
                 .types
@@ -2264,6 +2347,23 @@ fn hir_is_lvalue(expression: &HirExpr) -> bool {
         HirExprKind::HeapIndex { .. } | HirExprKind::DynamicArrayIndex { .. } => true,
         HirExprKind::Parenthesized { inner } => hir_is_lvalue(inner),
         _ => false,
+    }
+}
+
+fn file_status_macro(status: ec_semantic::file::FileStatus) -> &'static str {
+    match status {
+        ec_semantic::file::FileStatus::Success => "EC_FILE_STATUS_SUCCESS",
+        ec_semantic::file::FileStatus::InvalidPath => "EC_FILE_STATUS_INVALID_PATH",
+        ec_semantic::file::FileStatus::NotFound => "EC_FILE_STATUS_NOT_FOUND",
+        ec_semantic::file::FileStatus::AccessDenied => "EC_FILE_STATUS_ACCESS_DENIED",
+        ec_semantic::file::FileStatus::ResourceExhausted => "EC_FILE_STATUS_RESOURCE_EXHAUSTED",
+        ec_semantic::file::FileStatus::IOError => "EC_FILE_STATUS_IO_ERROR",
+        ec_semantic::file::FileStatus::CloseError => "EC_FILE_STATUS_CLOSE_ERROR",
+        ec_semantic::file::FileStatus::UnsupportedOperation => {
+            "EC_FILE_STATUS_UNSUPPORTED_OPERATION"
+        }
+        ec_semantic::file::FileStatus::InvalidKind => "EC_FILE_STATUS_INVALID_KIND",
+        ec_semantic::file::FileStatus::SizeOverflow => "EC_FILE_STATUS_SIZE_OVERFLOW",
     }
 }
 

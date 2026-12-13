@@ -1,9 +1,8 @@
 # File Error Contract
 
-**Status:** DO020 adopts the restricted typed-status architecture (alternative
-B); implementation follows in Gates C–E. The beginner path helper remains
-boolean. This document records the accepted model and the alternatives that
-were not adopted.
+**Status:** DO020 implements the restricted typed-status architecture (alternative
+B). The beginner path helper remains boolean. This document records the accepted
+model and the alternatives that were not adopted.
 
 ## Accepted model
 

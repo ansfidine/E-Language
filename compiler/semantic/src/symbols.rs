@@ -65,6 +65,8 @@ pub enum SymbolKind {
     MemoryMove,
     /// Imported ELib typed fill.
     MemoryFill,
+    /// Approved file mode or status constant.
+    FileConstant(crate::file::FileConstant),
 }
 
 /// A declared symbol with its declaration provenance.

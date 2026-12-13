@@ -189,6 +189,15 @@ diff -u "$TMP/sanitizer-file.expected" "$TMP/sanitizer-file.out"
 printf 'sanitize\n' >"$TMP/sanitizer-file.content"
 diff -u "$TMP/sanitizer-file.content" "$TMP/sanitizer-file.dir/sanitizer-output.txt"
 
+"$EC" translate tests/native/sanitizer_file_resources.e --to c -o "$TMP/sanitizer-file-resources.c"
+compile "$TMP/sanitizer-file-resources.c" "$TMP/sanitizer-file-resources"
+mkdir -p "$TMP/sanitizer-file-resources.dir"
+(cd "$TMP/sanitizer-file-resources.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file-resources") >"$TMP/sanitizer-file-resources.out" 2>"$TMP/sanitizer-file-resources.err"
+printf 'resource ok\n' >"$TMP/sanitizer-file-resources.expected"
+diff -u "$TMP/sanitizer-file-resources.expected" "$TMP/sanitizer-file-resources.out"
+printf 'resource' >"$TMP/sanitizer-file-resources.content"
+diff -u "$TMP/sanitizer-file-resources.content" "$TMP/sanitizer-file-resources.dir/sanitizer-resource.txt"
+
 "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
 compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \

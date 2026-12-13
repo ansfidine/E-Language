@@ -1,6 +1,6 @@
 # ADR-087: Typed file-operation statuses
 
-- **Status:** Accepted (DO020); implementation follows in Gates C–E
+- **Status:** Accepted and implemented (DO020)
 - **Date:** 2026-12-13
 - **Related:** ADR-080, ADR-086, ADR-089
 

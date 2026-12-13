@@ -189,6 +189,18 @@ static int write_path(const char *directory, const char *name, ec_string content
     snprintf(path, sizeof(path), "%s/%s", directory, name);
     return ec_file_write_text(text(path), content, "harness", 1);
 }
+static void make_path(char *path, size_t capacity, const char *directory, const char *name) {
+    snprintf(path, capacity, "%s/%s", directory, name);
+}
+static ec_file_status open_path(ec_file *file, const char *directory, const char *name,
+                                ec_file_mode mode) {
+    char path[512];
+    make_path(path, sizeof(path), directory, name);
+    return ec_file_open(file, text(path), mode, "harness", 1);
+}
+static ec_file_status write_file(ec_file *file, const char *value, int64_t *completed) {
+    return ec_file_write(file, text(value), completed, "harness", 1);
+}
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *dir = argv[1];
@@ -260,6 +272,254 @@ int main(int argc, char **argv) {
         assert(!ec_file_write_text(bytes(path, (size_t)base + 4), text("x"), "h", 1));
         const char bad_utf8[] = { (char)0xFF, 0 };
         assert(!ec_file_write_text(bytes(bad_utf8, 1), text("x"), "h", 1));
+    }
+
+    ec_file_test_reset();
+    {
+        ec_file file = ec_file_init();
+        int64_t bytes = 0;
+        ec_file_status status;
+        assert(file.magic == EC_FILE_MAGIC);
+        assert(file.state == EC_FILE_STATE_CLOSED);
+        assert(file.identity == 0);
+        assert(file.slot == -1);
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+
+        status = open_path(&file, dir, "advanced.txt", EC_FILE_MODE_WRITE);
+        assert(status == EC_FILE_STATUS_SUCCESS);
+        assert(ec_file_test_active_count() == 1);
+        assert(write_file(&file, "Bonjour", &bytes) == EC_FILE_STATUS_SUCCESS);
+        assert(bytes == 7);
+        assert(write_file(&file, " Easy C", &bytes) == EC_FILE_STATUS_SUCCESS);
+        assert(bytes == 7);
+        {
+            int64_t size = -1;
+            assert(ec_file_size(&file, &size, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(size == 14);
+        }
+        assert(write_file(&file, "!", &bytes) == EC_FILE_STATUS_SUCCESS);
+        assert(bytes == 1);
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        assert(ec_file_test_active_count() == 0);
+        assert(file_equals_in(dir, "advanced.txt", "Bonjour Easy C!", 15));
+
+        assert(open_path(&file, dir, "advanced.txt", EC_FILE_MODE_APPEND) ==
+               EC_FILE_STATUS_SUCCESS);
+        assert(write_file(&file, "?", &bytes) == EC_FILE_STATUS_SUCCESS);
+        assert(bytes == 1);
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        assert(file_equals_in(dir, "advanced.txt", "Bonjour Easy C!?", 16));
+
+        assert(open_path(&file, dir, "advanced.txt", EC_FILE_MODE_READ) ==
+               EC_FILE_STATUS_SUCCESS);
+        assert(write_file(&file, "x", &bytes) == EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+        assert(bytes == 0);
+        {
+            int64_t size = 0;
+            assert(ec_file_size(&file, &size, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(size == 16);
+        }
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        assert(open_path(&file, dir, "does-not-exist.txt", EC_FILE_MODE_READ) ==
+               EC_FILE_STATUS_NOT_FOUND);
+
+        assert(open_path(&file, dir, "advanced.txt", (ec_file_mode)99) ==
+               EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+        assert(open_path(&file, dir, "advanced.txt", EC_FILE_MODE_WRITE) ==
+               EC_FILE_STATUS_SUCCESS);
+        assert(ec_file_write(&file, text("x"), NULL, "h", 1) ==
+               EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+        assert(ec_file_size(&file, NULL, "h", 1) ==
+               EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+
+        {
+            bool exists = true;
+            char path[512];
+            make_path(path, sizeof(path), dir, "advanced.txt");
+            assert(ec_file_exists(text(path), &exists, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(exists);
+            make_path(path, sizeof(path), dir, "missing-exists.txt");
+            exists = true;
+            assert(ec_file_exists(text(path), &exists, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(!exists);
+            assert(ec_file_exists(text(path), NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            make_path(path, sizeof(path), dir, ".");
+            exists = false;
+            assert(ec_file_exists(text(path), &exists, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(exists);
+#if !defined(_WIN32)
+            {
+                ec_file directory = ec_file_init();
+                int64_t size = -1;
+                assert(ec_file_open(&directory, text(path), EC_FILE_MODE_READ,
+                                    "h", 1) == EC_FILE_STATUS_SUCCESS);
+                assert(ec_file_size(&directory, &size, "h", 1) ==
+                       EC_FILE_STATUS_INVALID_KIND);
+                assert(size == 0);
+                assert(ec_file_close(&directory, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            }
+            {
+                char link[512];
+                char target[512];
+                make_path(link, sizeof(link), dir, "advanced-link.txt");
+                make_path(target, sizeof(target), dir, "advanced.txt");
+                assert(symlink(target, link) == 0);
+                exists = false;
+                assert(ec_file_exists(text(link), &exists, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(exists);
+                make_path(link, sizeof(link), dir, "dangling-link.txt");
+                make_path(target, sizeof(target), dir, "absent-target.txt");
+                assert(symlink(target, link) == 0);
+                exists = true;
+                assert(ec_file_exists(text(link), &exists, "h", 1) ==
+                       EC_FILE_STATUS_SUCCESS);
+                assert(!exists);
+            }
+#endif
+        }
+
+        {
+            ec_file stale;
+            ec_file other = ec_file_init();
+            assert(open_path(&file, dir, "stale.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            stale = file;
+            assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(open_path(&other, dir, "stale.txt", EC_FILE_MODE_APPEND) ==
+                   EC_FILE_STATUS_SUCCESS);
+            assert(ec_file_close(&stale, "h", 1) == EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(write_file(&stale, "x", &bytes) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_close(&other, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        }
+
+        {
+            ec_file first = ec_file_init();
+            ec_file second = ec_file_init();
+            int64_t old_slot;
+            assert(open_path(&first, dir, "generation.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            old_slot = first.slot;
+            assert(ec_file_close(&first, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            ec_file_test_exhaust_generation((size_t)old_slot);
+            assert(open_path(&second, dir, "generation.txt", EC_FILE_MODE_APPEND) ==
+                   EC_FILE_STATUS_SUCCESS);
+            assert(second.slot != old_slot);
+            assert(ec_file_close(&second, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        }
+
+        {
+            ec_file files[8];
+            for (int index = 0; index < 8; index++) {
+                files[index] = ec_file_init();
+                char name[64];
+                snprintf(name, sizeof(name), "resource-%d.txt", index);
+                assert(open_path(&files[index], dir, name, EC_FILE_MODE_WRITE) ==
+                       EC_FILE_STATUS_SUCCESS);
+            }
+            assert(ec_file_test_active_count() == 8);
+            assert(ec_file_test_registry_capacity() >= 8);
+            for (int index = 0; index < 8; index++) {
+                assert(ec_file_close(&files[index], "h", 1) == EC_FILE_STATUS_SUCCESS);
+            }
+            assert(ec_file_test_active_count() == 0);
+        }
+
+        {
+            ec_file close_fail = ec_file_init();
+            assert(open_path(&close_fail, dir, "close-fail.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            ec_file_test_fail_close_next();
+            assert(ec_file_close(&close_fail, "h", 1) == EC_FILE_STATUS_CLOSE_ERROR);
+            assert(ec_file_test_active_count() == 0);
+            assert(ec_file_close(&close_fail, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            assert(open_path(&close_fail, dir, "close-fail.txt", EC_FILE_MODE_APPEND) ==
+                   EC_FILE_STATUS_SUCCESS);
+            assert(ec_file_close(&close_fail, "h", 1) == EC_FILE_STATUS_SUCCESS);
+        }
+
+        {
+            ec_file already = ec_file_init();
+            ec_file corrupt = ec_file_init();
+            assert(open_path(&already, dir, "already.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_SUCCESS);
+            assert(open_path(&already, dir, "other.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_close(&already, "h", 1) == EC_FILE_STATUS_SUCCESS);
+            corrupt.magic = 0;
+            assert(ec_file_close(&corrupt, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_open(NULL, text("x"), EC_FILE_MODE_WRITE, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_close(NULL, "h", 1) == EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_write(NULL, text("x"), NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+            assert(ec_file_size(NULL, NULL, "h", 1) ==
+                   EC_FILE_STATUS_UNSUPPORTED_OPERATION);
+        }
+
+        {
+            ec_file files[32];
+            for (int index = 0; index < 32; index++) {
+                char name[64];
+                files[index] = ec_file_init();
+                snprintf(name, sizeof(name), "growth-%d.txt", index);
+                assert(open_path(&files[index], dir, name, EC_FILE_MODE_WRITE) ==
+                       EC_FILE_STATUS_SUCCESS);
+            }
+            assert(ec_file_test_active_count() == 32);
+            for (int index = 0; index < 32; index++) {
+                assert(ec_file_close(&files[index], "h", 1) == EC_FILE_STATUS_SUCCESS);
+            }
+            assert(ec_file_test_active_count() == 0);
+            ec_file_test_reset_registry();
+            ec_file_test_fail_growth_next();
+            assert(open_path(&file, dir, "growth-fail.txt", EC_FILE_MODE_WRITE) ==
+                   EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+            ec_file_test_reset_registry();
+        }
+
+        ec_file_test_reset();
+        ec_file_test_fail_registry_next();
+        assert(open_path(&file, dir, "registry-fail.txt", EC_FILE_MODE_WRITE) ==
+               EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+        assert(!file_exists_in(dir, "registry-fail.txt"));
+
+        ec_file_test_reset();
+        ec_file_test_fail_commit_next();
+        assert(open_path(&file, dir, "commit-fail.txt", EC_FILE_MODE_WRITE) ==
+               EC_FILE_STATUS_RESOURCE_EXHAUSTED);
+        assert(ec_file_test_active_count() == 0);
+
+        ec_file_test_reset();
+        assert(open_path(&file, dir, "metadata.txt", EC_FILE_MODE_WRITE) ==
+               EC_FILE_STATUS_SUCCESS);
+        {
+            bool exists = true;
+            char path[512];
+            make_path(path, sizeof(path), dir, "metadata.txt");
+            ec_file_test_fail_metadata_next();
+            assert(ec_file_exists(text(path), &exists, "h", 1) ==
+                   EC_FILE_STATUS_IO_ERROR);
+            ec_file_test_fail_metadata_next();
+            {
+                int64_t size = -1;
+                assert(ec_file_size(&file, &size, "h", 1) ==
+                       EC_FILE_STATUS_IO_ERROR);
+            }
+            ec_file_test_fail_size_overflow_next();
+            {
+                int64_t size = -1;
+                assert(ec_file_size(&file, &size, "h", 1) ==
+                       EC_FILE_STATUS_SIZE_OVERFLOW);
+                assert(size == 0);
+            }
+        }
+        assert(ec_file_close(&file, "h", 1) == EC_FILE_STATUS_SUCCESS);
     }
     return 0;
 }

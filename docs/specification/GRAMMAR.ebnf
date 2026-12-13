@@ -184,13 +184,15 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
-(* FILE WRITING (DO019, ADR-016/077/078):
+(* FILE OPERATIONS (DO019/DO020, ADR-016/077/078/083-090):
    ecrire(path, content) / write(path, content) is an ordinary call expression
-   available only with an explicit fichier.eh/file.eh import. The implemented
-   operation creates or truncates, writes exact UTF-8 bytes without an implicit
-   newline, checks partial writes and close, and returns boolean. Advanced
-   handles, append/read modes, error statuses and resource lifetime remain
-   pending (OQ-27). File operations MUST NOT print to the console. *)
+   returning boolean. FileInit/FileOpen/FileClose/FileWrite/FileExists/FileSize
+   and French names are ELib calls available only with an explicit
+   fichier.eh/file.eh import. File resources are opaque and non-copyable;
+   Pointer<File> is the non-owning access form. Modes and statuses are typed
+   ELib constants, not keywords or a general enum. Public reading, FileEnd and
+   standard input remain deferred. File operations MUST NOT print to the
+   console. *)
 
 (* --------------------------- Expressions ----------------------------- *)
 

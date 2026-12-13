@@ -62,6 +62,7 @@ adjusted through project governance.
 | DO017 | Seven DO016 audit corrections, public modular structures, restricted bilingual dynamic arrays, extended typed memory operations and reference projects | **Implemented and locally verified**; Phase A, Gate B, Gate C and Gate D CI green; report CI green (`48940907217`); final evidence CI green (`48941104572`); independently accepted with findings (Development Order 017) |
 | DO018 | Six DO017 audit corrections, stable collection/memory contracts, unified ELib metadata, heap-initialization investigation, executable documentation and native/file architecture proposals | **Implemented and locally verified**; Gates A–F CI green; report CI green (`48950316504`); independent review pending (Development Order 018) |
 | DO019 | Six DO018 audit corrections, hardened schema-v2 metadata/documentation, canonical `elib.file`, bilingual path-based UTF-8 writing, shared native file runtime, deterministic fault tests and executable references | **Implemented and locally verified**; Gate A CI green (`49063389507`); Gates B–D and report evidence recorded in the DO019 technical report; advanced file APIs remain deferred pending owner approval (Development Order 019) |
+| DO020 | Six DO019 audit corrections, opaque native file resources, generation identities, typed modes/statuses, advanced file operations, ownership/lifetime restrictions and string ownership foundations | **Implemented and locally verified**; 627 tests; DO020 gate/report CI evidence recorded in the DO020 technical report; public reading and standard input remain deferred (Development Order 020) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,
@@ -100,8 +101,8 @@ reallocation, registry checks, typed pointer fields, self/mutually recursive
 structures, shallow aggregate copies, fixed-size pointer arrays, checked
 exact-base heap indexing, restricted dynamic arrays, extended typed memory
 operations, path-based file writing and multi-file modular compilation are
-implemented; unrestricted pointer arithmetic, ordering/subtraction, advanced
-file handles/reading and general interior indexing remain future work.
+implemented; unrestricted pointer arithmetic, ordering/subtraction, public file
+reading and general interior indexing remain future work.
 
 **Deliverable:** v0.4.0.
 

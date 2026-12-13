@@ -33,7 +33,11 @@ and filesystem artifacts.
 | mod-reverse | MODULAR_PROGRAMMING.md | multi-file | `examples/modular/mixed/stabilized_collection_reverse/` | 100 |
 | file-fr | FILE_LIBRARY.md | runnable | `examples/fr/ecriture_fichier.e` | `Fichier enregistre.` |
 | file-en | FILE_LIBRARY.md | runnable | `examples/en/file_writing.e` | `File saved.` |
+| resources-fr/en | FILE_LIBRARY.md | runnable | `examples/fr/fichiers_ressources.e`, `examples/en/file_resources.e` | 14 |
+| append-fr/en | FILE_LIBRARY.md | runnable | `examples/fr/ajout_fichier.e`, `examples/en/file_append.e` | 14 |
+| queries-fr/en | FILE_LIBRARY.md | runnable | `examples/fr/interrogations_fichier.e`, `examples/en/file_queries.e` | 5 |
 | report-fr/en/mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO019 file-writing projects | success text |
+| resources-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO020 file-resource projects | 14 |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`.
@@ -90,9 +94,9 @@ containment. This is documentation containment, not a runtime filesystem sandbox
 - API signature tables and grammar fragments are illustrative.
 - Header/prototype fragments require a complete implementation project.
 - Diagnostic examples are fragments unless a test states an expected code.
-- C interoperability examples remain proposed future syntax. DO019 file-library
-  examples are executable and manifest-owned; advanced file-resource, public
-  reading, `FileEnd` and standard input examples remain proposed.
+- C interoperability examples remain proposed future syntax. File-library and
+  advanced file-resource examples are executable and manifest-owned; public file
+  reading, `FileEnd` and standard input remain proposed.
 - README snippets are summaries; complete tested sources are the files above.
 
 ## Policy

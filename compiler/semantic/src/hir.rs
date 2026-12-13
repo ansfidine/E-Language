@@ -370,6 +370,42 @@ pub enum HirExprKind {
         path: Box<HirExpr>,
         content: Box<HirExpr>,
     },
+    /// DO020 explicit resource initialization.
+    FileInit,
+    /// DO020 open through an initialized resource address.
+    FileOpen {
+        resource: Box<HirExpr>,
+        path: Box<HirExpr>,
+        mode: crate::file::FileMode,
+    },
+    /// DO020 close through a resource address.
+    FileClose {
+        resource: Box<HirExpr>,
+    },
+    /// DO020 write through a valid open resource.
+    FileWrite {
+        resource: Box<HirExpr>,
+        content: Box<HirExpr>,
+        progress: Box<HirExpr>,
+    },
+    /// DO020 path-based existence query.
+    FileExists {
+        path: Box<HirExpr>,
+        exists: Box<HirExpr>,
+    },
+    /// DO020 resource size query.
+    FileSize {
+        resource: Box<HirExpr>,
+        size: Box<HirExpr>,
+    },
+    /// Restricted file-mode constant.
+    FileModeConstant {
+        mode: crate::file::FileMode,
+    },
+    /// Restricted file-status constant.
+    FileStatusConstant {
+        status: crate::file::FileStatus,
+    },
     /// Typed value fill over a validated registered range.
     MemoryFill {
         element_ty: TypeId,

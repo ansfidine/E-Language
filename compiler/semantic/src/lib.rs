@@ -12,6 +12,7 @@ mod analyzer;
 pub mod collection;
 #[path = "../elib_metadata.rs"]
 pub mod elib_metadata;
+pub mod file;
 mod flow;
 mod hir;
 mod memory;

@@ -20,6 +20,7 @@ use ec_types::{
 };
 
 use crate::collection;
+use crate::file;
 use crate::flow::{block_can_complete, block_guarantees_return, statement_can_complete};
 use crate::hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
@@ -568,6 +569,19 @@ impl Analyzer {
             return;
         }
         self.file_module = true;
+        for (name, constant) in file::constants(self.language()) {
+            let ty = match constant {
+                file::FileConstant::Mode(_) => self.types.file_mode(),
+                file::FileConstant::Status(_) => self.types.file_status(),
+            };
+            let _ = self.symbols.declare(
+                self.module_scope,
+                name,
+                SymbolKind::FileConstant(constant),
+                include.span,
+                Some(ty),
+            );
+        }
         if !self
             .modules
             .iter()
@@ -787,10 +801,26 @@ impl Analyzer {
                     continue;
                 }
             }
+            if self.types.is_file(ty) {
+                self.report(SemanticMessage::FileResourceCopyForbidden, param.ty.span);
+                param_types.push(self.types.error());
+                continue;
+            }
+            if self.types.contains_file_reference(ty)
+                && self.types.pointer_target(ty) != Some(self.types.file())
+            {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::FilePointerPosition { type_name },
+                    param.ty.span,
+                );
+                param_types.push(self.types.error());
+                continue;
+            }
             param_types.push(ty);
         }
         let return_type_span = return_type.map(|syntax| syntax.span);
-        let return_type = if is_entry_point {
+        let mut return_type = if is_entry_point {
             self.types.primitive(Primitive::Integer)
         } else {
             let base = return_type
@@ -798,6 +828,13 @@ impl Analyzer {
                 .unwrap_or_else(|| self.types.error());
             self.apply_array_dimensions(base, return_array_dimensions)
         };
+        if self.types.is_file(return_type) || self.types.contains_file_reference(return_type) {
+            self.report(
+                SemanticMessage::FileResourceReturnForbidden,
+                return_type_span,
+            );
+            return_type = self.types.error();
+        }
         if self.types.contains_dynamic_array(return_type) {
             self.report(
                 SemanticMessage::DynamicArrayDescriptorPosition,
@@ -1268,6 +1305,24 @@ impl Analyzer {
                 invalid = true;
                 continue;
             }
+            if self.types.contains_file(ty) {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::FileAggregatePosition { type_name },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
+            if self.types.contains_file_reference(ty) {
+                let type_name = self.type_name(ty);
+                self.report(
+                    SemanticMessage::FilePointerPosition { type_name },
+                    field.ty.span,
+                );
+                invalid = true;
+                continue;
+            }
             if self
                 .types
                 .pointer_target(ty)
@@ -1604,7 +1659,9 @@ impl Analyzer {
             | Some(TypeKind::Character)
             | Some(TypeKind::String) => true,
             Some(TypeKind::Struct(_)) => {
-                !self.types.contains_pointer(ty) && !self.types.contains_dynamic_array(ty)
+                !self.types.contains_pointer(ty)
+                    && !self.types.contains_dynamic_array(ty)
+                    && !self.types.contains_file_reference(ty)
             }
             _ => false,
         }
@@ -1716,6 +1773,22 @@ impl Analyzer {
                 self.types.dynamic_array(element)
             }
             ast::TypeKind::Named(name) => {
+                if name == file::type_name(self.language())
+                    || name == file::mode_type_name(self.language())
+                    || name == file::status_type_name(self.language())
+                {
+                    if !self.file_module {
+                        self.report(SemanticMessage::FileTypeRequiresModule, syntax.span);
+                        return self.types.error();
+                    }
+                    if name == file::type_name(self.language()) {
+                        return self.types.file();
+                    }
+                    if name == file::mode_type_name(self.language()) {
+                        return self.types.file_mode();
+                    }
+                    return self.types.file_status();
+                }
                 if name == collection::type_name(self.language()) {
                     if !self.collection_module {
                         self.report(SemanticMessage::DynamicArrayRequiresModule, syntax.span);
@@ -1899,6 +1972,15 @@ impl Analyzer {
         let declared = self.lower_type(&define.ty);
         let declared = self.apply_array_dimensions(declared, &define.array_dimensions);
         let ty = self.validate_variable_type(declared, define.ty.span, define.name_span);
+        if self.types.is_file(ty)
+            && !define
+                .value
+                .as_ref()
+                .map(|value| is_file_init_expr(value, self.language()))
+                .unwrap_or(false)
+        {
+            self.report(SemanticMessage::FileResourceCopyForbidden, define.name_span);
+        }
         if self.types.is_dynamic_array(ty) {
             let creation = match define.value.as_ref() {
                 Some(ast::Expr::Call { callee, .. }) => {
@@ -2094,6 +2176,9 @@ impl Analyzer {
 
     fn analyze_assign(&mut self, assign: &ast::AssignStmt, scope: ScopeId) -> HirAssign {
         let (target, target_ty) = self.check_assign_target(&assign.target, scope);
+        if self.types.is_file(target_ty) {
+            self.report(SemanticMessage::FileResourceCopyForbidden, assign.span);
+        }
         if self.types.is_dynamic_array(target_ty) {
             self.report(SemanticMessage::DynamicArrayDescriptorCopy, assign.span);
         }
@@ -2612,6 +2697,22 @@ impl Analyzer {
                 return self.types.error();
             }
         }
+        if self.types.contains_file(ty) && !self.types.is_file(ty) {
+            let type_name = self.type_name(ty);
+            self.report(
+                SemanticMessage::FileAggregatePosition { type_name },
+                ty_span,
+            );
+            return self.types.error();
+        }
+        if self.types.contains_file_reference(ty)
+            && !self.types.is_file(ty)
+            && self.types.pointer_target(ty) != Some(self.types.file())
+        {
+            let type_name = self.type_name(ty);
+            self.report(SemanticMessage::FilePointerPosition { type_name }, ty_span);
+            return self.types.error();
+        }
         if let Some(target) = self.types.pointer_target(ty) {
             if self.types.is_void(target) {
                 self.report(
@@ -2646,6 +2747,12 @@ impl Analyzer {
                 }
                 let ty = if matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
                     self.report(SemanticMessage::InvalidAssignmentTarget, *span);
+                    self.types.error()
+                } else if let Some(SymbolKind::FileConstant(_)) = kind {
+                    self.report(
+                        SemanticMessage::FileConstantReadOnly { name: name.clone() },
+                        *span,
+                    );
                     self.types.error()
                 } else {
                     type_id.unwrap_or_else(|| self.types.error())
@@ -2779,6 +2886,19 @@ impl Analyzer {
                     return self.error_expr(*span);
                 }
                 let ty = type_id.unwrap_or_else(|| self.types.error());
+                if let Some(SymbolKind::FileConstant(constant)) = kind {
+                    let kind = match constant {
+                        file::FileConstant::Mode(mode) => HirExprKind::FileModeConstant { mode },
+                        file::FileConstant::Status(status) => {
+                            HirExprKind::FileStatusConstant { status }
+                        }
+                    };
+                    return HirExpr {
+                        kind,
+                        ty,
+                        span: *span,
+                    };
+                }
                 HirExpr {
                     kind: HirExprKind::Identifier {
                         name: name.clone(),
@@ -3453,6 +3573,11 @@ impl Analyzer {
             && matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual))
             || (self.types.kind(left.ty) == Some(TypeKind::Character)
                 && self.types.kind(right.ty) == Some(TypeKind::Character))
+            || (matches!(
+                (self.types.kind(left.ty), self.types.kind(right.ty)),
+                (Some(TypeKind::FileStatus), Some(TypeKind::FileStatus))
+                    | (Some(TypeKind::FileMode), Some(TypeKind::FileMode))
+            ) && matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual))
         {
             return HirExpr {
                 kind: HirExprKind::Binary {
@@ -3623,6 +3748,9 @@ impl Analyzer {
     ) -> HirExpr {
         if is_file_write_name(callee, self.language()) {
             return self.check_file_write(args, span, scope);
+        }
+        if let Some(operation) = file::operation(callee, self.language()) {
+            return self.check_file_operation(operation, callee, args, span, scope);
         }
         if let Some(operation) = collection::operation(callee, self.language()) {
             return self.check_collection_call(operation, type_arguments, args, span, scope);
@@ -3891,6 +4019,265 @@ impl Analyzer {
             },
             ty: boolean,
             span,
+        }
+    }
+
+    fn check_file_operation(
+        &mut self,
+        operation: file::FileOperation,
+        callee: &str,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if !self.file_module {
+            self.report(SemanticMessage::FileOperationRequiresModule, span);
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let expected = match operation {
+            file::FileOperation::Init => 0,
+            file::FileOperation::Open => 3,
+            file::FileOperation::Close => 1,
+            file::FileOperation::Write => 3,
+            file::FileOperation::Exists => 2,
+            file::FileOperation::Size => 2,
+        };
+        if args.len() != expected {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected,
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let string = self.types.primitive(Primitive::String);
+        let long = self.types.primitive(Primitive::Long);
+        let boolean = self.types.primitive(Primitive::Boolean);
+        let status = self.types.file_status();
+        let (kind, ty) = match operation {
+            file::FileOperation::Init => (HirExprKind::FileInit, self.types.file()),
+            file::FileOperation::Open => {
+                let resource = self.check_file_resource_pointer(&args[0], scope);
+                let path = self.check_expr(&args[1], scope, Some(string));
+                let path = self.coerce(path, string, TypeContext::Argument, args[1].span());
+                let mode = self.check_expr(&args[2], scope, Some(self.types.file_mode()));
+                let mode = self.file_mode_value(&args[2], &mode);
+                let Some(resource) = resource else {
+                    return self.error_expr(span);
+                };
+                if self.types.is_error(path.ty) {
+                    return self.error_expr(span);
+                }
+                let Some(mode) = mode else {
+                    return self.error_expr(span);
+                };
+                (
+                    HirExprKind::FileOpen {
+                        resource: Box::new(resource),
+                        path: Box::new(path),
+                        mode,
+                    },
+                    status,
+                )
+            }
+            file::FileOperation::Close => {
+                let Some(resource) = self.check_file_resource_pointer(&args[0], scope) else {
+                    return self.error_expr(span);
+                };
+                (
+                    HirExprKind::FileClose {
+                        resource: Box::new(resource),
+                    },
+                    status,
+                )
+            }
+            file::FileOperation::Write => {
+                let resource = self.check_file_resource_pointer(&args[0], scope);
+                let content = self.check_expr(&args[1], scope, Some(string));
+                let content = self.coerce(content, string, TypeContext::Argument, args[1].span());
+                let progress = self.check_file_output_pointer(&args[2], long, scope);
+                let (Some(resource), Some(progress)) = (resource, progress) else {
+                    return self.error_expr(span);
+                };
+                if self.types.is_error(content.ty) {
+                    return self.error_expr(span);
+                }
+                (
+                    HirExprKind::FileWrite {
+                        resource: Box::new(resource),
+                        content: Box::new(content),
+                        progress: Box::new(progress),
+                    },
+                    status,
+                )
+            }
+            file::FileOperation::Exists => {
+                let path = self.check_expr(&args[0], scope, Some(string));
+                let path = self.coerce(path, string, TypeContext::Argument, args[0].span());
+                let exists = self.check_file_output_pointer(&args[1], boolean, scope);
+                let Some(exists) = exists else {
+                    return self.error_expr(span);
+                };
+                if self.types.is_error(path.ty) {
+                    return self.error_expr(span);
+                }
+                (
+                    HirExprKind::FileExists {
+                        path: Box::new(path),
+                        exists: Box::new(exists),
+                    },
+                    status,
+                )
+            }
+            file::FileOperation::Size => {
+                let resource = self.check_file_resource_pointer(&args[0], scope);
+                let size = self.check_file_output_pointer(&args[1], long, scope);
+                let (Some(resource), Some(size)) = (resource, size) else {
+                    return self.error_expr(span);
+                };
+                (
+                    HirExprKind::FileSize {
+                        resource: Box::new(resource),
+                        size: Box::new(size),
+                    },
+                    status,
+                )
+            }
+        };
+        HirExpr { kind, ty, span }
+    }
+
+    fn check_file_resource_pointer(
+        &mut self,
+        argument: &ast::Expr,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        if is_null_literal(argument) {
+            self.report(
+                SemanticMessage::FileOperationInvalid {
+                    operation: "resource".to_string(),
+                    reason: "resource pointer must not be null".to_string(),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        let file = self.types.file();
+        if self.types.pointer_target(expression.ty) != Some(file) {
+            self.report(
+                SemanticMessage::FileOperationInvalid {
+                    operation: "resource".to_string(),
+                    reason: "expected Pointer<File>".to_string(),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        let permitted = match &expression.kind {
+            HirExprKind::PointerAddress { operand } => operand.ty == file,
+            HirExprKind::Identifier { symbol, .. } => symbol
+                .and_then(|symbol| self.symbols.symbol(symbol))
+                .map(|symbol| matches!(symbol.kind, SymbolKind::Parameter | SymbolKind::Variable))
+                .unwrap_or(false),
+            HirExprKind::Parenthesized { inner } => matches!(
+                inner.kind,
+                HirExprKind::PointerAddress { .. } | HirExprKind::Identifier { .. }
+            ),
+            _ => false,
+        };
+        if !permitted {
+            self.report(
+                SemanticMessage::FileOperationInvalid {
+                    operation: "resource".to_string(),
+                    reason: "unsupported resource pointer alias".to_string(),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        Some(expression)
+    }
+
+    fn check_file_output_pointer(
+        &mut self,
+        argument: &ast::Expr,
+        expected: TypeId,
+        scope: ScopeId,
+    ) -> Option<HirExpr> {
+        if is_null_literal(argument) {
+            self.report(
+                SemanticMessage::FileOutputPointerInvalid {
+                    expected: self.type_name(expected),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        let expression = self.check_expr(argument, scope, None);
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        if self.types.pointer_target(expression.ty) != Some(expected) {
+            self.report(
+                SemanticMessage::FileOutputPointerInvalid {
+                    expected: self.type_name(expected),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        let valid = match &expression.kind {
+            HirExprKind::PointerAddress { operand } => {
+                matches!(operand.kind, HirExprKind::Identifier { .. }) && operand.ty == expected
+            }
+            HirExprKind::Parenthesized { inner } => {
+                matches!(inner.kind, HirExprKind::PointerAddress { .. })
+            }
+            HirExprKind::Identifier { symbol, .. } => symbol
+                .and_then(|symbol| self.symbols.symbol(symbol))
+                .map(|symbol| symbol.kind == SymbolKind::Parameter)
+                .unwrap_or(false),
+            _ => false,
+        };
+        if !valid {
+            self.report(
+                SemanticMessage::FileOutputPointerInvalid {
+                    expected: self.type_name(expected),
+                },
+                argument.span(),
+            );
+            return None;
+        }
+        Some(expression)
+    }
+
+    fn file_mode_value(
+        &mut self,
+        argument: &ast::Expr,
+        expression: &HirExpr,
+    ) -> Option<file::FileMode> {
+        if self.types.is_error(expression.ty) {
+            return None;
+        }
+        match expression.kind {
+            HirExprKind::FileModeConstant { mode } => Some(mode),
+            _ => {
+                self.report(SemanticMessage::FileModeInvalid, argument.span());
+                None
+            }
         }
     }
 
@@ -4474,6 +4861,7 @@ impl Analyzer {
             && !self.types.is_pointer(ty)
             && !self.types.is_array(ty)
             && !self.types.contains_dynamic_array(ty)
+            && !self.types.contains_file_reference(ty)
             && self
                 .types
                 .native_layout(ty)
@@ -4741,6 +5129,18 @@ impl Analyzer {
         }
         let operand = self.check_expr(operand, scope, None);
         if self.types.is_error(operand.ty) {
+            return self.error_expr(span);
+        }
+        if matches!(
+            operand.kind,
+            HirExprKind::FileModeConstant { .. } | HirExprKind::FileStatusConstant { .. }
+        ) {
+            self.report(
+                SemanticMessage::FileConstantReadOnly {
+                    name: "file constant".to_string(),
+                },
+                span,
+            );
             return self.error_expr(span);
         }
         if let Some(symbol) = self.lvalue_root_symbol(&operand) {
@@ -6506,6 +6906,9 @@ impl Analyzer {
             Some(TypeKind::Character) => self.choose("caractere", "character").to_string(),
             Some(TypeKind::String) => self.choose("texte", "string").to_string(),
             Some(TypeKind::Void) => self.choose("vide", "void").to_string(),
+            Some(TypeKind::File) => file::type_name(self.language()).to_string(),
+            Some(TypeKind::FileMode) => file::mode_type_name(self.language()).to_string(),
+            Some(TypeKind::FileStatus) => file::status_type_name(self.language()).to_string(),
             Some(TypeKind::Pointer(target)) => {
                 format!(
                     "{}<{}>",
@@ -7169,6 +7572,73 @@ fn scan_expression_direct_effects(
                 pure_symbols,
             );
         }
+        HirExprKind::FileInit
+        | HirExprKind::FileModeConstant { .. }
+        | HirExprKind::FileStatusConstant { .. } => {}
+        HirExprKind::FileOpen { resource, path, .. } => {
+            scan_expression_direct_effects(
+                resource,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(path, summary, on_call, function_symbols, pure_symbols);
+        }
+        HirExprKind::FileClose { resource } => scan_expression_direct_effects(
+            resource,
+            summary,
+            on_call,
+            function_symbols,
+            pure_symbols,
+        ),
+        HirExprKind::FileWrite {
+            resource,
+            content,
+            progress,
+        } => {
+            scan_expression_direct_effects(
+                resource,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                content,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(
+                progress,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirExprKind::FileExists { path, exists } => {
+            scan_expression_direct_effects(path, summary, on_call, function_symbols, pure_symbols);
+            scan_expression_direct_effects(
+                exists,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+        }
+        HirExprKind::FileSize { resource, size } => {
+            scan_expression_direct_effects(
+                resource,
+                summary,
+                on_call,
+                function_symbols,
+                pure_symbols,
+            );
+            scan_expression_direct_effects(size, summary, on_call, function_symbols, pure_symbols);
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -7571,6 +8041,16 @@ fn initializer_may_release(
     }
 }
 
+fn is_file_init_expr(expression: &ast::Expr, language: LanguageMode) -> bool {
+    match expression {
+        ast::Expr::Call { callee, .. } => {
+            file::operation(callee, language) == Some(file::FileOperation::Init)
+        }
+        ast::Expr::Parenthesized { inner, .. } => is_file_init_expr(inner, language),
+        _ => false,
+    }
+}
+
 fn is_file_write_name(name: &str, language: LanguageMode) -> bool {
     match language {
         LanguageMode::French => name == "ecrire",
@@ -7678,6 +8158,33 @@ fn expression_may_mutate_collection(
         HirExprKind::FileWritePath { path, content } => {
             expression_may_mutate_collection(path, effects, symbols, prelude_scope)
                 || expression_may_mutate_collection(content, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileInit
+        | HirExprKind::FileModeConstant { .. }
+        | HirExprKind::FileStatusConstant { .. } => false,
+        HirExprKind::FileOpen { resource, path, .. } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(path, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileClose { resource } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileWrite {
+            resource,
+            content,
+            progress,
+        } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(content, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(progress, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileExists { path, exists } => {
+            expression_may_mutate_collection(path, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(exists, effects, symbols, prelude_scope)
+        }
+        HirExprKind::FileSize { resource, size } => {
+            expression_may_mutate_collection(resource, effects, symbols, prelude_scope)
+                || expression_may_mutate_collection(size, effects, symbols, prelude_scope)
         }
         HirExprKind::DynamicArrayCreate { capacity, .. }
         | HirExprKind::DynamicArrayLength { array: capacity }
@@ -8345,6 +8852,111 @@ fn validate_expression_effects(
             );
             validate_expression_effects(
                 content,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileInit
+        | HirExprKind::FileModeConstant { .. }
+        | HirExprKind::FileStatusConstant { .. } => {}
+        HirExprKind::FileOpen { resource, path, .. } => {
+            validate_expression_effects(
+                resource,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                path,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileClose { resource } => validate_expression_effects(
+            resource,
+            source,
+            types,
+            effects,
+            symbols,
+            prelude_scope,
+            reports,
+        ),
+        HirExprKind::FileWrite {
+            resource,
+            content,
+            progress,
+        } => {
+            validate_expression_effects(
+                resource,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                content,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                progress,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileExists { path, exists } => {
+            validate_expression_effects(
+                path,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                exists,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+        }
+        HirExprKind::FileSize { resource, size } => {
+            validate_expression_effects(
+                resource,
+                source,
+                types,
+                effects,
+                symbols,
+                prelude_scope,
+                reports,
+            );
+            validate_expression_effects(
+                size,
                 source,
                 types,
                 effects,

@@ -218,6 +218,45 @@ fn traditional_c17_references_compile_and_execute() {
     );
     run_case(
         &compiler,
+        "file-resource-basic",
+        &["examples/reference/c17/file_resources/basic.c"],
+        "14\n",
+    );
+    run_case(
+        &compiler,
+        "file-resource-append",
+        &["examples/reference/c17/file_resources/append.c"],
+        "14\n",
+    );
+    run_case(
+        &compiler,
+        "file-resource-exists",
+        &["examples/reference/c17/file_resources/exists.c"],
+        "exists\n",
+    );
+    run_case(
+        &compiler,
+        "file-resource-size",
+        &["examples/reference/c17/file_resources/size.c"],
+        "7\n",
+    );
+    run_case(
+        &compiler,
+        "file-resource-queries",
+        &["examples/reference/c17/file_resources/queries.c"],
+        "5\n",
+    );
+    run_case(
+        &compiler,
+        "modular-file-resources",
+        &[
+            "examples/reference/c17/modular/file_resources/report.c",
+            "examples/reference/c17/modular/file_resources/main.c",
+        ],
+        "14\n",
+    );
+    run_case(
+        &compiler,
         "modular-student-report",
         &[
             "examples/reference/c17/modular/student_report/report.c",

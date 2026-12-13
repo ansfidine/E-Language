@@ -31,3 +31,87 @@ category = "file"
 implementation = "compiler-runtime"
 status = "implemented"
 runtime = ["file"]
+
+[[exports]]
+operation = "init"
+canonical = "elib.file.init"
+french = "FichierInitialiser"
+english = "FileInit"
+type_arguments = 0
+arguments = []
+value_arguments = 0
+return_contract = "File"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]
+
+[[exports]]
+operation = "open"
+canonical = "elib.file.open"
+french = "FichierOuvrir"
+english = "FileOpen"
+type_arguments = 0
+arguments = ["pointer<File>", "string", "FileMode"]
+value_arguments = 3
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]
+
+[[exports]]
+operation = "close"
+canonical = "elib.file.close"
+french = "FichierFermer"
+english = "FileClose"
+type_arguments = 0
+arguments = ["pointer<File>"]
+value_arguments = 1
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]
+
+[[exports]]
+operation = "resource-write"
+canonical = "elib.file.resource-write"
+french = "FichierEcrire"
+english = "FileWrite"
+type_arguments = 0
+arguments = ["pointer<File>", "string", "pointer<long>"]
+value_arguments = 3
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]
+
+[[exports]]
+operation = "exists"
+canonical = "elib.file.exists"
+french = "FichierExiste"
+english = "FileExists"
+type_arguments = 0
+arguments = ["string", "pointer<boolean>"]
+value_arguments = 2
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]
+
+[[exports]]
+operation = "size"
+canonical = "elib.file.size"
+french = "FichierTaille"
+english = "FileSize"
+type_arguments = 0
+arguments = ["pointer<File>", "pointer<long>"]
+value_arguments = 2
+return_contract = "FileStatus"
+category = "file"
+implementation = "compiler-runtime"
+status = "implemented"
+runtime = ["file"]

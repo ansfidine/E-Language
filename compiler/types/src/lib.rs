@@ -193,6 +193,12 @@ pub enum TypeKind {
     Struct(StructId),
     /// Error-recovery type; compatible with everything, never reported again.
     Error,
+    /// Opaque native file resource descriptor. Never a raw OS handle.
+    File,
+    /// Restricted file-mode value. Only approved constants are constructible.
+    FileMode,
+    /// Restricted file-operation status value.
+    FileStatus,
 }
 
 impl From<Primitive> for TypeKind {
@@ -237,6 +243,9 @@ impl TypeTable {
     pub fn new() -> Self {
         let mut kinds: Vec<TypeKind> = Primitive::ALL.iter().map(|p| TypeKind::from(*p)).collect();
         kinds.push(TypeKind::Error);
+        kinds.push(TypeKind::File);
+        kinds.push(TypeKind::FileMode);
+        kinds.push(TypeKind::FileStatus);
         Self {
             kinds,
             structures: Vec::new(),
@@ -251,6 +260,21 @@ impl TypeTable {
     /// Error-recovery type ID.
     pub fn error(&self) -> TypeId {
         TypeId((Primitive::ALL.len()) as u32)
+    }
+
+    /// Opaque native file resource type.
+    pub fn file(&self) -> TypeId {
+        TypeId((Primitive::ALL.len() + 1) as u32)
+    }
+
+    /// Restricted file-mode type.
+    pub fn file_mode(&self) -> TypeId {
+        TypeId((Primitive::ALL.len() + 2) as u32)
+    }
+
+    /// Restricted file-status type.
+    pub fn file_status(&self) -> TypeId {
+        TypeId((Primitive::ALL.len() + 3) as u32)
     }
 
     /// Intern a pointer type; structurally equal pointers share one ID.
@@ -294,6 +318,61 @@ impl TypeTable {
                 Some(TypeKind::DynamicArray(_)) => return true,
                 Some(TypeKind::Pointer(target)) | Some(TypeKind::Array(target, _)) => {
                     stack.push(target);
+                }
+                Some(TypeKind::Struct(struct_id)) => {
+                    if let Some(structure) = self.structure_info(struct_id) {
+                        for field in &structure.fields {
+                            stack.push(field.ty);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether the type is the opaque file resource.
+    pub fn is_file(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::File))
+    }
+
+    /// Whether the type is the restricted file-mode value.
+    pub fn is_file_mode(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::FileMode))
+    }
+
+    /// Whether the type is the restricted file-status value.
+    pub fn is_file_status(&self, id: TypeId) -> bool {
+        matches!(self.kind(id), Some(TypeKind::FileStatus))
+    }
+
+    /// Whether a type stores a file resource by value anywhere.
+    pub fn contains_file(&self, id: TypeId) -> bool {
+        self.contains_file_inner(id, false)
+    }
+
+    /// Whether a type stores or points at a file resource anywhere.
+    pub fn contains_file_reference(&self, id: TypeId) -> bool {
+        self.contains_file_inner(id, true)
+    }
+
+    fn contains_file_inner(&self, id: TypeId, include_pointers: bool) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            match self.kind(current) {
+                Some(TypeKind::File) => return true,
+                Some(TypeKind::Pointer(target)) => {
+                    if include_pointers {
+                        stack.push(target);
+                    }
+                }
+                Some(TypeKind::Array(element, _)) | Some(TypeKind::DynamicArray(element)) => {
+                    stack.push(element)
                 }
                 Some(TypeKind::Struct(struct_id)) => {
                     if let Some(structure) = self.structure_info(struct_id) {
@@ -515,6 +594,14 @@ impl TypeTable {
             TypeKind::DynamicArray(_) => Some(NativeLayout {
                 size: 24,
                 alignment: 8,
+            }),
+            TypeKind::File => Some(NativeLayout {
+                size: 24,
+                alignment: 8,
+            }),
+            TypeKind::FileMode | TypeKind::FileStatus => Some(NativeLayout {
+                size: 4,
+                alignment: 4,
             }),
             TypeKind::Void | TypeKind::Error => None,
             TypeKind::Array(element, length) => {
@@ -770,7 +857,11 @@ mod tests {
             Some(TypeKind::Integer)
         );
         assert_eq!(table.error().index(), 10);
+        assert_eq!(table.file().index(), 11);
+        assert_eq!(table.file_mode().index(), 12);
+        assert_eq!(table.file_status().index(), 13);
         assert!(table.is_error(table.error()));
+        assert!(table.is_file(table.file()));
     }
 
     #[test]

@@ -291,6 +291,27 @@ pub(crate) enum SemanticMessage {
     },
     CollectionRangeMayInvalidate,
     FileWriteRequiresModule,
+    FileOperationRequiresModule,
+    FileTypeRequiresModule,
+    FileResourceCopyForbidden,
+    FileAggregatePosition {
+        type_name: String,
+    },
+    FilePointerPosition {
+        type_name: String,
+    },
+    FileResourceReturnForbidden,
+    FileOutputPointerInvalid {
+        expected: String,
+    },
+    FileModeInvalid,
+    FileConstantReadOnly {
+        name: String,
+    },
+    FileOperationInvalid {
+        operation: String,
+        reason: String,
+    },
     DuplicateModule {
         module: String,
     },
@@ -416,6 +437,16 @@ impl SemanticMessage {
             Self::InvalidMemoryOperation { .. } => "E-T0074",
             Self::CollectionRangeMayInvalidate => "E-T0075",
             Self::FileWriteRequiresModule => "E-T0076",
+            Self::FileOperationRequiresModule => "E-T0077",
+            Self::FileTypeRequiresModule => "E-T0078",
+            Self::FileResourceCopyForbidden => "E-T0079",
+            Self::FileAggregatePosition { .. } => "E-T0080",
+            Self::FilePointerPosition { .. } => "E-T0081",
+            Self::FileResourceReturnForbidden => "E-T0082",
+            Self::FileOutputPointerInvalid { .. } => "E-T0083",
+            Self::FileModeInvalid => "E-T0084",
+            Self::FileConstantReadOnly { .. } => "E-T0085",
+            Self::FileOperationInvalid { .. } => "E-T0086",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -738,6 +769,38 @@ impl SemanticMessage {
             }
             Self::FileWriteRequiresModule => {
                 "file writing requires an explicit `file.eh` import".to_string()
+            }
+            Self::FileOperationRequiresModule => {
+                "file operations require an explicit `file.eh` import".to_string()
+            }
+            Self::FileTypeRequiresModule => {
+                "file types require an explicit `file.eh` import".to_string()
+            }
+            Self::FileResourceCopyForbidden => {
+                "a file resource cannot be copied or assigned; use an authorized pointer/reference"
+                    .to_string()
+            }
+            Self::FileAggregatePosition { type_name } => format!(
+                "file resource type `{type_name}` cannot be stored in a structure, fixed array or dynamic array"
+            ),
+            Self::FilePointerPosition { type_name } => format!(
+                "file resource pointer `{type_name}` cannot be stored in an aggregate or collection"
+            ),
+            Self::FileResourceReturnForbidden => {
+                "a file resource or resource pointer cannot be returned by value from a function"
+                    .to_string()
+            }
+            Self::FileOutputPointerInvalid { expected } => format!(
+                "file output pointer must be a non-null address of a writable `{expected}` variable"
+            ),
+            Self::FileModeInvalid => {
+                "file mode must be one of the approved mode constants".to_string()
+            }
+            Self::FileConstantReadOnly { name } => {
+                format!("file constant `{name}` is read-only")
+            }
+            Self::FileOperationInvalid { operation, reason } => {
+                format!("invalid file operation `{operation}`: {reason}")
             }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {
@@ -1121,6 +1184,38 @@ impl SemanticMessage {
             Self::FileWriteRequiresModule => {
                 "l'écriture de fichier exige un import explicite de `fichier.eh`".to_string()
             }
+            Self::FileOperationRequiresModule => {
+                "les opérations de fichier exigent un import explicite de `fichier.eh`".to_string()
+            }
+            Self::FileTypeRequiresModule => {
+                "les types de fichier exigent un import explicite de `fichier.eh`".to_string()
+            }
+            Self::FileResourceCopyForbidden => {
+                "une ressource fichier ne peut pas être copiée ou affectée ; utilisez un pointeur/référence autorisé"
+                    .to_string()
+            }
+            Self::FileAggregatePosition { type_name } => format!(
+                "le type ressource fichier `{type_name}` ne peut pas être stocké dans une structure, un tableau fixe ou un tableau dynamique"
+            ),
+            Self::FilePointerPosition { type_name } => format!(
+                "le pointeur de ressource fichier `{type_name}` ne peut pas être stocké dans un agrégat ou une collection"
+            ),
+            Self::FileResourceReturnForbidden => {
+                "une ressource fichier ou un pointeur de ressource ne peut pas être retourné par valeur depuis une fonction"
+                    .to_string()
+            }
+            Self::FileOutputPointerInvalid { expected } => format!(
+                "le pointeur de sortie fichier doit être l'adresse non nulle d'une variable `{expected}` accessible en écriture"
+            ),
+            Self::FileModeInvalid => {
+                "le mode fichier doit être l'une des constantes de mode approuvées".to_string()
+            }
+            Self::FileConstantReadOnly { name } => {
+                format!("la constante de fichier `{name}` est en lecture seule")
+            }
+            Self::FileOperationInvalid { operation, reason } => {
+                format!("opération de fichier `{operation}` invalide : {reason}")
+            }
             Self::InvalidMemoryOperation { problem } => match problem {
                 MemoryProblem::SizeRequiresTypedPointer => {
                     "MemoireTaille exige un pointeur typé enregistré".to_string()
@@ -1239,6 +1334,7 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryCopy => "memory copy function",
         SymbolKind::MemoryMove => "memory move function",
         SymbolKind::MemoryFill => "memory fill function",
+        SymbolKind::FileConstant(_) => "file constant",
     }
 }
 
@@ -1256,6 +1352,7 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryCopy => "fonction de copie mémoire",
         SymbolKind::MemoryMove => "fonction de déplacement mémoire",
         SymbolKind::MemoryFill => "fonction de remplissage mémoire",
+        SymbolKind::FileConstant(_) => "constante de fichier",
     }
 }
 

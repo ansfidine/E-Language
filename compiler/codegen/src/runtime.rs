@@ -864,24 +864,98 @@ EC_RUNTIME_FN void ec_memory_fill(void *destination, int64_t offset,
 "#
 }
 
-/// DO019 shared native file runtime: validated UTF-8 path handling and
-/// length-aware, partial-write-safe create-or-truncate text writing.
+/// DO019/DO020 shared native file runtime. The beginner path helper and the
+/// explicit resource operations share one registry and one path/write/close
+/// implementation.
 pub(crate) fn file_runtime() -> &'static str {
     r#"
-/* --- EC runtime: file writing --- */
+/* --- EC runtime: native file resources --- */
 
 #if defined(_WIN32)
 #include <windows.h>
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#endif
+
+typedef int32_t ec_file_mode;
+typedef int32_t ec_file_status;
+
+enum {
+    EC_FILE_MODE_READ = 1,
+    EC_FILE_MODE_WRITE = 2,
+    EC_FILE_MODE_APPEND = 3
+};
+
+enum {
+    EC_FILE_STATUS_SUCCESS = 0,
+    EC_FILE_STATUS_INVALID_PATH = 1,
+    EC_FILE_STATUS_NOT_FOUND = 2,
+    EC_FILE_STATUS_ACCESS_DENIED = 3,
+    EC_FILE_STATUS_RESOURCE_EXHAUSTED = 4,
+    EC_FILE_STATUS_IO_ERROR = 5,
+    EC_FILE_STATUS_CLOSE_ERROR = 6,
+    EC_FILE_STATUS_UNSUPPORTED_OPERATION = 7,
+    EC_FILE_STATUS_INVALID_KIND = 8,
+    EC_FILE_STATUS_SIZE_OVERFLOW = 9
+};
+
+#define EC_FILE_MAGIC UINT32_C(0x4543464C)
+#define EC_FILE_STATE_CLOSED 0
+#define EC_FILE_STATE_OPEN 1
+#define EC_FILE_SLOT_EMPTY 0
+#define EC_FILE_SLOT_RESERVED 1
+#define EC_FILE_SLOT_OPEN 2
+#define EC_FILE_SLOT_RETIRED 3
+
+typedef struct {
+    uint32_t magic;
+    uint32_t state;
+    uint32_t identity;
+    uint32_t mode;
+    int64_t slot;
+} ec_file;
+
+_Static_assert(sizeof(ec_file) == 24, "EC file descriptor ABI mismatch");
+_Static_assert(_Alignof(ec_file) == 8, "EC file descriptor alignment mismatch");
+_Static_assert(offsetof(ec_file, slot) == 16, "EC file descriptor slot offset mismatch");
+
+#if defined(_WIN32)
+typedef intptr_t ec_file_native;
+#define EC_FILE_NATIVE_INVALID ((intptr_t)-1)
+#else
+typedef int ec_file_native;
+#define EC_FILE_NATIVE_INVALID (-1)
+#endif
+
+typedef struct {
+    uint32_t generation;
+    uint32_t state;
+    int32_t mode;
+    ec_file_native native;
+    const char *file;
+    int line;
+} ec_file_slot;
+
+static ec_file_slot *ec_file_slots = NULL;
+static size_t ec_file_capacity = 0;
+static size_t ec_file_active = 0;
+#if defined(EC_DEBUG) && EC_DEBUG
+static int ec_file_atexit_registered = 0;
 #endif
 
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
 static int ec_file_test_fail_open = 0;
 static int ec_file_test_fail_close = 0;
 static int ec_file_test_fail_path_alloc = 0;
+static int ec_file_test_fail_path_convert = 0;
+static int ec_file_test_fail_registry = 0;
+static int ec_file_test_fail_growth = 0;
+static int ec_file_test_fail_commit = 0;
+static int ec_file_test_fail_metadata = 0;
+static int ec_file_test_fail_size_overflow = 0;
 static int ec_file_test_zero_progress = 0;
 static size_t ec_file_test_write_chunk = 0;
 static size_t ec_file_test_fail_after = (size_t)-1;
@@ -889,13 +963,38 @@ static size_t ec_file_test_fail_after = (size_t)-1;
 EC_RUNTIME_FN void ec_file_test_fail_open_next(void) { ec_file_test_fail_open = 1; }
 EC_RUNTIME_FN void ec_file_test_fail_close_next(void) { ec_file_test_fail_close = 1; }
 EC_RUNTIME_FN void ec_file_test_fail_path_alloc_next(void) { ec_file_test_fail_path_alloc = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_path_convert_next(void) { ec_file_test_fail_path_convert = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_registry_next(void) { ec_file_test_fail_registry = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_growth_next(void) { ec_file_test_fail_growth = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_commit_next(void) { ec_file_test_fail_commit = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_metadata_next(void) { ec_file_test_fail_metadata = 1; }
+EC_RUNTIME_FN void ec_file_test_fail_size_overflow_next(void) { ec_file_test_fail_size_overflow = 1; }
 EC_RUNTIME_FN void ec_file_test_zero_progress_next(void) { ec_file_test_zero_progress = 1; }
 EC_RUNTIME_FN void ec_file_test_set_write_chunk(size_t chunk) { ec_file_test_write_chunk = chunk; }
 EC_RUNTIME_FN void ec_file_test_fail_write_after(size_t count) { ec_file_test_fail_after = count; }
+EC_RUNTIME_FN size_t ec_file_test_active_count(void) { return ec_file_active; }
+EC_RUNTIME_FN size_t ec_file_test_registry_capacity(void) { return ec_file_capacity; }
+EC_RUNTIME_FN void ec_file_test_reset_registry(void) {
+    if (ec_file_active != 0) return;
+    free(ec_file_slots);
+    ec_file_slots = NULL;
+    ec_file_capacity = 0;
+}
+EC_RUNTIME_FN void ec_file_test_exhaust_generation(size_t slot) {
+    if (slot < ec_file_capacity) {
+        ec_file_slots[slot].generation = UINT32_MAX;
+    }
+}
 EC_RUNTIME_FN void ec_file_test_reset(void) {
     ec_file_test_fail_open = 0;
     ec_file_test_fail_close = 0;
     ec_file_test_fail_path_alloc = 0;
+    ec_file_test_fail_path_convert = 0;
+    ec_file_test_fail_registry = 0;
+    ec_file_test_fail_growth = 0;
+    ec_file_test_fail_commit = 0;
+    ec_file_test_fail_metadata = 0;
+    ec_file_test_fail_size_overflow = 0;
     ec_file_test_zero_progress = 0;
     ec_file_test_write_chunk = 0;
     ec_file_test_fail_after = (size_t)-1;
@@ -968,129 +1067,421 @@ EC_RUNTIME_FN int ec_file_valid_utf8(const char *data, size_t length) {
     return 1;
 }
 
-EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
-                                     const char *file, int line) {
-    (void)file;
-    (void)line;
+EC_RUNTIME_FN int ec_file_path_valid(ec_string path) {
     if (path.data == NULL || path.length == 0) return 0;
     if (path.length > SIZE_MAX - 1) return 0;
     if (memchr(path.data, 0, path.length) != NULL) return 0;
-    if (!ec_file_valid_utf8(path.data, path.length)) return 0;
-    if (content.length > 0 && content.data == NULL) return 0;
+    return ec_file_valid_utf8(path.data, path.length);
+}
 
-#if defined(_WIN32)
-    if (path.length > (size_t)INT_MAX) return 0;
-    int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                                          path.data, (int)path.length,
-                                          NULL, 0);
-    if (wide_length <= 0) return 0;
-    if ((size_t)wide_length > (SIZE_MAX / sizeof(wchar_t)) - 1) return 0;
+EC_RUNTIME_FN int ec_file_mode_valid(ec_file_mode mode) {
+    return mode == EC_FILE_MODE_READ || mode == EC_FILE_MODE_WRITE ||
+           mode == EC_FILE_MODE_APPEND;
+}
+
+EC_RUNTIME_FN void ec_file_reset(ec_file *resource) {
+    if (resource == NULL) return;
+    resource->magic = EC_FILE_MAGIC;
+    resource->state = EC_FILE_STATE_CLOSED;
+    resource->identity = 0;
+    resource->mode = 0;
+    resource->slot = -1;
+}
+
+EC_RUNTIME_FN ec_file ec_file_init(void) {
+    ec_file resource;
+    ec_file_reset(&resource);
+    return resource;
+}
+
+#if defined(EC_DEBUG) && EC_DEBUG
+EC_RUNTIME_FN void ec_file_report_leaks(void) {
+    if (ec_file_active == 0) return;
+    fprintf(stderr, "EC: %zu file resource(s) still open at exit\n", ec_file_active);
+    size_t shown = 0;
+    for (size_t index = 0; index < ec_file_capacity && shown < 8; index++) {
+        const ec_file_slot *slot = &ec_file_slots[index];
+        if (slot->state != EC_FILE_SLOT_OPEN) continue;
+        fprintf(stderr, "EC: %s:%d: resource %u mode %d state %u\n",
+                slot->file != NULL ? slot->file : "unknown", slot->line,
+                slot->generation, (int)slot->mode, slot->state);
+        shown++;
+    }
+}
+#endif
+
+EC_RUNTIME_FN int ec_file_registry_grow(void) {
+    size_t new_capacity = ec_file_capacity == 0 ? 4 : ec_file_capacity * 2;
+    if (new_capacity < ec_file_capacity) return 0;
+    if (new_capacity > SIZE_MAX / sizeof(ec_file_slot)) return 0;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-    if (ec_file_test_fail_path_alloc) {
-        ec_file_test_fail_path_alloc = 0;
+    if (ec_file_test_fail_growth) {
+        ec_file_test_fail_growth = 0;
         return 0;
     }
 #endif
+    ec_file_slot *slots = (ec_file_slot *)realloc(
+        ec_file_slots, new_capacity * sizeof(ec_file_slot));
+    if (slots == NULL) return 0;
+    memset(slots + ec_file_capacity, 0,
+           (new_capacity - ec_file_capacity) * sizeof(ec_file_slot));
+    ec_file_slots = slots;
+    ec_file_capacity = new_capacity;
+    return 1;
+}
+
+EC_RUNTIME_FN int ec_file_registry_reserve(int64_t *slot_out, uint32_t *identity_out) {
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_registry) {
+        ec_file_test_fail_registry = 0;
+        return 0;
+    }
+#endif
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (size_t index = 0; index < ec_file_capacity; index++) {
+            ec_file_slot *slot = &ec_file_slots[index];
+            if (slot->state != EC_FILE_SLOT_EMPTY) continue;
+            if (slot->generation == UINT32_MAX) {
+                slot->state = EC_FILE_SLOT_RETIRED;
+                continue;
+            }
+            slot->generation++;
+            if (slot->generation == 0) slot->generation = 1;
+            slot->state = EC_FILE_SLOT_RESERVED;
+            slot->native = EC_FILE_NATIVE_INVALID;
+            slot->mode = 0;
+            slot->file = NULL;
+            slot->line = 0;
+            *slot_out = (int64_t)index;
+            *identity_out = slot->generation;
+            return 1;
+        }
+        if (!ec_file_registry_grow()) return 0;
+    }
+    return 0;
+}
+
+EC_RUNTIME_FN int ec_file_registry_commit(int64_t slot_index, uint32_t identity,
+                                          ec_file_mode mode, ec_file_native native,
+                                          const char *file, int line) {
+    if (slot_index < 0 || (size_t)slot_index >= ec_file_capacity) return 0;
+    ec_file_slot *slot = &ec_file_slots[(size_t)slot_index];
+    if (slot->state != EC_FILE_SLOT_RESERVED || slot->generation != identity) return 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_commit) {
+        ec_file_test_fail_commit = 0;
+        return 0;
+    }
+#endif
+    slot->state = EC_FILE_SLOT_OPEN;
+    slot->native = native;
+    slot->mode = (int32_t)mode;
+    slot->file = file != NULL ? file : "unknown";
+    slot->line = line;
+    ec_file_active++;
+#if defined(EC_DEBUG) && EC_DEBUG
+    if (!ec_file_atexit_registered) {
+        if (atexit(ec_file_report_leaks) == 0) ec_file_atexit_registered = 1;
+    }
+#endif
+    return 1;
+}
+
+EC_RUNTIME_FN void ec_file_registry_release_reserved(int64_t slot_index) {
+    if (slot_index < 0 || (size_t)slot_index >= ec_file_capacity) return;
+    ec_file_slot *slot = &ec_file_slots[(size_t)slot_index];
+    if (slot->state == EC_FILE_SLOT_RESERVED) {
+        slot->state = EC_FILE_SLOT_EMPTY;
+        slot->native = EC_FILE_NATIVE_INVALID;
+        slot->mode = 0;
+        slot->file = NULL;
+        slot->line = 0;
+    }
+}
+
+EC_RUNTIME_FN int64_t ec_file_registry_find(const ec_file *resource) {
+    if (resource == NULL || resource->magic != EC_FILE_MAGIC) return -1;
+    if (resource->state != EC_FILE_STATE_OPEN) return -1;
+    if (resource->slot < 0 || (size_t)resource->slot >= ec_file_capacity) return -1;
+    const ec_file_slot *slot = &ec_file_slots[(size_t)resource->slot];
+    if (slot->state != EC_FILE_SLOT_OPEN) return -1;
+    if (slot->generation != resource->identity) return -1;
+    return resource->slot;
+}
+
+EC_RUNTIME_FN ec_file_slot *ec_file_registry_slot(int64_t slot_index) {
+    if (slot_index < 0 || (size_t)slot_index >= ec_file_capacity) return NULL;
+    return &ec_file_slots[(size_t)slot_index];
+}
+
+#if !defined(_WIN32)
+EC_RUNTIME_FN ec_file_status ec_file_map_errno(int error) {
+    switch (error) {
+        case ENOENT:
+        case ENOTDIR:
+            return EC_FILE_STATUS_NOT_FOUND;
+        case EACCES:
+        case EPERM:
+        case EROFS:
+            return EC_FILE_STATUS_ACCESS_DENIED;
+        case ENOMEM:
+        case EMFILE:
+        case ENFILE:
+            return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+        case ENAMETOOLONG:
+        case EINVAL:
+            return EC_FILE_STATUS_INVALID_PATH;
+        case EISDIR:
+            return EC_FILE_STATUS_INVALID_KIND;
+        default:
+            return EC_FILE_STATUS_IO_ERROR;
+    }
+}
+#endif
+
+#if defined(_WIN32)
+EC_RUNTIME_FN ec_file_status ec_file_map_windows(DWORD error) {
+    switch (error) {
+        case ERROR_FILE_NOT_FOUND:
+        case ERROR_PATH_NOT_FOUND:
+            return EC_FILE_STATUS_NOT_FOUND;
+        case ERROR_ACCESS_DENIED:
+        case ERROR_PRIVILEGE_NOT_HELD:
+        case ERROR_SHARING_VIOLATION:
+        case ERROR_LOCK_VIOLATION:
+            return EC_FILE_STATUS_ACCESS_DENIED;
+        case ERROR_NOT_ENOUGH_MEMORY:
+        case ERROR_OUTOFMEMORY:
+        case ERROR_TOO_MANY_OPEN_FILES:
+            return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+        case ERROR_INVALID_NAME:
+        case ERROR_BAD_PATHNAME:
+        case ERROR_FILENAME_EXCED_RANGE:
+            return EC_FILE_STATUS_INVALID_PATH;
+        case ERROR_DISK_FULL:
+        case ERROR_HANDLE_DISK_FULL:
+        case ERROR_WRITE_FAULT:
+        case ERROR_READ_FAULT:
+        case ERROR_CRC:
+            return EC_FILE_STATUS_IO_ERROR;
+        default:
+            return EC_FILE_STATUS_IO_ERROR;
+    }
+}
+#endif
+
+EC_RUNTIME_FN ec_file_status ec_file_native_open(ec_string path, ec_file_mode mode,
+                                                 ec_file_native *native_out) {
+    *native_out = EC_FILE_NATIVE_INVALID;
+    if (!ec_file_path_valid(path)) return EC_FILE_STATUS_INVALID_PATH;
+#if defined(_WIN32)
+    if (path.length > (size_t)INT_MAX) return EC_FILE_STATUS_INVALID_PATH;
+    int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          path.data, (int)path.length, NULL, 0);
+    if (wide_length <= 0) return EC_FILE_STATUS_INVALID_PATH;
+    if ((size_t)wide_length > (SIZE_MAX / sizeof(wchar_t)) - 1) {
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    }
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_path_alloc) {
+        ec_file_test_fail_path_alloc = 0;
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    }
+    if (ec_file_test_fail_path_convert) {
+        ec_file_test_fail_path_convert = 0;
+        return EC_FILE_STATUS_INVALID_PATH;
+    }
+#endif
     wchar_t *wide = (wchar_t *)malloc(((size_t)wide_length + 1) * sizeof(wchar_t));
-    if (wide == NULL) return 0;
+    if (wide == NULL) return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                             path.data, (int)path.length,
                             wide, wide_length) != wide_length) {
         free(wide);
-        return 0;
+        return EC_FILE_STATUS_INVALID_PATH;
     }
     wide[wide_length] = L'\0';
+    DWORD access = 0;
+    DWORD disposition = 0;
+    if (mode == EC_FILE_MODE_READ) {
+        access = GENERIC_READ | FILE_READ_ATTRIBUTES;
+        disposition = OPEN_EXISTING;
+    } else if (mode == EC_FILE_MODE_WRITE) {
+        access = GENERIC_WRITE | FILE_READ_ATTRIBUTES;
+        disposition = CREATE_ALWAYS;
+    } else {
+        access = FILE_APPEND_DATA | FILE_READ_ATTRIBUTES;
+        disposition = OPEN_ALWAYS;
+    }
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_open) {
         ec_file_test_fail_open = 0;
         free(wide);
-        return 0;
+        return EC_FILE_STATUS_IO_ERROR;
     }
 #endif
-    HANDLE handle = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE handle = CreateFileW(
+        wide, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD error = GetLastError();
     free(wide);
-    if (handle == INVALID_HANDLE_VALUE) return 0;
-    size_t offset = 0;
-    int success = 1;
-    while (offset < content.length) {
-        size_t remaining = content.length - offset;
-        DWORD chunk = remaining > (size_t)UINT32_MAX
-                          ? UINT32_MAX
-                          : (DWORD)remaining;
-#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-        if (ec_file_test_fail_after != (size_t)-1 &&
-            offset >= ec_file_test_fail_after) {
-            success = 0;
-            break;
-        }
-        if (ec_file_test_fail_after != (size_t)-1 &&
-            (size_t)chunk > ec_file_test_fail_after - offset) {
-            chunk = (DWORD)(ec_file_test_fail_after - offset);
-        }
-        if (ec_file_test_write_chunk != 0 &&
-            (size_t)chunk > ec_file_test_write_chunk) {
-            chunk = (DWORD)ec_file_test_write_chunk;
-        }
-#endif
-        DWORD written = 0;
-#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-        if (ec_file_test_zero_progress) {
-            ec_file_test_zero_progress = 0;
-            written = 0;
-        } else if (!WriteFile(handle, content.data + offset, chunk, &written, NULL)) {
-#else
-        if (!WriteFile(handle, content.data + offset, chunk, &written, NULL)) {
-#endif
-            success = 0;
-            break;
-        }
-        if (written == 0) {
-            success = 0;
-            break;
-        }
-        offset += (size_t)written;
-    }
-    if (!CloseHandle(handle)) success = 0;
-#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-    if (ec_file_test_fail_close) {
-        ec_file_test_fail_close = 0;
-        success = 0;
-    }
-#endif
-    return success;
+    if (handle == INVALID_HANDLE_VALUE) return ec_file_map_windows(error);
+    *native_out = (ec_file_native)(intptr_t)handle;
+    return EC_FILE_STATUS_SUCCESS;
 #else
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_path_alloc) {
         ec_file_test_fail_path_alloc = 0;
-        return 0;
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
     }
 #endif
     char *native = (char *)malloc(path.length + 1);
-    if (native == NULL) return 0;
+    if (native == NULL) return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
     memcpy(native, path.data, path.length);
     native[path.length] = '\0';
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
     if (ec_file_test_fail_open) {
         ec_file_test_fail_open = 0;
         free(native);
-        return 0;
+        return EC_FILE_STATUS_IO_ERROR;
     }
 #endif
-    int descriptor = open(native, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int flags = 0;
+    if (mode == EC_FILE_MODE_READ) {
+        flags = O_RDONLY;
+    } else if (mode == EC_FILE_MODE_WRITE) {
+        flags = O_WRONLY | O_CREAT | O_TRUNC;
+    } else {
+        flags = O_WRONLY | O_CREAT | O_APPEND;
+    }
+    int descriptor = open(native, flags, 0666);
+    int error = errno;
     free(native);
-    if (descriptor < 0) return 0;
+    if (descriptor < 0) return ec_file_map_errno(error);
+    *native_out = descriptor;
+    return EC_FILE_STATUS_SUCCESS;
+#endif
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_native_close(ec_file_native native) {
+#if defined(_WIN32)
+    return CloseHandle((HANDLE)(intptr_t)native) ? EC_FILE_STATUS_SUCCESS
+                                                 : EC_FILE_STATUS_CLOSE_ERROR;
+#else
+    return close(native) == 0 ? EC_FILE_STATUS_SUCCESS : EC_FILE_STATUS_CLOSE_ERROR;
+#endif
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_open(ec_file *resource, ec_string path,
+                                          ec_file_mode mode,
+                                          const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (resource == NULL || resource->magic != EC_FILE_MAGIC) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    if (resource->state == EC_FILE_STATE_OPEN) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    if (resource->state != EC_FILE_STATE_CLOSED || resource->identity != 0 ||
+        resource->slot != -1) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    if (!ec_file_mode_valid(mode)) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    int64_t slot = -1;
+    uint32_t identity = 0;
+    if (!ec_file_registry_reserve(&slot, &identity)) {
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    }
+    ec_file_native native = EC_FILE_NATIVE_INVALID;
+    ec_file_status status = ec_file_native_open(path, mode, &native);
+    if (status != EC_FILE_STATUS_SUCCESS) {
+        ec_file_registry_release_reserved(slot);
+        return status;
+    }
+    if (!ec_file_registry_commit(slot, identity, mode, native, file, line)) {
+        (void)ec_file_native_close(native);
+        ec_file_registry_release_reserved(slot);
+        return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    }
+    resource->state = EC_FILE_STATE_OPEN;
+    resource->identity = identity;
+    resource->mode = (uint32_t)mode;
+    resource->slot = slot;
+    return EC_FILE_STATUS_SUCCESS;
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_close(ec_file *resource,
+                                           const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (resource == NULL || resource->magic != EC_FILE_MAGIC) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    if (resource->state == EC_FILE_STATE_CLOSED && resource->identity == 0) {
+        return EC_FILE_STATUS_SUCCESS;
+    }
+    if (resource->state != EC_FILE_STATE_OPEN) {
+        ec_file_reset(resource);
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    int64_t slot_index = ec_file_registry_find(resource);
+    if (slot_index < 0) {
+        ec_file_reset(resource);
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    ec_file_slot *slot = ec_file_registry_slot(slot_index);
+    if (slot == NULL || slot->state != EC_FILE_SLOT_OPEN) {
+        ec_file_reset(resource);
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    ec_file_native native = slot->native;
+    slot->state = EC_FILE_SLOT_EMPTY;
+    slot->native = EC_FILE_NATIVE_INVALID;
+    slot->mode = 0;
+    slot->file = NULL;
+    slot->line = 0;
+    if (ec_file_active > 0) ec_file_active--;
+    ec_file_reset(resource);
+    ec_file_status status = ec_file_native_close(native);
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_close) {
+        ec_file_test_fail_close = 0;
+        status = EC_FILE_STATUS_CLOSE_ERROR;
+    }
+#endif
+    return status;
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_write(ec_file *resource, ec_string content,
+                                           int64_t *completed,
+                                           const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (completed != NULL) *completed = 0;
+    if (resource == NULL || resource->magic != EC_FILE_MAGIC ||
+        resource->state != EC_FILE_STATE_OPEN) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    int64_t slot_index = ec_file_registry_find(resource);
+    ec_file_slot *slot = ec_file_registry_slot(slot_index);
+    if (slot == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (slot->mode == EC_FILE_MODE_READ) {
+        return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    }
+    if (completed == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (content.length > 0 && content.data == NULL) {
+        return EC_FILE_STATUS_IO_ERROR;
+    }
     size_t offset = 0;
-    int success = 1;
+    ec_file_status status = EC_FILE_STATUS_SUCCESS;
     while (offset < content.length) {
         size_t remaining = content.length - offset;
-        size_t chunk = remaining > (size_t)0x7FFFFFFF
-                           ? (size_t)0x7FFFFFFF
-                           : remaining;
+        size_t chunk = remaining > (size_t)0x7FFFFFFF ? (size_t)0x7FFFFFFF : remaining;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
         if (ec_file_test_fail_after != (size_t)-1 &&
             offset >= ec_file_test_fail_after) {
-            success = 0;
+            status = EC_FILE_STATUS_IO_ERROR;
             break;
         }
         if (ec_file_test_fail_after != (size_t)-1 &&
@@ -1100,36 +1491,182 @@ EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
         if (ec_file_test_write_chunk != 0 && chunk > ec_file_test_write_chunk) {
             chunk = ec_file_test_write_chunk;
         }
+#endif
+#if defined(_WIN32)
+        DWORD written = 0;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+        if (ec_file_test_zero_progress) {
+            ec_file_test_zero_progress = 0;
+            written = 0;
+        } else if (!WriteFile((HANDLE)(intptr_t)slot->native,
+                              content.data + offset, (DWORD)chunk, &written, NULL)) {
+            status = ec_file_map_windows(GetLastError());
+            break;
+        }
+#else
+        if (!WriteFile((HANDLE)(intptr_t)slot->native,
+                       content.data + offset, (DWORD)chunk, &written, NULL)) {
+            status = ec_file_map_windows(GetLastError());
+            break;
+        }
+#endif
+        if (written == 0) {
+            status = EC_FILE_STATUS_IO_ERROR;
+            break;
+        }
+        offset += (size_t)written;
+#else
         ssize_t written;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
         if (ec_file_test_zero_progress) {
             ec_file_test_zero_progress = 0;
             written = 0;
         } else {
-            written = write(descriptor, content.data + offset, chunk);
+            written = write(slot->native, content.data + offset, chunk);
         }
 #else
-        ssize_t written = write(descriptor, content.data + offset, chunk);
+        written = write(slot->native, content.data + offset, chunk);
 #endif
         if (written < 0) {
             if (errno == EINTR) continue;
-            success = 0;
+            status = ec_file_map_errno(errno);
             break;
         }
         if (written == 0) {
-            success = 0;
+            status = EC_FILE_STATUS_IO_ERROR;
             break;
         }
         offset += (size_t)written;
+#endif
     }
-    if (close(descriptor) != 0) success = 0;
+    *completed = (int64_t)offset;
+    return status;
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_exists(ec_string path, bool *exists,
+                                            const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (exists != NULL) *exists = false;
+    if (!ec_file_path_valid(path)) return EC_FILE_STATUS_INVALID_PATH;
+    if (exists == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
 #if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
-    if (ec_file_test_fail_close) {
-        ec_file_test_fail_close = 0;
-        success = 0;
+    if (ec_file_test_fail_metadata) {
+        ec_file_test_fail_metadata = 0;
+        return EC_FILE_STATUS_IO_ERROR;
     }
 #endif
-    return success;
+#if defined(_WIN32)
+    if (path.length > (size_t)INT_MAX) return EC_FILE_STATUS_INVALID_PATH;
+    int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          path.data, (int)path.length, NULL, 0);
+    if (wide_length <= 0) return EC_FILE_STATUS_INVALID_PATH;
+    wchar_t *wide = (wchar_t *)malloc(((size_t)wide_length + 1) * sizeof(wchar_t));
+    if (wide == NULL) return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            path.data, (int)path.length,
+                            wide, wide_length) != wide_length) {
+        free(wide);
+        return EC_FILE_STATUS_INVALID_PATH;
+    }
+    wide[wide_length] = L'\0';
+    DWORD attributes = GetFileAttributesW(wide);
+    DWORD error = GetLastError();
+    free(wide);
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+        *exists = true;
+        return EC_FILE_STATUS_SUCCESS;
+    }
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+        return EC_FILE_STATUS_SUCCESS;
+    }
+    return ec_file_map_windows(error);
+#else
+    char *native = (char *)malloc(path.length + 1);
+    if (native == NULL) return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
+    memcpy(native, path.data, path.length);
+    native[path.length] = '\0';
+    struct stat metadata;
+    int result = stat(native, &metadata);
+    int error = errno;
+    free(native);
+    if (result == 0) {
+        *exists = true;
+        return EC_FILE_STATUS_SUCCESS;
+    }
+    if (error == ENOENT || error == ENOTDIR) return EC_FILE_STATUS_SUCCESS;
+    return ec_file_map_errno(error);
 #endif
+}
+
+EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
+                                          const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (size != NULL) *size = 0;
+    int64_t slot_index = ec_file_registry_find(resource);
+    ec_file_slot *slot = ec_file_registry_slot(slot_index);
+    if (slot == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+    if (size == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_metadata) {
+        ec_file_test_fail_metadata = 0;
+        return EC_FILE_STATUS_IO_ERROR;
+    }
+#endif
+#if defined(_WIN32)
+    if (GetFileType((HANDLE)(intptr_t)slot->native) != FILE_TYPE_DISK) {
+        return EC_FILE_STATUS_INVALID_KIND;
+    }
+    BY_HANDLE_FILE_INFORMATION information;
+    if (!GetFileInformationByHandle((HANDLE)(intptr_t)slot->native, &information)) {
+        return ec_file_map_windows(GetLastError());
+    }
+    if ((information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return EC_FILE_STATUS_INVALID_KIND;
+    }
+    LARGE_INTEGER value;
+    if (!GetFileSizeEx((HANDLE)(intptr_t)slot->native, &value)) {
+        return ec_file_map_windows(GetLastError());
+    }
+    if (value.QuadPart < 0) return EC_FILE_STATUS_SIZE_OVERFLOW;
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_size_overflow) {
+        ec_file_test_fail_size_overflow = 0;
+        return EC_FILE_STATUS_SIZE_OVERFLOW;
+    }
+#endif
+    *size = (int64_t)value.QuadPart;
+    return EC_FILE_STATUS_SUCCESS;
+#else
+    struct stat metadata;
+    if (fstat(slot->native, &metadata) != 0) {
+        return ec_file_map_errno(errno);
+    }
+    if (!S_ISREG(metadata.st_mode)) return EC_FILE_STATUS_INVALID_KIND;
+    if (metadata.st_size < 0 || (uintmax_t)metadata.st_size > (uintmax_t)INT64_MAX) {
+        return EC_FILE_STATUS_SIZE_OVERFLOW;
+    }
+#if defined(EC_FILE_TEST_FAULTS) && EC_FILE_TEST_FAULTS
+    if (ec_file_test_fail_size_overflow) {
+        ec_file_test_fail_size_overflow = 0;
+        return EC_FILE_STATUS_SIZE_OVERFLOW;
+    }
+#endif
+    *size = (int64_t)metadata.st_size;
+    return EC_FILE_STATUS_SUCCESS;
+#endif
+}
+
+EC_RUNTIME_FN int ec_file_write_text(ec_string path, ec_string content,
+                                     const char *file, int line) {
+    ec_file resource = ec_file_init();
+    ec_file_status status = ec_file_open(&resource, path, EC_FILE_MODE_WRITE, file, line);
+    if (status != EC_FILE_STATUS_SUCCESS) return 0;
+    int64_t completed = 0;
+    status = ec_file_write(&resource, content, &completed, file, line);
+    ec_file_status close_status = ec_file_close(&resource, file, line);
+    return status == EC_FILE_STATUS_SUCCESS && close_status == EC_FILE_STATUS_SUCCESS;
 }
 "#
 }

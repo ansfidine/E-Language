@@ -240,3 +240,18 @@ All variants output `100` and use the same canonical collection element type.
 <!-- verified-example: report-en -->
 <!-- verified-example: report-mixed -->
 <!-- verified-example: report-reverse -->
+## DO020 file-resource modular references
+
+- `examples/modular/mixed/file_resources/` — English consumer of a French
+  `ecrireRapport(Pointeur<Fichier>, texte, Pointeur<long>)` module.
+- `examples/modular/mixed/file_resources_reverse/` — French consumer of an
+  English `writeReport(Pointer<File>, string, Pointer<long>)` module.
+- `examples/reference/c17/modular/file_resources/` — traditional C17 equivalent.
+
+The resource remains owned by the caller. The imported module receives only a
+non-owning `Pointer<File>` and an output `Pointer<long>`; it does not return the
+resource by value. Both directions produce `Bonjour Easy C` (14 bytes) and print
+`14`.
+
+<!-- verified-example: resources-mixed -->
+<!-- verified-example: resources-reverse -->

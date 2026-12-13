@@ -32,12 +32,13 @@ concepts to learn.
 > memory (`memoire.eh`/`memory.eh`: allocate, release, typed reallocate),
 > multi-file project modules with typed headers and public nominal structures,
 > restricted dynamic arrays via `collection.eh`, typed extended memory operations,
-> path-based UTF-8 file writing via `fichier.eh`/`file.eh`, mixed French/English
-> sources, and the integer ELib Prelude.
+> path-based UTF-8 file writing and explicit native file resources via
+> `fichier.eh`/`file.eh`, mixed French/English sources, and the integer ELib
+> Prelude.
 > Vocabulary is fully case-sensitive. Header-free programs require no imports.
 >
-> Switch statements, unions/enums, dynamic strings, advanced file handles and
-> file reading, package management, floating-point ranges and unrestricted
+> Switch statements, unions/enums, dynamic strings, public file reading,
+> standard input, package management, floating-point ranges and unrestricted
 > pointer operations (arithmetic, ordering, subtraction, casts, array decay)
 > remain future milestones. Project-local and standard ELib module imports are
 > implemented. The built-in `elib.memory`, `elib.collection` and `elib.file`
@@ -188,9 +189,38 @@ function main() {
 The operation creates or truncates the file, writes the exact UTF-8 byte
 length, never appends an implicit newline, closes the file and returns true only
 when writing and closing succeed. Empty content is valid. Relative paths use the
-application working directory. Advanced handles, reading, append mode,
-existence/size queries and an error-status type remain deferred. See
-[file library](docs/architecture/FILE_LIBRARY.md).
+application working directory.
+
+Explicit resources, modes, typed statuses, append, existence and size queries
+are available through the advanced API:
+
+```c
+@lang en;
+#include<file.eh>
+
+function main() {
+    define File file = FileInit();
+    define long bytes = 0;
+    define FileStatus status =
+        FileOpen(PointerAddress(file), "report.txt", WriteMode);
+    if (status != FileSuccess) {
+        return 1;
+    }
+    status = FileWrite(
+        PointerAddress(file), "Hello", PointerAddress(bytes));
+    if (FileClose(PointerAddress(file)) != FileSuccess or status != FileSuccess) {
+        return 2;
+    }
+    display bytes;
+    return 0;
+}
+```
+
+Resources are opaque, non-copyable and explicitly closed. Read mode opens an
+existing file; write mode creates/truncates on open; append uses native append.
+Public reading (`FileRead`/`FichierLire`) and `FileEnd` remain deferred. See
+[file library](docs/architecture/FILE_LIBRARY.md) and the
+[DO020 API contract](docs/architecture/FILE_API_CONTRACT_DO020.md).
 
 ## Philosophy
 
@@ -421,17 +451,17 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 ## Current limitations
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
-unions/enums/aliases, dynamic strings, advanced file handles/reading, package
-management and dependency downloading, unrestricted pointer
+unions/enums/aliases, dynamic strings, public file reading, standard input,
+package management and dependency downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
 restricted `DynamicArray<T>` collections, extended typed memory operations and
 validated ELib module metadata **are** implemented. Native C interoperability
-and advanced file resources remain proposed designs, not available syntax.
-Path-based file writing is implemented. Null pointers, mandatory null dereference
-checks, typed pointer fields,
+remains a proposal. Path-based file writing and explicit native file resources
+are implemented. Public file reading and standard input remain deferred. Null
+pointers, mandatory null dereference checks, typed pointer fields,
 recursive structures, fixed-size pointer arrays, checked exact-base heap-pointer
 indexing, `elib.memory` allocation/release and typed reallocation **are**
 implemented. Direct and block-scoped local-address escapes are

@@ -315,9 +315,12 @@ distinguished.
 - Pointer arithmetic, ordering and casts (`OQ-16`), beyond null equality.
 - Ownership/borrowing types and the deferred `MemorySize/Copy/Move/Fill` surface.
 - General function overloading/generics.
-- Advanced file resources/read I/O, include/module resolution, package format.
-  DO019 adds only `ecrire`/`write` returning `boolean`; `File`/`Fichier` is not
-  an implemented `TypeKind`.
+- Public file reading, standard input and general string ownership.
+- DO020 implements restricted `File`/`Fichier`, `FileMode`/`ModeFichier` and
+  `FileStatus`/`StatutFichier` semantic types. `File` is opaque and non-copyable;
+  it is not a structure, pointer, integer or C `FILE *`. `Pointer<File>` is the
+  only authorized non-owning access form. `FileMode`/`FileStatus` are restricted
+  scalar types with read-only constants and no integer construction.
 - Complete conversion matrices for pending types.
 - Bitwise operators and `switch`.
 - General pointer lifetime/escape analysis beyond the direct local-return check.

@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 020 (native file resources and ownership foundations)
+
+### Added
+
+- Opaque `Fichier`/`File` resources with explicit `FileInit`, `FileOpen`,
+  `FileClose`, generation-based registry identities and debug leak reporting.
+- Restricted bilingual modes (`ModeLecture`/`ReadMode`,
+  `ModeEcriture`/`WriteMode`, `ModeAjout`/`AppendMode`) and typed statuses for
+  invalid path, not found, access denied, resource exhaustion, I/O failure,
+  close failure, unsupported operation, invalid kind and size overflow.
+- `FileWrite` with checked partial-progress reporting, `FileExists`, checked
+  64-bit `FileSize`, and read/write/append mode behavior.
+- Compiler ownership/lifetime restrictions: non-copyable resources, non-owning
+  `Pointer<File>` access, rejected by-value resources, resource aggregates,
+  nested resource pointers and resource-pointer returns.
+- Shared POSIX/Win32 resource runtime, native error mapping, registry expansion,
+  generation retirement, deterministic fault hooks and sanitizer coverage.
+- French, English, mixed/reverse modular and traditional C17 advanced file
+  references with executable artifact contracts.
+- Hybrid string ownership architecture, borrowed-view research and deferred
+  file-reading/standard-input contracts.
+
+### Fixed
+
+- DO019 injected open failures now occur before native open, preserving existing
+  bytes and preventing unintended target creation.
+- Documentation markers are validated bidirectionally with canonical manifest
+  containment, symlink/drive/UNC/traversal rejection and filesystem artifacts.
+- Metadata runtime capabilities, categories, implementation, status and required
+  operations are validated against compiler-supported contracts.
+- DO019 report reconciliation distinguishes the original 608-test/14-example
+  head from the actual 610-test/16-example baseline and its intermediate CI
+  failures.
+
+### Verified
+
+- 627 tests pass, including 134 native execution tests, 8 advanced file-resource
+  tests, 10 documentation tests and 16 C17 reference programs; formatting,
+  clippy, workspace build and ASan/UBSan pass locally.
+- Exact-commit gate and report CI evidence is recorded in the DO020 technical
+  report.
+
 ## [Unreleased] — Development Order 019 (file operations and audit hardening)
 
 ### Added

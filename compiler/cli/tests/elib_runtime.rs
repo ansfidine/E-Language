@@ -57,6 +57,11 @@ fn runtime_capabilities_follow_imported_modules() {
     );
     assert!(!neither.contains("ec_dynarray"));
     assert!(!neither.contains("ec_memory_allocate_core"));
+    assert!(!neither.contains("ec_file_open"));
+    assert!(!neither.contains(
+        "typedef struct {
+    uint32_t magic;"
+    ));
 
     let memory = translate(
         "memory",
@@ -95,6 +100,16 @@ fn runtime_capabilities_follow_imported_modules() {
         "@lang en;\n#include<file.eh>\nfunction main() { if (not write(\"a.txt\", \"x\")) { return 1; } return 0; }\n",
     );
     assert!(file.contains("ec_file_write_text"));
+    assert!(file.contains("ec_file_open"));
+    assert_eq!(file.matches("ec_file_status ec_file_open(").count(), 1);
+    assert_eq!(
+        file.matches(
+            "typedef struct {
+    uint32_t magic;"
+        )
+        .count(),
+        1
+    );
     assert!(!file.contains("ec_dynarray"));
     assert!(!file.contains("ec_memory_allocate_core"));
 
@@ -114,7 +129,19 @@ fn runtime_capabilities_follow_imported_modules() {
         "@lang en;\n#include<file.eh>\n#include<collection.eh>\n#include<memory.eh>\nfunction main() { define DynamicArray<integer> a = ArrayCreate<integer>(0); define Pointer<integer> p = MemoryAllocate<integer>(1); if (p == null) { return 1; } MemoryFree(p); if (not write(\"a.txt\", \"x\")) { return 2; } ArrayFree(PointerAddress(a)); return 0; }\n",
     );
     assert!(all.contains("ec_file_write_text"));
+    assert!(all.contains("ec_file_open"));
     assert!(all.contains("ec_dynarray"));
     assert!(all.contains("ec_memory_allocate_core"));
     assert_eq!(all.matches("ec_file_write_text(ec_string").count(), 1);
+    assert_eq!(all.matches("ec_file_status ec_file_open(").count(), 1);
+
+    let advanced = translate(
+        "advanced",
+        "@lang en;\n#include<file.eh>\nfunction main() { define File f = FileInit(); define long n = 0; if (FileOpen(PointerAddress(f), \"a.txt\", WriteMode) != FileSuccess) { return 1; } if (FileWrite(PointerAddress(f), \"x\", PointerAddress(n)) != FileSuccess) { return 2; } if (FileClose(PointerAddress(f)) != FileSuccess) { return 3; } return 0; }\n",
+    );
+    assert!(advanced.contains("ec_file_open"));
+    assert!(advanced.contains("ec_file_write"));
+    assert!(advanced.contains("ec_file_close"));
+    assert_eq!(advanced.matches("ec_file_status ec_file_open(").count(), 1);
+    assert_eq!(advanced.matches("ec_file_write_text(ec_string").count(), 1);
 }

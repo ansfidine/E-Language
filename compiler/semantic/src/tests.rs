@@ -4633,12 +4633,12 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
             .expect("collection metadata");
     let file = crate::elib_metadata::parse_module(&metadata_source("../../elib/file/module.toml"))
         .expect("file metadata");
-    assert_eq!(file.exports.len(), 1);
+    assert_eq!(file.exports.len(), 7);
     crate::elib_metadata::validate_modules(&[memory.clone(), collection.clone(), file.clone()])
         .expect("module registry");
 
     assert_eq!(crate::ELIB_MODULES.len(), 3);
-    assert_eq!(crate::ELIB_EXPORTS.len(), 14);
+    assert_eq!(crate::ELIB_EXPORTS.len(), 20);
     assert_eq!(memory.exports.len(), 7);
     assert_eq!(collection.exports.len(), 6);
     assert_eq!(
@@ -4647,6 +4647,15 @@ fn authoritative_elib_metadata_validates_and_matches_generated_contracts() {
     );
     assert_eq!(crate::memory::MEMORY_MODULE_CANONICAL, memory.canonical);
     for export in &collection.exports {
+        assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
+            generated.canonical == export.canonical
+                && generated.french == export.french
+                && generated.english == export.english
+                && generated.implemented
+                && generated.runtime == export.runtime.as_slice()
+        }));
+    }
+    for export in &file.exports {
         assert!(crate::ELIB_EXPORTS.iter().any(|generated| {
             generated.canonical == export.canonical
                 && generated.french == export.french
@@ -4931,6 +4940,62 @@ fn canonical_identity_boundaries_and_contract_types_are_validated() {
     assert!(crate::elib_metadata::parse_module(&wrong_arity).is_err());
 }
 
+#[test]
+fn metadata_runtime_and_shape_consistency_is_enforced() {
+    let file = metadata_source("../../elib/file/module.toml");
+    let cases = [
+        (
+            file.replace("runtime = [\"file\"]", "runtime = [\"memory\"]"),
+            "runtime capabilities",
+        ),
+        (
+            file.replace(
+                "implementation = \"compiler-runtime\"",
+                "implementation = \"e-authored\"",
+            ),
+            "implementation",
+        ),
+        (
+            file.replace("status = \"implemented\"", "status = \"deferred\""),
+            "must be implemented",
+        ),
+        (
+            file.replace("runtime = [\"file\"]", "runtime = [\"file\", \"file\"]"),
+            "duplicate runtime capability",
+        ),
+        (
+            file.replace(
+                "requires_native_runtime = true",
+                "requires_native_runtime = false",
+            ),
+            "must require the native runtime",
+        ),
+        (
+            file.replace(
+                "shared_implementation = true",
+                "shared_implementation = false",
+            ),
+            "shared implementation",
+        ),
+        (
+            file.replace("kind = \"specialized-native\"", "kind = \"native-library\""),
+            "specialized-native",
+        ),
+        (
+            file.replace("category = \"file\"", "category = \"query\""),
+            "category",
+        ),
+    ];
+    for (source, expected) in cases {
+        let error = crate::elib_metadata::parse_module(&source)
+            .expect_err(&format!("metadata mutation must fail: {expected}"));
+        assert!(
+            error.contains(expected),
+            "expected `{expected}`, got `{error}`"
+        );
+    }
+}
+
 // --- DO019 Phase A: exhaustive collection mutation coverage -----------------
 
 fn collection_effect_source(rhs: &str) -> String {
@@ -5142,69 +5207,147 @@ fn file_module_import_and_bilingual_write_calls_type_check() {
 }
 
 #[test]
-fn advanced_file_vocabulary_and_path_reading_remain_deferred() {
-    let deferred_open = analyze_source(
-        "@lang en;\n#include<file.eh>\nfunction main() { define File report = FileOpen(\"a.txt\", WriteMode); return 0; }\n",
-    );
-    assert_has_code(&deferred_open, "E-T0028");
+fn file_read_and_end_remain_deferred() {
     let deferred_read = analyze_source(
         "@lang en;\n#include<file.eh>\nfunction main() { display FileRead(\"a.txt\"); return 0; }\n",
     );
     assert_has_code(&deferred_read, "E-S0002");
+    let deferred_end = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { display FileEnd(); return 0; }\n",
+    );
+    assert_has_code(&deferred_end, "E-S0002");
+}
+
+// --- DO020 advanced file resources -----------------------------------------
+
+#[test]
+fn advanced_file_operations_type_check_in_both_languages() {
+    let english = analyze_source(
+        "@lang en;\n\
+         #include<file.eh>\n\
+         function FileStatus helper(Pointer<File> file, Pointer<long> bytes) {\n\
+             return FileWrite(file, \"x\", bytes);\n\
+         }\n\
+         function main() {\n\
+             define File file = FileInit();\n\
+             define long bytes = 0;\n\
+             define boolean exists = false;\n\
+             define long size = 0;\n\
+             define FileStatus status = FileOpen(PointerAddress(file), \"a.txt\", WriteMode);\n\
+             if (status != FileSuccess) { return 1; }\n\
+             status = helper(PointerAddress(file), PointerAddress(bytes));\n\
+             if (FileSize(PointerAddress(file), PointerAddress(size)) != FileSuccess) { return 2; }\n\
+             if (FileExists(\"a.txt\", PointerAddress(exists)) != FileSuccess) { return 3; }\n\
+             if (FileClose(PointerAddress(file)) != FileSuccess) { return 4; }\n\
+             if (FileClose(PointerAddress(file)) != FileSuccess) { return 5; }\n\
+             return 0;\n\
+         }\n",
+    );
+    assert_clean(&english);
+
+    let french = analyze_source(
+        "@lang fr;\n\
+         #inclure<fichier.eh>\n\
+         fonction principal() {\n\
+             definir Fichier fichier = FichierInitialiser();\n\
+             definir long octets = 0;\n\
+             definir StatutFichier statut = FichierOuvrir(PointeurAdresse(fichier), \"a.txt\", ModeEcriture);\n\
+             si (statut != FichierSucces) { returner 1; }\n\
+             statut = FichierEcrire(PointeurAdresse(fichier), \"x\", PointeurAdresse(octets));\n\
+             si (FichierFermer(PointeurAdresse(fichier)) != FichierSucces) { returner 2; }\n\
+             returner 0;\n\
+         }\n",
+    );
+    assert_clean(&french);
+
+    let missing_operation =
+        analyze_source("@lang en;\nfunction main() { FileInit(); return 0; }\n");
+    assert_has_code(&missing_operation, "E-T0077");
+    let missing_type =
+        analyze_source("@lang en;\nfunction main() { define File file; return 0; }\n");
+    assert_has_code(&missing_type, "E-T0078");
+    let wrong_arity = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define FileStatus s = FileOpen(PointerAddress(file), \"a\"); return 0; }\n",
+    );
+    assert_has_code(&wrong_arity, "E-T0005");
+    let wrong_type = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define FileStatus s = FileOpen(PointerAddress(file), 1, WriteMode); return 0; }\n",
+    );
+    assert_has_code(&wrong_type, "E-T0002");
+    let mode_variable = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define FileMode mode = WriteMode; define FileStatus s = FileOpen(PointerAddress(file), \"a\", mode); return 0; }\n",
+    );
+    assert_has_code(&mode_variable, "E-T0084");
+    let null_output = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define long bytes = 0; define FileStatus s = FileWrite(PointerAddress(file), \"x\", null); return 0; }\n",
+    );
+    assert_has_code(&null_output, "E-T0083");
+    let pointer_output = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File file = FileInit(); define Pointer<long> bytes = null; define FileStatus s = FileWrite(PointerAddress(file), \"x\", bytes); return 0; }\n",
+    );
+    assert_has_code(&pointer_output, "E-T0083");
 }
 
 #[test]
-fn metadata_runtime_and_shape_consistency_is_enforced() {
-    let file = metadata_source("../../elib/file/module.toml");
-    let cases = [
-        (
-            file.replace("runtime = [\"file\"]", "runtime = [\"memory\"]"),
-            "runtime capabilities",
-        ),
-        (
-            file.replace(
-                "implementation = \"compiler-runtime\"",
-                "implementation = \"e-authored\"",
-            ),
-            "implementation",
-        ),
-        (
-            file.replace("status = \"implemented\"", "status = \"deferred\""),
-            "must be implemented",
-        ),
-        (
-            file.replace("runtime = [\"file\"]", "runtime = [\"file\", \"file\"]"),
-            "duplicate runtime capability",
-        ),
-        (
-            file.replace(
-                "requires_native_runtime = true",
-                "requires_native_runtime = false",
-            ),
-            "must require the native runtime",
-        ),
-        (
-            file.replace(
-                "shared_implementation = true",
-                "shared_implementation = false",
-            ),
-            "shared implementation",
-        ),
-        (
-            file.replace("kind = \"specialized-native\"", "kind = \"native-library\""),
-            "specialized-native",
-        ),
-        (
-            file.replace("category = \"file\"", "category = \"query\""),
-            "category",
-        ),
-    ];
-    for (source, expected) in cases {
-        let error = crate::elib_metadata::parse_module(&source)
-            .expect_err(&format!("metadata mutation must fail: {expected}"));
-        assert!(
-            error.contains(expected),
-            "expected `{expected}`, got `{error}`"
-        );
-    }
+fn file_resource_ownership_and_lifetime_are_restricted() {
+    let copy = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File a = FileInit(); define File b = a; return 0; }\n",
+    );
+    assert_has_code(&copy, "E-T0079");
+    let assignment = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File a = FileInit(); a = FileInit(); return 0; }\n",
+    );
+    assert_has_code(&assignment, "E-T0079");
+    let parameter = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction void take(File file) { return; }\nfunction main() { define File f = FileInit(); take(f); return 0; }\n",
+    );
+    assert_has_code(&parameter, "E-T0079");
+    let result = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction File make() { define File f = FileInit(); return f; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&result, "E-T0082");
+    let struct_field = analyze_source(
+        "@lang en;\n#include<file.eh>\nstruct Holder { File file; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&struct_field, "E-T0080");
+    let pointer_field = analyze_source(
+        "@lang en;\n#include<file.eh>\nstruct Holder { Pointer<File> file; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&pointer_field, "E-T0081");
+    let array = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define File files[2]; return 0; }\n",
+    );
+    assert_has_code(&array, "E-T0080");
+    let pointer_array = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define Pointer<File> files[2]; return 0; }\n",
+    );
+    assert_has_code(&pointer_array, "E-T0081");
+    let pointer_return = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction Pointer<File> expose(Pointer<File> file) { return file; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&pointer_return, "E-T0082");
+    let nested_pointer = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction void bad(Pointer<Pointer<File>> file) { return; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&nested_pointer, "E-T0081");
+}
+
+#[test]
+fn file_constants_are_read_only_and_status_comparison_is_typed() {
+    let assignment = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { FileSuccess = FileIOError; return 0; }\n",
+    );
+    assert_has_code(&assignment, "E-T0085");
+    let address = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define Pointer<FileStatus> p = PointerAddress(FileSuccess); return 0; }\n",
+    );
+    assert_has_code(&address, "E-T0085");
+    let condition = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { if (FileSuccess) { return 1; } return 0; }\n",
+    );
+    assert_has_code(&condition, "E-T0020");
+    let clean = analyze_source(
+        "@lang en;\n#include<file.eh>\nfunction main() { define FileStatus s = FileSuccess; if (s == FileSuccess or s != FileIOError) { return 0; } return 1; }\n",
+    );
+    assert_clean(&clean);
 }

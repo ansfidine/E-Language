@@ -1,8 +1,8 @@
 # ELib File Library — `elib.file`
 
-**Status:** DO020 freezes the beginner and advanced resource contract. The
-explicit resource implementation follows in Gates C–E of this branch. Public
-reading, `FileEnd`, standard input and dynamic strings remain deferred.
+**Status:** DO020 implements the beginner path helper and the approved explicit
+resource subset. Public reading, `FileEnd`, standard input and dynamic strings
+remain deferred.
 
 ## Module
 
@@ -173,8 +173,22 @@ Beginner:
 - English: `examples/en/file_writing.e`
 - Traditional C17: `examples/reference/c17/file_writing.c`
 
-Advanced resource references are delivered in Gates F–G of this branch and are
-not yet claimed executable at this architecture checkpoint.
+Advanced:
+
+- French: `examples/fr/fichiers_ressources.e`, `examples/fr/ajout_fichier.e`,
+  `examples/fr/interrogations_fichier.e`
+- English: `examples/en/file_resources.e`, `examples/en/file_append.e`,
+  `examples/en/file_queries.e`
+- Traditional C17: `examples/reference/c17/file_resources/`
+
+Mixed-language modular references are documented in
+`docs/development/MODULAR_PROGRAMMING.md`.
 
 <!-- verified-example: file-fr -->
 <!-- verified-example: file-en -->
+<!-- verified-example: resources-fr -->
+<!-- verified-example: resources-en -->
+<!-- verified-example: append-fr -->
+<!-- verified-example: append-en -->
+<!-- verified-example: queries-fr -->
+<!-- verified-example: queries-en -->

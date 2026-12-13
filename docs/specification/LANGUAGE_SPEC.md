@@ -2,8 +2,9 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v0.9 — DO019 adds bilingual path-based file writing, hardened
-schema-v2 ELib metadata and executable documentation (pre-alpha).
+**Status:** Draft v1.0 — DO020 adds opaque native file resources, typed modes
+and statuses, append/existence/size operations and hardened documentation
+integrity (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -299,6 +300,7 @@ Approved for the initial compiler line:
 | Return | `returner expr;` / `return expr;` | Approved; type-checked |
 | Output | `afficher expr;` / `display expr;` | Approved (ADR-016); display-type checked; M05 native formatting implemented |
 | File writing | `ecrire(chemin, contenu)` / `write(path, content)` | **Implemented (DO019)**; explicit `fichier.eh`/`file.eh`; `(string, string) -> boolean` |
+| File resources | `FichierInitialiser`/`FileInit`, `FichierOuvrir`/`FileOpen`, `FichierFermer`/`FileClose`, `FichierEcrire`/`FileWrite`, `FichierExiste`/`FileExists`, `FichierTaille`/`FileSize` | **Implemented (DO020)**; opaque resources, typed modes/statuses, explicit close |
 | Block | `{ ... }` | Approved |
 | Input | `lire` / `read` | Keyword approved; grammar pending (`OQ-08`) |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
@@ -584,17 +586,40 @@ boolean`. The function requires an explicit `fichier.eh`/`file.eh` import,
 creates or truncates the target, writes the exact UTF-8 byte length without an
 implicit newline, closes the file and returns true only when writing and closing
 succeed. Empty content is valid; recoverable filesystem failures return false.
-Relative paths resolve against the application working directory. Advanced
-handles, reading, append mode, existence/size queries and typed error statuses
-are not implemented and remain pending owner approval.
+Relative paths resolve against the application working directory.
 
-## DO019 implemented boundary and deferred proposals
+### Explicit file resources and advanced operations
 
-Path-based file writing is implemented. Native C interoperability and advanced
-file resources/modes are design proposals in
-`docs/architecture/NATIVE_C_INTEROPERABILITY.md`,
-`docs/architecture/FILE_LIBRARY.md` and
-`docs/architecture/FILE_RESOURCE_MODEL.md`. `ecrire`/`write` are never
-console-output aliases. `lire`/`read` remain reserved with no implemented
-grammar. `File`/`Fichier` is not a `TypeKind`; advanced signatures are not
-frozen.
+`elib.file` also provides opaque `Fichier`/`File` resources:
+
+```text
+FichierInitialiser() -> Fichier                 FileInit() -> File
+FichierOuvrir(Pointeur<Fichier>, texte, ModeFichier) -> StatutFichier
+FileOpen(Pointer<File>, string, FileMode) -> FileStatus
+FichierFermer(Pointeur<Fichier>) -> StatutFichier
+FileClose(Pointer<File>) -> FileStatus
+FichierEcrire(Pointeur<Fichier>, texte, Pointeur<long>) -> StatutFichier
+FileWrite(Pointer<File>, string, Pointer<long>) -> FileStatus
+FichierExiste(texte, Pointeur<booleen>) -> StatutFichier
+FileExists(string, Pointer<boolean>) -> FileStatus
+FichierTaille(Pointeur<Fichier>, Pointeur<long>) -> StatutFichier
+FileSize(Pointer<File>, Pointer<long>) -> FileStatus
+```
+
+Resources are non-copyable, explicitly initialized and explicitly closed.
+`Pointer<File>` is the only non-owning access form; by-value resources, resource
+aggregates, nested resource pointers and resource-pointer returns are rejected.
+Modes are restricted typed constants (`ModeLecture`/`ReadMode`,
+`ModeEcriture`/`WriteMode`, `ModeAjout`/`AppendMode`). Advanced operations
+return a restricted `StatutFichier`/`FileStatus`; expected filesystem failures
+are recoverable and statuses compare only with `==`/`!=`. `FileWrite` reports
+completed bytes through a `long` output pointer.
+
+## DO020 implemented boundary and deferred proposals
+
+Path writing and explicit file resources are implemented. Native C
+interoperability remains a proposal. Public file reading
+(`FichierLire`/`FileRead`, `lire`/`read`), `FichierFin`/`FileEnd`, standard input,
+dynamic strings, seeking, locking, atomic replacement, deletion, renaming and
+directory management remain deferred. `ecrire`/`write` are never console-output
+aliases. File type identities are not a stable external ABI.

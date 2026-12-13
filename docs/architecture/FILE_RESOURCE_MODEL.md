@@ -1,8 +1,9 @@
 # Native File Resource Model
 
-**Status:** Approved architecture (DO020). The opaque resource, generation,
-pointer, initialization and closure implementation follows in Gates C–E.
-Exact public signatures are in `FILE_API_CONTRACT_DO020.md`.
+**Status:** Implemented subset (DO020). Opaque resources, generation identities,
+restricted pointers, explicit initialization and closure, and debug leak
+reporting are implemented. Exact public signatures are in
+`FILE_API_CONTRACT_DO020.md`.
 
 ## Descriptor
 

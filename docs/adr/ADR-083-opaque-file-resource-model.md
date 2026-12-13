@@ -1,6 +1,6 @@
 # ADR-083: Opaque file-resource model
 
-- **Status:** Accepted (DO020); implementation follows in Gates C–E
+- **Status:** Accepted and implemented (DO020)
 - **Date:** 2026-12-13
 - **Related:** ADR-079, ADR-084, ADR-085
 

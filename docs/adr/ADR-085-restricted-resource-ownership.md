@@ -1,6 +1,6 @@
 # ADR-085: Restricted resource ownership and lifetime
 
-- **Status:** Accepted (DO020); implementation follows in Gates C–E
+- **Status:** Accepted and implemented (DO020)
 - **Date:** 2026-12-13
 - **Related:** ADR-083, ADR-086
 
