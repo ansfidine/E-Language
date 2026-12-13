@@ -1823,7 +1823,7 @@ typedef struct {
     uint64_t identity;
     char *base;
     int64_t capacity;
-    const ec_dynamic_string *owner;
+    uintptr_t owner;
 } ec_string_record;
 
 static ec_string_record *ec_string_records = NULL;
@@ -1962,7 +1962,7 @@ EC_RUNTIME_FN int ec_string_registry_insert(char *base, int64_t capacity,
     ec_string_records[ec_string_record_count].identity = identity;
     ec_string_records[ec_string_record_count].base = base;
     ec_string_records[ec_string_record_count].capacity = capacity;
-    ec_string_records[ec_string_record_count].owner = owner;
+    ec_string_records[ec_string_record_count].owner = (uintptr_t)owner;
     ec_string_record_count++;
     *identity_out = identity;
     return 1;
@@ -1977,7 +1977,7 @@ EC_RUNTIME_FN void ec_string_registry_update(uint64_t identity, char *base,
     }
     record->base = base;
     record->capacity = capacity;
-    record->owner = owner;
+    record->owner = (uintptr_t)owner;
 }
 
 EC_RUNTIME_FN void ec_string_registry_remove(uint64_t identity) {
@@ -2028,9 +2028,9 @@ EC_RUNTIME_FN void ec_string_validate_owner(const ec_dynamic_string *value,
     if (record == NULL) {
         ec_runtime_fail(EC_R_STALE_DYNAMIC_STRING, file, line);
     }
-    if (record->owner == NULL) {
-        record->owner = value;
-    } else if (record->owner != value) {
+    if (record->owner == 0) {
+        record->owner = (uintptr_t)value;
+    } else if (record->owner != (uintptr_t)value) {
         ec_runtime_fail(EC_R_STRING_REGISTRY_FAILURE, file, line);
     }
 }
