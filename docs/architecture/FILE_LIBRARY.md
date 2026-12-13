@@ -1,7 +1,8 @@
 # ELib File Library — `elib.file`
 
-**Status:** Path-based writing implemented (DO019). Advanced resource operations
-are architecture/contract proposals only.
+**Status:** DO020 freezes the beginner and advanced resource contract. The
+explicit resource implementation follows in Gates C–E of this branch. Public
+reading, `FileEnd`, standard input and dynamic strings remain deferred.
 
 ## Module
 
@@ -10,13 +11,15 @@ are architecture/contract proposals only.
 | canonical | `elib.file` |
 | French header | `fichier.eh` |
 | English header | `file.eh` |
-| type proposal | `Fichier` / `File` |
+| resource type | `Fichier` / `File` |
+| mode type | `ModeFichier` / `FileMode` |
+| status type | `StatutFichier` / `FileStatus` |
 | runtime capability | `file`, one shared native implementation |
 
 Metadata lives in `elib/file/module.toml` and is validated by the ELib schema-v2
 registry. `ecrire`/`write` are ELib names, not console output.
 
-## Implemented API
+## Beginner API
 
 | Français | English | Contract |
 |---|---|---|
@@ -25,40 +28,126 @@ registry. `ecrire`/`write` are ELib names, not console output.
 Creates or truncates the file, writes exact length-aware bytes, closes, and
 returns true only if write and close succeed. Recoverable filesystem failures
 return false. No implicit newline; empty content is valid. Relative paths use
-the application working directory. No rollback/atomic-replacement guarantee.
+the application working directory. The beginner helper uses an internal
+temporary resource and never exposes it to E source.
 
-## Separated console output
+## Advanced API
 
-`afficher`/`display` remain console statements. `ecrire`/`write` are not aliases
-and do not redirect console output.
-
-## Vocabulary status matrix
-
-| Français | English | Status |
+| Français | English | Contract |
 |---|---|---|
-| `ecrire` | `write` | Implemented |
-| `lire` | `read` | Deferred path-reading contract |
-| `Fichier` | `File` | Architecture; pending opaque-resource approval |
-| `FichierOuvrir` | `FileOpen` | Pending signature/error approval |
-| `FichierFermer` | `FileClose` | Pending signature/error approval |
-| `FichierLire` | `FileRead` | Deferred destination/ownership contract |
-| `FichierEcrire` | `FileWrite` | Pending signature/error approval |
-| `FichierExiste` | `FileExists` | Pending existence/error semantics |
-| `FichierTaille` | `FileSize` | Pending path/handle and failure semantics |
-| `FichierFin` | `FileEnd` | Deferred EOF/read-state contract |
-| `ModeLecture` | `ReadMode` | Pending typed-mode approval |
-| `ModeEcriture` | `WriteMode` | Pending typed-mode approval |
-| `ModeAjout` | `AppendMode` | Pending typed-mode approval |
+| `FichierInitialiser()` | `FileInit()` | `() -> Fichier/File` |
+| `FichierOuvrir(adresse, chemin, mode)` | `FileOpen(address, path, mode)` | `(Pointer<File>, string, FileMode) -> FileStatus` |
+| `FichierFermer(adresse)` | `FileClose(address)` | `(Pointer<File>) -> FileStatus` |
+| `FichierEcrire(adresse, contenu, octets)` | `FileWrite(address, content, bytes)` | `(Pointer<File>, string, Pointer<long>) -> FileStatus` |
+| `FichierExiste(chemin, existe)` | `FileExists(path, exists)` | `(string, Pointer<boolean>) -> FileStatus` |
+| `FichierTaille(adresse, taille)` | `FileSize(address, size)` | `(Pointer<File>, Pointer<long>) -> FileStatus` |
 
-Do not expose a pending row as implemented.
+Exact signatures, output initialization and alias rules are frozen in
+[FILE_API_CONTRACT_DO020.md](FILE_API_CONTRACT_DO020.md).
+
+### Resource lifecycle
+
+```text
+UNINITIALIZED -> FileInit -> CLOSED/RESET
+CLOSED/RESET -> FileOpen -> OPEN
+OPEN -> FileClose -> CLOSED/RESET
+```
+
+`FileInit` is the only constructor. A declaration `File file;` is rejected.
+Copying/assigning a `File`, by-value parameters/returns, resource-containing
+aggregates and resource-pointer aggregates are rejected. `Pointer<File>` is the
+authorized non-owning access form.
+
+`FileOpen` succeeds only from a valid closed/reset resource. Opening an open
+resource returns `FileUnsupportedOperation` and does not replace the handle.
+A failed open leaves the resource closed. `FileClose` on a valid closed resource
+is a successful no-op. A close failure resets the resource and returns
+`FileCloseError`; the handle is never retried or left available as an ordinary
+resource.
+
+### Modes
+
+| Français | English | Value |
+|---|---|---:|
+| `ModeLecture` | `ReadMode` | 1 |
+| `ModeEcriture` | `WriteMode` | 2 |
+| `ModeAjout` | `AppendMode` | 3 |
+
+Read opens an existing file without create/truncate. Write creates or truncates
+on open and permits subsequent writes at the current position. Append creates
+when permitted and uses native append behavior. Modes are typed constants; no
+integer conversion, arithmetic or bitwise combination is allowed. `FileOpen`
+accepts only a direct approved mode constant in DO020; a mode variable is
+rejected conservatively.
+
+### Statuses
+
+| Français | English |
+|---|---|
+| `FichierSucces` | `FileSuccess` |
+| `FichierCheminInvalide` | `FileInvalidPath` |
+| `FichierIntrouvable` | `FileNotFound` |
+| `FichierAccesRefuse` | `FileAccessDenied` |
+| `FichierRessourcesInsuffisantes` | `FileResourceExhausted` |
+| `FichierErreurES` | `FileIOError` |
+| `FichierErreurFermeture` | `FileCloseError` |
+| `FichierOperationNonSupportee` | `FileUnsupportedOperation` |
+| `FichierTypeInvalide` | `FileInvalidKind` |
+| `FichierTailleDepassee` | `FileSizeOverflow` |
+
+Expected filesystem failures are recoverable statuses. Stale/corrupted resource
+identities and unsupported aliasing return `FileUnsupportedOperation`; they are
+not fatal process exits in DO020. Status constants are read-only and compare
+with `==`/`!=`. Status values cannot be constructed from integers.
+
+### Partial progress
+
+`FileWrite` sets the output `long` to zero, then reports the number of bytes
+confirmed written. On a recoverable partial write the status is an error and the
+completed byte count remains available. The count never exceeds the requested
+content length. Bytes are counted, not Unicode scalar values. Success does not
+imply durable storage.
+
+### Existence and size
+
+`FileExists` returns success and `true` for an existing object, success and
+`false` for a confirmed absent target, and an error status for invalid,
+inaccessible or unclassifiable paths. Directories count as existing objects;
+symlinks follow their target; dangling symlinks are absent on POSIX. Windows
+metadata behavior follows `GetFileAttributesW`. Existence is a point-in-time
+answer, not a reservation.
+
+`FileSize` accepts an open resource and returns a checked signed 64-bit byte
+count. It uses native metadata (`fstat` or `GetFileSizeEx`), does not move the
+file position and rejects nonregular objects with `FileInvalidKind`. Sizes that
+do not fit `long` return `FileSizeOverflow`.
 
 ## Native mapping
 
-One runtime (`file_runtime`) uses POSIX `open/write/close` or Windows
-`CreateFileW/WriteFile/CloseHandle`. UTF-8 paths are validated; Windows uses
-`MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS)`. Embedded NUL paths are
-rejected. Writing loops track partial progress and stop on zero progress or
-unrecoverable errors. Empty content still creates/truncates via open.
+One runtime (`file_runtime`) provides path validation, native path conversion,
+open/write/close, existence/size queries, error mapping and the resource
+registry. POSIX uses `open/write/close/fstat/stat`; Windows uses
+`CreateFileW/WriteFile/CloseHandle/GetFileSizeEx/GetFileAttributesW` and
+`MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS)`. The two platforms share
+the E-visible status contract.
+
+Windows opens use `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE` to
+approximate POSIX permissiveness. Sharing violations map to
+`FileAccessDenied`. Windows append uses `FILE_APPEND_DATA`; POSIX append uses
+`O_APPEND`. A multi-chunk append is not atomic against concurrent writers.
+
+## Registry and diagnostics
+
+The native registry stores generation identities, state, mode, native handle
+and opening source location. A descriptor contains an opaque magic/state/
+identity/mode/slot only; native handles are never exposed to E. Slot reuse
+increments the generation, and a slot whose generation would wrap is retired
+instead of resurrecting a stale identity.
+
+Debug builds register an `atexit` leak report that lists open resource
+identities, source locations and modes. Release builds do not print leak
+diagnostics. Process termination still closes native handles, but is not a
+substitute for explicit `FileClose`.
 
 ## Security boundary
 
@@ -69,15 +158,23 @@ open; concurrency/races/symlinks remain filesystem concerns. Durability sync,
 locking, atomic replacement, deletion, renaming and directory management are
 deferred.
 
+## Deferred vocabulary
+
+`FichierLire`/`FileRead`, `lire`/`read` and `FichierFin`/`FileEnd` remain
+unimplemented. `File`/`Fichier` is not a general public ABI. General enums,
+integer conversions, resource serialization and arbitrary native handle
+exposure remain unavailable.
 
 ## Verified reference programs
+
+Beginner:
 
 - French: `examples/fr/ecriture_fichier.e`
 - English: `examples/en/file_writing.e`
 - Traditional C17: `examples/reference/c17/file_writing.c`
 
-The E programs write `rapport.txt` / `report.txt` in the application working
-directory and print a single success line.
+Advanced resource references are delivered in Gates F–G of this branch and are
+not yet claimed executable at this architecture checkpoint.
 
 <!-- verified-example: file-fr -->
 <!-- verified-example: file-en -->

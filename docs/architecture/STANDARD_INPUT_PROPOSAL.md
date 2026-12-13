@@ -1,33 +1,38 @@
-# Standard Input Proposal
+# Standard Input Architecture
 
-**Status:** Proposal only. DO019 does not implement standard input.
+**Status:** Proposal only. DO020 does not implement standard input.
 
 ## Scope
 
-Future operations: read a complete line, bounded text, numeric input, EOF,
-empty input, invalid UTF-8, numeric conversion failure, interactive vs redirected
+Future operations must cover complete lines, bounded text, numeric input, EOF,
+empty input, invalid UTF-8, conversion failure, interactive versus redirected
 input, allocation failure, maximum length and console encoding differences.
 
 ## Vocabulary
 
-Do not reuse `lire`/`read` for console input without owner approval; those names
-are intended for path-based file reading. Proposed separate vocabulary is
-pending, for example `LireConsole`/`ConsoleRead` or a stream resource. No name is
-authorized.
+`lire`/`read` are reserved for path-based file reading and must not be reused for
+console input without owner approval. Proposed separate vocabulary remains
+unapproved (for example a console/stream resource with explicit bounded read
+operations). No name is frozen.
 
 ## Contract questions
 
-- Where is the returned text stored if dynamic strings are unavailable?
-- Is a caller-provided buffer/limit required?
-- How are EOF and empty line distinguished?
-- Is input UTF-8 validated or rejected?
-- How are numeric conversions reported?
+- Is input returned into a caller-provided bounded buffer, an owned string, or a
+  borrowed view?
+- How are EOF and an empty line distinguished?
+- Is invalid UTF-8 rejected or preserved as bytes?
+- How are numeric conversions and overflow reported?
 - What is the maximum line/input size?
-- Does input interact with file/console encoding on Windows?
-- Is interactive input allowed under redirected CI?
+- Does the API block on interactive terminals, and how are redirected CI inputs
+  handled?
+- How do Windows console code pages and POSIX terminal encodings interact with
+  UTF-8?
+- Does input share an error-status vocabulary with file operations, or use a
+  separate console-input status?
 
 ## Recommendation
 
-Defer implementation until string ownership/caller-buffer contracts are
-approved. A bounded caller-provided buffer API is the least risky initial
-subset, but requires source-level buffer representation and length semantics.
+Defer implementation until the hybrid string ownership model in
+`STRING_OWNERSHIP_MODEL.md` has an approved bounded caller-buffer subset.
+Console input must remain separate from file reading and must not reuse the file
+resource type implicitly. No public input syntax is introduced by DO020.

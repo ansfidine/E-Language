@@ -1,94 +1,100 @@
-# Opaque File Resource Model — Proposal
+# Native File Resource Model
 
-**Status:** Proposed only. `File`/`Fichier` source type and advanced operations
-are not implemented until focused owner approval.
+**Status:** Approved architecture (DO020). The opaque resource, generation,
+pointer, initialization and closure implementation follows in Gates C–E.
+Exact public signatures are in `FILE_API_CONTRACT_DO020.md`.
 
 ## Descriptor
 
-Proposed portable internal descriptor:
+The internal C descriptor is intentionally opaque and not an external ABI:
 
 ```c
 typedef struct {
-    uint64_t identity;   /* 0 = empty/reset; nonzero generation-based identity */
-    int64_t native_slot; /* registry slot, never exposed */
-    int32_t mode;        /* proposed Read/Write/Append encoding */
-    int32_t state;       /* proposed open/closed/reset state */
+    uint32_t magic;
+    uint32_t state;
+    uint32_t identity;
+    uint32_t mode;
+    int64_t slot;
 } ec_file;
 ```
 
-Native OS handles are stored in a separate registry, never directly in E
-source or public ABI. The descriptor is opaque to E; fields are not accessible.
-File identities are distinct from memory allocation identities.
+Native handles live only in the runtime registry. E source cannot read, write or
+construct descriptor fields. `FileInit()` returns a valid closed/reset resource;
+zero-initialized or corrupted descriptors are rejected at runtime.
 
-## Identity and stale handles
+## Identity and generation
 
-- Each open allocates a new generation identity, not the native handle value.
-- Registry slots may be reused; generation/identity distinguishes lifetimes.
-- A stale descriptor identity must not become valid because the OS reused a
-  handle number.
-- Identity exhaustion returns a recoverable failure; registry corruption is a
-  controlled diagnostic.
-- Exact descriptor size/ABI is pending approval.
+Each registry slot has a generation counter. A successful reservation increments
+the generation and the resource stores the new identity. Closing releases the
+slot but preserves its generation, so a stale copy cannot become valid when the
+slot is reused. A slot whose generation reaches `UINT32_MAX` is retired instead
+of wrapping to an identity that could alias an older live resource.
 
-## Modes
+The supported lifecycle is:
 
-Proposed typed constants, not a general enum and not global keywords:
+```text
+UNINITIALIZED -> FileInit -> CLOSED/RESET
+CLOSED/RESET -> FileOpen -> OPEN
+OPEN -> FileClose -> CLOSED/RESET
+```
 
-| French | English | Proposed value |
-|---|---|---:|
-| `ModeLecture` | `ReadMode` | 1 |
-| `ModeEcriture` | `WriteMode` | 2 |
-| `ModeAjout` | `AppendMode` | 3 |
-
-No implicit integer-to-mode conversion, user construction or general enum is
-approved. Exact representation/ABI requires approval.
+Failed opens leave the resource valid and closed. Opening an already open
+resource returns `FileUnsupportedOperation` without replacing its handle.
 
 ## Ownership
 
-The resource is not a copyable value. Reject:
+The resource is not copyable. DO020 rejects:
 
-- implicit/by-value copy or ownership transfer;
-- resource structure fields/fixed arrays/dynamic arrays;
-- heap allocation/copy/fill through memory APIs;
-- unapproved resource returns;
-- resource-address escapes beyond valid lifetime;
-- descriptor duplication through aliases that create two closers.
+- resource assignment and declaration copies;
+- by-value resource parameters and returns;
+- structures, fixed arrays and dynamic arrays containing resources;
+- structures, fixed arrays and dynamic arrays containing `Pointer<File>`;
+- nested `Pointer<Pointer<File>>` and arbitrary resource-pointer aliases;
+- raw memory operations over resource storage;
+- integer/pointer conversions and arbitrary construction.
 
-Creation (`FileOpen`) may initialize a resource without an observable duplicate.
-Non-owning access is proposed through a restricted typed reference
-(`Pointeur<Fichier>` / `Pointer<File>`) for approved operations; whether
-user-defined functions may receive it remains pending. Queries must not copy
-ownership.
+`Pointer<File>` is the approved non-owning access form for local calls and
+cross-module function parameters. A function cannot return a resource pointer;
+lifetime escape is rejected. Closing through a valid pointer resets the same
+resource variable, so later operations return `FileUnsupportedOperation`.
 
-## Empty/reset and null
+## Modes and state
 
-A reset descriptor has identity 0, length-like fields zero and no native handle.
-Repeated `FileClose(PointerAddress(resource))` on a valid reset descriptor is a
-no-op. Failed open returns an empty/failed result according to the approved
-error contract. Whether `resource == null` is legal is **pending**: the existing
-`null` model is pointer-only, so extending it to a value resource requires
-focused approval. Do not silently add it.
-
-## Closure
-
-`FileClose(PointerAddress(report))` must validate identity, close exactly the
-recorded native resource, record close failure, reset the descriptor, and avoid
-closing a reused native handle. Ambiguous close results are not blindly retried.
-Repeated close of a reset descriptor is a no-op; stale descriptor pointers are
-not resurrected.
+Implemented mode values are `ReadMode`/`ModeLecture` (1),
+`WriteMode`/`ModeEcriture` (2) and `AppendMode`/`ModeAjout` (3). Read opens an
+existing file; write creates/truncates on open; append uses native append.
+`FileWrite` rejects a read-mode resource. The native runtime validates the mode
+independently of the compiler.
 
 ## Registry
 
-Proposed open-addressed/resource registry separate from the memory registry:
-identity, native handle/slot, mode, state, generation, open source location.
-Preparation/reservation occurs before publishing/opening when possible; failed
-publication closes the native handle. Debug leak reports include identity,
-source location and mode, avoiding full paths/content. Mandatory validation
-remains in release. Exact capacity, identity bits and exhaustion policy are
-pending approval.
+The registry stores generation, state, mode, native handle and opening source
+location. It grows geometrically, reuses empty slots, retires exhausted
+generations and rejects stale identities. Registration is reserved before a
+destructive native open; a registry failure therefore avoids avoidable file
+creation/truncation. If commit fails after native acquisition, the handle is
+closed and the reservation released, but an operating-system truncation that
+already happened cannot be rolled back.
+
+Debug builds register an `atexit` leak report with resource identity, source
+location, mode and state. Native handles are never printed. Release builds do
+not emit leak diagnostics. Process termination is not explicit closure.
+
+## Close failure
+
+On close failure the registry entry is released and the E resource reset. The
+failed native handle is not retried or left available for ordinary use. The
+caller receives `FileCloseError`; repeated close of the now-reset resource is a
+successful no-op.
+
+## Security boundary
+
+Resources are not a sandbox. Runtime paths follow OS permissions; no project-root
+confinement, allow-list, symlink protection, TOCTOU protection or atomic
+replacement is claimed. See `FILE_LIBRARY.md` for path, mode and query semantics.
 
 ## Deferred
 
-Read/Eof destination ownership, callbacks, locking, seeking, atomic replace,
-durability, directory management, external native file handles and public ABI
-exposure.
+Public reading, `FileEnd`, dynamic string results, binary APIs, seeking, locking,
+durability, deletion/renaming, directory management, FFI exposure and a stable
+external resource ABI remain deferred.

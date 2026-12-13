@@ -1,68 +1,76 @@
-# File Error Contract Proposal
+# File Error Contract
 
-**Status:** Proposed only. The implemented `ecrire`/`write` boolean helper uses
-false for recoverable expected failures and does not expose causes.
+**Status:** DO020 adopts the restricted typed-status architecture (alternative
+B); implementation follows in Gates C–E. The beginner path helper remains
+boolean. This document records the accepted model and the alternatives that
+were not adopted.
 
-## Alternatives
+## Accepted model
 
-### A — Boolean plus explicit error output
+Advanced operations return one restricted `FileStatus` value:
 
-```c
-/* Proposed */
-function boolean FileWrite(File file, string text, Pointer<FileError> error);
+```text
+FileStatus status = FileOpen(PointerAddress(file), "report.txt", WriteMode);
+if (status != FileSuccess) { ... }
 ```
 
-Advantages: preserves simple success test and exposes detail. Risks: output
-parameter ownership/nullness, extra syntax, partial progress.
+The status vocabulary is bounded and bilingual. It does not expose `errno` or
+`GetLastError()` values. Statuses compare with `==`/`!=` only and are read-only
+constants. No exceptions, general `Result<T>`, global last-error or truthy
+integer status exists.
 
-### B — Typed status return
+## Statuses
 
-```c
-/* Proposed */
-function FileStatus FileWrite(File file, string text);
-```
+| French | English | Meaning |
+|---|---|---|
+| `FichierSucces` | `FileSuccess` | operation completed |
+| `FichierCheminInvalide` | `FileInvalidPath` | invalid/empty/oversized/native-unrepresentable path |
+| `FichierIntrouvable` | `FileNotFound` | confirmed missing path |
+| `FichierAccesRefuse` | `FileAccessDenied` | permission, sharing or read-only failure |
+| `FichierRessourcesInsuffisantes` | `FileResourceExhausted` | registry/memory/handle exhaustion |
+| `FichierErreurES` | `FileIOError` | native read/write/query failure or unknown fallback |
+| `FichierErreurFermeture` | `FileCloseError` | native close failed |
+| `FichierOperationNonSupportee` | `FileUnsupportedOperation` | wrong mode/state, stale/corrupt identity, null output, unsupported operation |
+| `FichierTypeInvalide` | `FileInvalidKind` | nonregular object for a size/resource operation |
+| `FichierTailleDepassee` | `FileSizeOverflow` | byte count does not fit signed 64-bit `long` |
 
-Advantages: single stable value, bilingual status constants, easy nesting.
-Risks: new restricted status type, callers may ignore status, status-to-boolean
-conversion policy.
+`FileInvalidPath` is used for malformed user paths; `FileNotFound` is reserved
+for a confirmed absent target. A permission failure is not reported as missing.
 
-### C — Resource/context status query
+## Recoverable failures
 
-```c
-/* Proposed */
-define boolean ok = FileWrite(file, text);
-define FileStatus status = FileStatus(file);
-```
+Missing targets/parents, permissions, invalid user paths, resource exhaustion,
+partial writes, disk/write failures and native close failures return a status.
+The program remains in control and can retry, report or close.
 
-Advantages: retains boolean signatures. Risks: threading/reentrancy, nested
-operations and global-last-error confusion. This alternative is not recommended
-unless resource-scoped and explicitly documented.
+## Controlled unsupported cases
 
-## Evaluation criteria
+Null output pointers, null/corrupted/stale resource identities, opening an
+already open resource, writing through a read-mode resource and unsupported
+resource aliases return `FileUnsupportedOperation` in DO020. They are not fatal
+runtime diagnostics. Compile-time diagnostics reject the corresponding invalid E
+constructs where possible.
 
-Error lifetime, threading, nested calls, cleanup failures, partial progress,
-EOF vs zero-byte success, missing files, permissions, invalid/native paths,
-portability of native codes, bilingual rendering and interaction with path-based
-writing.
+## Partial progress
 
-## Recommended direction (pending)
+`FileWrite` initializes the output `long` to zero and updates it only after
+confirmed native progress. On partial failure the completed byte count remains
+valid and does not exceed the requested byte length. Close failure cannot turn a
+failed write into success. No rollback is promised.
 
-Prefer a restricted typed status value (B) plus explicit progress/error output
-only where partial progress matters. Do not introduce exceptions or general
-`Result<T>`. Path helper remains boolean. The decision package must approve the
-status type/names and whether wrong-mode operations are recoverable or
-diagnostic.
+## Native mapping
 
-## Classification
+One documented mapping converts native errors into the statuses above. Unknown
+native errors fall back to `FileIOError`. POSIX and Windows mappings are listed
+in `FILE_API_CONTRACT_DO020.md`; numeric native codes are not public API.
 
-Recoverable expected failures: missing file, permission denied, invalid path,
-unavailable resource, resource exhaustion, disk full, native read/write/close
-failure, unrepresentable size. Controlled diagnostics: invalid identity,
-corrupted/reset descriptor misuse, ownership duplication, registry invariant
-failure, and wrong mode according to the final contract.
+## Alternatives not adopted
 
-## Cleanup and partial progress
+- Boolean plus explicit error output: rejected because it adds another output
+  parameter and ambiguous ownership for advanced operations.
+- Resource-scoped last-error query: rejected because of nested-call and threading
+  ambiguity.
+- General `Result<T>`/exceptions: rejected as an unapproved language feature.
 
-If write fails after partial progress, retain/report the completed byte count or
-a status distinguishing partial from total failure. If close also fails, the
-overall operation must not become success. No rollback is promised.
+## Deferred
+
