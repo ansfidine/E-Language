@@ -310,9 +310,18 @@ pub fn compile(
                 for library in native.libraries {
                     if Path::new(library).extension().is_some() {
                         command.arg(library);
-                    } else {
-                        command.arg(format!("{library}.lib"));
+                        continue;
                     }
+                    let file_name = format!("{library}.lib");
+                    let resolved = native
+                        .library_dirs
+                        .iter()
+                        .map(|directory| directory.join(&file_name))
+                        .find(|candidate| candidate.is_file());
+                    match resolved {
+                        Some(path) => command.arg(path),
+                        None => command.arg(file_name),
+                    };
                 }
             }
             // The Microsoft C runtime provides the math symbols used by the
