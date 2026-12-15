@@ -41,10 +41,20 @@ impl Drop for TempDir {
     }
 }
 
-fn native_available() -> bool {
-    let value = env::var("EC_CC")
+fn native_compiler() -> String {
+    env::var("EC_CC")
         .or_else(|_| env::var("CC"))
-        .unwrap_or_else(|_| "cc".to_string());
+        .unwrap_or_else(|_| {
+            if cfg!(windows) {
+                "cl".to_string()
+            } else {
+                "cc".to_string()
+            }
+        })
+}
+
+fn native_available() -> bool {
+    let value = native_compiler();
     if value.trim().is_empty() {
         return false;
     }
@@ -305,9 +315,7 @@ fn native_static_library_links_and_runs() {
         "native.c",
         "#include \"native.h\"\nint32_t doubler(int32_t value) { return value * 2; }\n",
     );
-    let compiler = env::var("EC_CC")
-        .or_else(|_| env::var("CC"))
-        .unwrap_or_else(|_| "cc".to_string());
+    let compiler = native_compiler();
     let name = Path::new(&compiler)
         .file_name()
         .and_then(|name| name.to_str())

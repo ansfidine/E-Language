@@ -14,7 +14,13 @@ fn repo_root() -> PathBuf {
 fn native_available() -> bool {
     let value = env::var("EC_CC")
         .or_else(|_| env::var("CC"))
-        .unwrap_or_else(|_| "cc".to_string());
+        .unwrap_or_else(|_| {
+            if cfg!(windows) {
+                "cl".to_string()
+            } else {
+                "cc".to_string()
+            }
+        });
     if value.trim().is_empty() {
         return false;
     }
