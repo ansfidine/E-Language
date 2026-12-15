@@ -350,20 +350,18 @@ fn native_static_library_links_and_runs() {
     }
     let build = temp
         .command()
-        .args([
-            "build",
-            "main.e",
-            "--native-header",
-            "native.h",
-            "--native-include",
-            ".",
-            "--native-library",
-            "doubler",
-            "--native-library-path",
-            ".",
-            "-o",
-            "program",
-        ])
+        .arg("build")
+        .arg("main.e")
+        .arg("--native-header")
+        .arg("native.h")
+        .arg("--native-include")
+        .arg(".")
+        .arg("--native-library")
+        .arg("doubler")
+        .arg("--native-library-path")
+        .arg(&temp.path)
+        .arg("-o")
+        .arg("program")
         .output()
         .expect("build");
     assert!(

@@ -150,7 +150,8 @@ pub fn build(
     diagnostic_locale: Locale,
     native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
-    validate_native_options(native, true)?;
+    let native = normalize_native_options(native);
+    validate_native_options(&native, true)?;
     let checked = analyze_path(path, diagnostic_locale)?;
     let executable = normalize_executable(output.unwrap_or_else(|| default_output(path)));
     let source = Path::new(path);
@@ -188,7 +189,7 @@ pub fn build(
         profile.is_debug(),
         layout.staging.path(),
         &generated.link_libraries,
-        &native_link_inputs(native),
+        &native_link_inputs(&native),
     )
     .map_err(native_failure)?;
     verify_native_artifact(&layout.executable_path)?;
@@ -207,7 +208,8 @@ pub fn run(
     diagnostic_locale: Locale,
     native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
-    validate_native_options(native, true)?;
+    let native = normalize_native_options(native);
+    validate_native_options(&native, true)?;
     let checked = analyze_path(path, diagnostic_locale)?;
     let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
@@ -233,7 +235,7 @@ pub fn run(
         profile.is_debug(),
         temp.path(),
         &generated.link_libraries,
-        &native_link_inputs(native),
+        &native_link_inputs(&native),
     )
     .map_err(native_failure)?;
     verify_native_artifact(&executable)?;
@@ -254,7 +256,8 @@ pub fn translate(
     diagnostic_locale: Locale,
     native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
-    validate_native_options(native, false)?;
+    let native = normalize_native_options(native);
+    validate_native_options(&native, false)?;
     let checked = analyze_path(path, diagnostic_locale)?;
     let generated = generate_for(&checked, &native.headers)?;
     match output {
@@ -337,6 +340,38 @@ fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<Generate
         native_headers: &native_headers,
     })
     .map_err(|error| backend_failure(error.code, error.message))
+}
+
+fn absolute_user_path(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|directory| directory.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    }
+}
+
+fn normalize_native_options(native: &NativeOptions) -> NativeOptions {
+    NativeOptions {
+        sources: native
+            .sources
+            .iter()
+            .map(|path| absolute_user_path(path))
+            .collect(),
+        headers: native.headers.clone(),
+        include_dirs: native
+            .include_dirs
+            .iter()
+            .map(|path| absolute_user_path(path))
+            .collect(),
+        libraries: native.libraries.clone(),
+        library_dirs: native
+            .library_dirs
+            .iter()
+            .map(|path| absolute_user_path(path))
+            .collect(),
+    }
 }
 
 fn validate_native_options(native: &NativeOptions, allow_link: bool) -> Result<(), Failure> {
