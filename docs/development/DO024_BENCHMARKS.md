@@ -1,7 +1,9 @@
 # DO024 — Controlled Benchmark Evidence (A7)
 
 **Date:** 2026-12-15
-**Evidence commit:** `c6ce1b3` (CI `49485586974`, Ubuntu/macOS/Windows green)
+**Stage A/B evidence commit:** `c6ce1b3` (CI `49485586974`, Ubuntu/macOS/Windows green)
+**Native-call evidence:** scalar interoperability at verified head `719b442`
+(CI `49584584637`, Ubuntu/macOS/Windows green)
 **Branch:** `feature/do024-c-interoperability`
 **Local environment:** macOS Darwin 27.0.0 arm64, Apple clang 21.0.0,
 Rust 1.100.1. Measurements are local indicators, not cross-platform guarantees.
@@ -103,5 +105,6 @@ direct C 33,432 bytes.
 
 Warm local page cache, release native builds, median of five runs, process
 startup included. Raw C comparisons use the same compiler and optimization
-settings but omit E validation. Cross-platform throughput, cold-cache behavior
-and native interoperability call overhead remain subjects for Gate H.
+settings but omit E validation. Cross-platform throughput and cold-cache
+behavior remain local indicators; native-call overhead is measured above and
+integrated in Gate H.

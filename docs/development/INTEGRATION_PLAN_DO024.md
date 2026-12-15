@@ -10,7 +10,7 @@
 | F | Native build/linking | Gate C approval | Implemented |
 | G | Bilingual references/documentation | Gate C approval | Implemented |
 | H | Cross-platform verification/benchmarks | Approved contracts only | Implemented |
-| I | Final report | Independent review | In preparation |
+| I | Final report | Independent review | Prepared |
 
 Stage A/B, the approved scalar ABI, native source/static-library linking and
 bilingual/mixed/C17 references are implemented. Gate H verification is recorded;

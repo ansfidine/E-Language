@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-15
 **Branch:** `feature/do024-c-interoperability`
-**Baseline:** `a7f852089cb16bd56a46e034f4e238d3e9f911ab`
+**Baseline:** `a7f852089cb16bd56a46e034f4e238d3e9f911ab`  
+**Verified head:** `719b442` (CI `49584584637`)
 **Local environment:** macOS Darwin 27.0.0 arm64, Apple clang 21.0.0,
 Rust 1.100.1, Cargo 1.100.1.
 
@@ -71,10 +72,12 @@ Controlled results are in `DO024_BENCHMARKS.md`:
 
 ## Exact-commit CI
 
-The Stage A/B + Gate C package commit is `c6ce1b3` with CI `49485586974`.
-The final interoperability implementation and report commit CI evidence is
-recorded separately in the delivery note and final report. All expected jobs are
-Ubuntu, macOS and Windows quality.
+Stage A/B + Gate C package: `c6ce1b3`, CI `49485586974`. Stage A/B evidence:
+`8b15f43`, CI `49486138405`. Native implementation: `b95d92f`; platform
+corrections `e7c9cf7`, `1afe587`, `c7fb586`, `83351cd`, `4bd3875`, `3796e55`;
+final verified head `719b442`, CI `49584584637`. All expected jobs are Ubuntu,
+macOS and Windows quality, and all are green at the verified head. The report
+commit CI is recorded in the delivery note after the report commit.
 
 ## Acceptance
 
@@ -85,4 +88,4 @@ Ubuntu, macOS and Windows quality.
 - [x] Header/source/static-library linking and controlled failures tested.
 - [x] Evaluation order and side effects preserved.
 - [x] Sanitizers, fmt, clippy, tests and build pass.
-- [x] Exact-commit tri-platform CI required for final review.
+- [x] Exact-commit tri-platform CI green at `719b442` (`49584584637`).

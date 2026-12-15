@@ -160,7 +160,7 @@ explicitly reconciled.
 |---|---|
 | Pointer reassignment correction | ADR-122, semantic tests |
 | Nested forwarding | recursive normalization tests |
-| Signed-zero correction | Gate C package, awaiting approval |
+| Signed-zero correction | Gate C approved; runtime/tests/fixtures implemented |
 | Selective math runtime | ADR-123, codegen tests, sizes above |
 | Numerical fixtures | generator and TSV under `tests/research/` |
 | Documentation headers | contract examples and manifest |

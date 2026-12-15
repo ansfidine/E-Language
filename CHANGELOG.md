@@ -42,8 +42,10 @@ Milestone numbers refer to the Master Development Specification v1.0.
 
 - 678 tests pass locally; formatting, clippy, build and sanitizers pass.
 - Native C interoperability is implemented under the approved Gate C contract.
-- Gate H records exact-commit CI, native compiler/linking evidence, negative
-  tests and native-call/runtime benchmarks.
+- Gate H records exact-commit CI `49584584637` at `719b442`, green on Ubuntu,
+  macOS and Windows, plus native compiler/linking evidence, negative tests and
+  native-call/runtime benchmarks.
+- Gate I technical report prepared for independent review.
 
 ## [Unreleased] — Development Order 023 (runtime safety and mathematics)
 

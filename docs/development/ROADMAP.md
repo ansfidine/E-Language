@@ -66,7 +66,7 @@ adjusted through project governance.
 | DO021 | DO020 ratification/eight audit corrections, `elib.string` owned dynamic UTF-8 strings, checked capacity/allocation, comparison, direct display, beginner/borrowed architecture | **Implemented and locally verified**; 636 tests; DO021 gate/report CI evidence recorded in the DO021 technical report; borrowed views, public reading and standard input remain deferred (Development Order 021) |
 | DO022 | Eight DO021 audit corrections, approved UTF-8 file reading/EOF, beginner path reading, standard-input lines and non-owning dynamic-text writing sources | **Gates A/C/E/G/H/I implemented; independent review pending**; 652 tests (Development Order 022) |
 | DO023 | Runtime safety stabilization, writable-pointer provenance, lossless read recovery, Windows byte input, checked native conversions and mathematical standard library | **Gates A–I implemented; independent review pending**; 663 tests (Development Order 023) |
-| DO024 | Eight DO023 audit corrections, runtime safety/performance consolidation, scalar native C interoperability architecture | **Gates A–H implemented; Gate I report pending**; 678 tests (Development Order 024) |
+| DO024 | Eight DO023 audit corrections, runtime safety/performance consolidation, scalar native C interoperability architecture | **Gates A–H verified (CI `49584584637`); Gate I report prepared**; 678 tests (Development Order 024) |
 
 **Deliverable:** v0.1.0 — both French and English reference programs compile and
 execute natively (acceptance criterion). Hello World, arithmetic/Prelude,

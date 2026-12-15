@@ -486,15 +486,19 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
 unions/enums/aliases, borrowed text views, runtime string concatenation,
-native C interoperability (proposed), pointer-form writer sources, package management and dependency
+native pointers/strings/callbacks/variadics and general FFI, pointer-form
+writer sources, package management and dependency
 downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general
 pointer-lifetime analysis, overloads, general user generics, debugger and
 package manager. Project-local `.eh` modules, public header structures,
 restricted `DynamicArray<T>` collections, extended typed memory operations and
-validated ELib module metadata **are** implemented. Native C interoperability
-remains a proposal. Path-based file writing, explicit native file resources,
+validated ELib module metadata **are** implemented. Scalar native C
+interoperability (`extern "C"`/`externe "C"`, fixed-width ABI, aliases,
+trusted headers and explicit native linking) **is** implemented under the
+approved DO024 contract; pointers, strings, callbacks, variadics, aggregates
+and ownership transfer remain deferred. Path-based file writing, explicit native file resources,
 public file reading, standard input, owned dynamic strings and non-owning
 dynamic-text writing sources and the mathematical standard library are
 implemented. Borrowed views, pointer-form writer sources, numeric text

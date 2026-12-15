@@ -265,7 +265,8 @@ unit. Documentation entries: 63; C17 reference programs: 33.
   width ABI mapping, symbol aliases, trusted header verification, native source
   and static-library linking, impure call semantics, and bilingual/mixed/C17
   references.
-- Gate H verification/benchmarks and Gate I report remain.
+- Gate H verification/benchmarks completed; Gate I report prepared for
+  independent review.
 
 ### DO023 — Runtime safety stabilization and mathematics (in progress, 2026-12-14)
 
