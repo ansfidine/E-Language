@@ -307,9 +307,14 @@ fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<Generate
     let native_headers: Vec<String> = native_headers
         .iter()
         .map(|header| {
-            fs::canonicalize(header)
+            let absolute = std::path::absolute(header)
                 .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| header.clone())
+                .unwrap_or_else(|_| header.clone());
+            let mut normalized = absolute.replace('\\', "/");
+            if let Some(stripped) = normalized.strip_prefix("//?/") {
+                normalized = stripped.to_string();
+            }
+            normalized
         })
         .collect();
     let prelude = PreludeProgram::load().map_err(|error| Failure {
