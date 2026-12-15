@@ -3231,6 +3231,15 @@ EC_RUNTIME_FN ec_math_status ec_math_try_pow(float base, float exponent,
         return EC_MATH_STATUS_INVALID;
     }
     if (base == 0.0f && exponent < 0.0f) return EC_MATH_STATUS_POLE;
+    if (base == 0.0f && exponent > 0.0f) {
+        float zero = 0.0f;
+        if (signbit(base) && exponent == truncf(exponent) &&
+            fmodf(exponent, 2.0f) != 0.0f) {
+            zero = -0.0f;
+        }
+        *out = zero;
+        return EC_MATH_STATUS_SUCCESS;
+    }
     if (base < 0.0f && exponent != truncf(exponent)) {
         return EC_MATH_STATUS_DOMAIN;
     }

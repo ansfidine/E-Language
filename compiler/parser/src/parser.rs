@@ -18,9 +18,10 @@
 
 use ec_ast::{
     ArrayDimension, AssignStmt, AssignTarget, BinaryOp, Block, BreakStmt, ContinueStmt, DefineStmt,
-    DisplayStmt, DoWhileStmt, ElseBranch, Expr, FieldDecl, ForInitializer, ForStmt, FunctionDecl,
-    IfStmt, IncludeDecl, Item, LoopCounterDecl, NamedField, Param, Program, PrototypeDecl,
-    ReturnStmt, SimplifiedLoopStmt, Stmt, StructDecl, TypeKind, TypeRef, UnaryOp, WhileStmt,
+    DisplayStmt, DoWhileStmt, ElseBranch, Expr, ExternalBlock, ExternalFunctionDecl, FieldDecl,
+    ForInitializer, ForStmt, FunctionDecl, IfStmt, IncludeDecl, Item, LoopCounterDecl, NamedField,
+    Param, Program, PrototypeDecl, ReturnStmt, SimplifiedLoopStmt, Stmt, StructDecl, TypeKind,
+    TypeRef, UnaryOp, WhileStmt,
 };
 use ec_diagnostics::{Diagnostics, Locale, Span};
 use ec_lexer::{keywords, ContextualIdentity, LanguageMode, Token, TokenKind};
@@ -328,6 +329,11 @@ impl<'s> Parser<'s> {
                     self.items.push(Item::Struct(declaration));
                 }
             }
+            TokenKind::Identifier if self.external_block_ahead() => {
+                if let Some(block) = self.parse_external_block() {
+                    self.items.push(Item::ExternalBlock(block));
+                }
+            }
             TokenKind::Function => {
                 if let Some(item) = self.parse_function() {
                     self.items.push(item);
@@ -357,6 +363,139 @@ impl<'s> Parser<'s> {
                 self.synchronize_item();
             }
         }
+    }
+
+    fn external_block_ahead(&self) -> bool {
+        let external = match self.language {
+            LanguageMode::French => "externe",
+            LanguageMode::English => "extern",
+        };
+        self.peek()
+            .filter(|token| token.kind == TokenKind::Identifier)
+            .map(|token| self.text(token.span) == external)
+            .unwrap_or(false)
+            && matches!(self.peek_kind_at(1), Some(TokenKind::StringLiteral { .. }))
+    }
+
+    fn parse_external_block(&mut self) -> Option<ExternalBlock> {
+        let start = self.bump()?.span;
+        let abi_span = self.peek_span();
+        let abi = match self.peek().map(|token| token.kind.clone()) {
+            Some(TokenKind::StringLiteral { value }) => {
+                self.bump();
+                value
+            }
+            _ => {
+                let found = self.describe_here();
+                self.report(ParserMessage::ExternalAbiInvalid { found }, abi_span);
+                self.synchronize_item();
+                return None;
+            }
+        };
+        if abi != "C" {
+            self.report(
+                ParserMessage::ExternalAbiInvalid {
+                    found: format!("\"{abi}\""),
+                },
+                abi_span,
+            );
+        }
+        self.expect(TokenKind::OpenBrace, ExpectedWhat::OpenBrace)?;
+        let mut functions = Vec::new();
+        while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
+            if !self.check(&TokenKind::Function) {
+                let found = self.describe_here();
+                let span = self.peek_span();
+                self.report(ParserMessage::ExternalFunctionExpected { found }, span);
+                while !self.at_end() && !self.check(&TokenKind::CloseBrace) {
+                    self.bump();
+                }
+                break;
+            }
+            let function_start = self.bump()?.span;
+            let return_type = self.parse_type()?;
+            if self.check(&TokenKind::OpenBracket) {
+                let found = "array return type".to_string();
+                self.report(
+                    ParserMessage::ExternalAbiInvalid { found },
+                    self.peek_span(),
+                );
+                self.synchronize_item();
+                return None;
+            }
+            let (name, name_span) = self.expect_identifier(ExpectedWhat::FunctionName)?;
+            if !self.check(&TokenKind::OpenParen) {
+                let found = self.describe_here();
+                let span = self.peek_span();
+                self.report(
+                    ParserMessage::ExternalAbiInvalid {
+                        found: format!("expected `(`, found {found}"),
+                    },
+                    span,
+                );
+                self.synchronize_item();
+                return None;
+            }
+            self.bump();
+            let Some(params) = self.parse_params() else {
+                self.synchronize_item();
+                return None;
+            };
+            let alias_word = match self.language {
+                LanguageMode::French => "symbole",
+                LanguageMode::English => "symbol",
+            };
+            let mut native_symbol = None;
+            let mut native_symbol_span = None;
+            if self
+                .peek()
+                .filter(|token| token.kind == TokenKind::Identifier)
+                .map(|token| self.text(token.span) == alias_word)
+                .unwrap_or(false)
+            {
+                self.bump();
+                let span = self.peek_span();
+                match self.peek().map(|token| token.kind.clone()) {
+                    Some(TokenKind::StringLiteral { value }) => {
+                        self.bump();
+                        native_symbol = Some(value);
+                        native_symbol_span = Some(span);
+                    }
+                    _ => {
+                        let found = self.describe_here();
+                        self.report(ParserMessage::ExternalAliasStringExpected { found }, span);
+                        self.synchronize_item();
+                        return None;
+                    }
+                }
+            }
+            if self.check(&TokenKind::OpenBrace) {
+                self.report(ParserMessage::ExternalBodyNotAllowed, self.peek_span());
+                let _ = self.parse_block();
+                continue;
+            }
+            let semicolon = self.expect(TokenKind::Semicolon, ExpectedWhat::Semicolon)?;
+            let span = Span::new(function_start.start, semicolon.span.end);
+            functions.push(ExternalFunctionDecl {
+                name,
+                name_span,
+                params,
+                return_type,
+                native_symbol,
+                native_symbol_span,
+                span,
+            });
+        }
+        let close = self.expect(TokenKind::CloseBrace, ExpectedWhat::CloseBrace)?;
+        if self.check(&TokenKind::Semicolon) {
+            self.bump();
+        }
+        Some(ExternalBlock {
+            abi,
+            abi_span,
+            functions,
+            span: Span::new(start.start, close.span.end),
+        })
     }
 
     fn parse_struct(&mut self) -> Option<StructDecl> {
@@ -1870,6 +2009,56 @@ function main(integer argumentC, string argumentV[]) {
         assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
         let canonical = output.program.canonical();
         assert!(canonical.contains("(function add (params (param a integer) (param args (array string))) (returns integer)"));
+    }
+
+    #[test]
+    fn external_declarations_parse_bilingually_with_aliases() {
+        let english = parse_source(
+            "@lang en;\nextern \"C\" {\n    function integer doubler(integer value);\n    function long addLong(long left, long right) symbol \"native_add\";\n    function void notify(integer value);\n}\n",
+        );
+        assert!(english.diagnostics.is_empty(), "{:?}", english.diagnostics);
+        let canonical = english.program.canonical();
+        assert!(canonical.contains("(extern \"C\""));
+        assert!(canonical.contains(
+            "(external-function doubler (params (param value integer)) (returns integer))"
+        ));
+        assert!(canonical.contains("(external-function addLong (params (param left long) (param right long)) (returns long) (symbol \"native_add\"))"));
+        assert!(canonical
+            .contains("(external-function notify (params (param value integer)) (returns void))"));
+
+        let french = parse_source(
+            "@lang fr;\nexterne \"C\" {\n    fonction entier doubler(entier valeur);\n    fonction long ajouterLong(long gauche, long droite) symbole \"native_add\";\n    fonction vide notifier(long valeur);\n}\n",
+        );
+        assert!(french.diagnostics.is_empty(), "{:?}", french.diagnostics);
+        assert!(french.program.canonical().contains("(extern \"C\""));
+        assert!(french
+            .program
+            .canonical()
+            .contains("(symbol \"native_add\")"));
+    }
+
+    #[test]
+    fn external_declarations_reject_bodies_and_invalid_abi_or_alias() {
+        let body = parse_source(
+            "@lang en;\nextern \"C\" { function integer f(integer x) { return x; } }\n",
+        );
+        assert!(codes(&body).contains(&"E-P0116"), "{:?}", body.diagnostics);
+
+        let wrong_abi =
+            parse_source("@lang en;\nextern \"C++\" { function integer f(integer x); }\n");
+        assert!(
+            codes(&wrong_abi).contains(&"E-P0114"),
+            "{:?}",
+            wrong_abi.diagnostics
+        );
+
+        let alias =
+            parse_source("@lang en;\nextern \"C\" { function integer f(integer x) symbol 1; }\n");
+        assert!(
+            codes(&alias).contains(&"E-P0117"),
+            "{:?}",
+            alias.diagnostics
+        );
     }
 
     #[test]

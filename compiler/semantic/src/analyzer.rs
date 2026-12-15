@@ -205,6 +205,8 @@ struct FunctionDeclInfo {
     defined: bool,
     name_span: Span,
     source_index: usize,
+    external: bool,
+    native_symbol: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -277,6 +279,8 @@ struct Analyzer {
     current_parameter_addresses: HashSet<SymbolId>,
     uses_math_core: bool,
     uses_math_decimal: bool,
+    external_native_symbols: HashMap<String, (FunctionSignature, SymbolId)>,
+    external_functions: Vec<crate::hir::HirExternalFunction>,
 }
 
 impl Analyzer {
@@ -339,6 +343,8 @@ impl Analyzer {
             current_parameter_addresses: HashSet::new(),
             uses_math_core: false,
             uses_math_decimal: false,
+            external_native_symbols: HashMap::new(),
+            external_functions: Vec::new(),
         }
     }
 
@@ -459,6 +465,7 @@ impl Analyzer {
                 includes: self.includes,
                 modules: self.modules,
                 functions: self.functions,
+                external_functions: self.external_functions,
                 math_core: self.uses_math_core,
                 math_decimal: self.uses_math_decimal,
             },
@@ -865,6 +872,7 @@ impl Analyzer {
                     );
                 }
                 ast::Item::Include(_) => {}
+                ast::Item::ExternalBlock(block) => self.declare_external_block(block),
             }
         }
     }
@@ -928,8 +936,194 @@ impl Analyzer {
                     }
                 }
                 ast::Item::Struct(_) | ast::Item::Include(_) => {}
+                ast::Item::ExternalBlock(block) => self.declare_external_block(block),
             }
         }
+    }
+
+    fn declare_external_block(&mut self, block: &ast::ExternalBlock) {
+        if block.abi != "C" {
+            return;
+        }
+        if block.functions.is_empty() {
+            self.report(SemanticMessage::EmptyExternalBlock, block.span);
+            return;
+        }
+        for function in &block.functions {
+            self.declare_external_function(function);
+        }
+    }
+
+    fn declare_external_function(&mut self, function: &ast::ExternalFunctionDecl) {
+        if !function
+            .params
+            .iter()
+            .all(|param| !param.is_array && param.array_dimensions.is_empty())
+        {
+            self.report(
+                SemanticMessage::UnsupportedExternalAbiType {
+                    type_name: "array parameter".to_string(),
+                },
+                function.name_span,
+            );
+            return;
+        }
+        let return_type = match self.lower_external_type(&function.return_type) {
+            Some(ty) => ty,
+            None => return,
+        };
+        let mut param_types = Vec::with_capacity(function.params.len());
+        for param in &function.params {
+            let Some(ty) = self.lower_external_type(&param.ty) else {
+                return;
+            };
+            param_types.push(ty);
+        }
+        let signature = FunctionSignature {
+            params: param_types,
+            return_type,
+        };
+        let native_symbol = function
+            .native_symbol
+            .clone()
+            .unwrap_or_else(|| function.name.clone());
+        if !valid_native_symbol(&native_symbol) {
+            self.report(
+                SemanticMessage::InvalidNativeSymbol {
+                    name: native_symbol,
+                },
+                function.native_symbol_span.unwrap_or(function.name_span),
+            );
+            return;
+        }
+        let key = (self.current_module.clone(), function.name.clone());
+        if let Some(info) = self.function_declarations.get(&key).cloned() {
+            if info.external
+                && info.signature == signature
+                && info.native_symbol.as_deref() == Some(native_symbol.as_str())
+            {
+                return;
+            }
+            self.report(
+                SemanticMessage::DuplicateExternalDeclaration {
+                    name: function.name.clone(),
+                },
+                function.name_span,
+            );
+            return;
+        }
+        if let Some((existing, _)) = self.external_native_symbols.get(&native_symbol).cloned() {
+            if existing != signature {
+                self.report(
+                    SemanticMessage::ConflictingExternalDeclaration {
+                        name: native_symbol,
+                    },
+                    function.name_span,
+                );
+                return;
+            }
+        }
+        let symbol = match self.symbols.declare(
+            self.module_scope,
+            &function.name,
+            SymbolKind::ExternalFunction,
+            function.name_span,
+            None,
+        ) {
+            Ok(symbol) => symbol,
+            Err(existing) => {
+                if self
+                    .symbols
+                    .symbol(existing)
+                    .map(|symbol| symbol.kind == SymbolKind::ExternalFunction)
+                    .unwrap_or(false)
+                {
+                    existing
+                } else {
+                    self.report(
+                        SemanticMessage::DuplicateExternalDeclaration {
+                            name: function.name.clone(),
+                        },
+                        function.name_span,
+                    );
+                    return;
+                }
+            }
+        };
+        self.signatures.insert(symbol, signature.clone());
+        self.function_declarations.insert(
+            key,
+            FunctionDeclInfo {
+                symbol,
+                signature: signature.clone(),
+                public: true,
+                requires_definition: false,
+                defined: true,
+                name_span: function.name_span,
+                source_index: self.current_source,
+                external: true,
+                native_symbol: Some(native_symbol.clone()),
+            },
+        );
+        self.external_native_symbols
+            .insert(native_symbol.clone(), (signature.clone(), symbol));
+        let param_scope = self
+            .symbols
+            .new_scope(self.module_scope, ScopeKind::Function);
+        let mut params = Vec::with_capacity(function.params.len());
+        for (param, ty) in function.params.iter().zip(signature.params.iter().copied()) {
+            let param_symbol = self.declare_symbol(
+                param_scope,
+                &param.name,
+                SymbolKind::Parameter,
+                param.name_span,
+                Some(ty),
+            );
+            params.push(crate::hir::HirParam {
+                symbol: param_symbol,
+                name: param.name.clone(),
+                ty,
+                ty_span: param.ty.span,
+                is_array: false,
+                span: param.span,
+            });
+        }
+        if !self
+            .external_functions
+            .iter()
+            .any(|existing| existing.native_symbol == native_symbol)
+        {
+            self.external_functions
+                .push(crate::hir::HirExternalFunction {
+                    symbol,
+                    name: function.name.clone(),
+                    native_symbol,
+                    params,
+                    return_type,
+                    span: function.span,
+                    source_index: self.current_source,
+                });
+        }
+    }
+
+    fn lower_external_type(&mut self, syntax: &ast::TypeRef) -> Option<TypeId> {
+        let primitive = match syntax.kind {
+            ast::TypeKind::Integer => Primitive::Integer,
+            ast::TypeKind::Long => Primitive::Long,
+            ast::TypeKind::Decimal => Primitive::Decimal,
+            ast::TypeKind::Boolean => Primitive::Boolean,
+            ast::TypeKind::Void => Primitive::Void,
+            _ => {
+                self.report(
+                    SemanticMessage::UnsupportedExternalAbiType {
+                        type_name: external_type_label(&syntax.kind),
+                    },
+                    syntax.span,
+                );
+                return None;
+            }
+        };
+        Some(self.types.primitive(primitive))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1105,6 +1299,8 @@ impl Analyzer {
                 defined: false,
                 name_span,
                 source_index: self.current_source,
+                external: false,
+                native_symbol: None,
             },
         );
         if is_entry_point {
@@ -4133,7 +4329,10 @@ impl Analyzer {
                 scope,
             );
         }
-        if !matches!(kind, Some(SymbolKind::Function | SymbolKind::EntryPoint)) {
+        if !matches!(
+            kind,
+            Some(SymbolKind::Function | SymbolKind::ExternalFunction | SymbolKind::EntryPoint)
+        ) {
             self.report(
                 SemanticMessage::NotCallable {
                     name: callee.to_string(),
@@ -4158,6 +4357,23 @@ impl Analyzer {
             return self.error_expr(span);
         }
         let canonical = self.symbols.canonical_symbol(symbol);
+        if self
+            .symbols
+            .symbol(canonical)
+            .map(|symbol| symbol.kind == SymbolKind::ExternalFunction)
+            .unwrap_or(false)
+        {
+            let Some(signature) = self.signatures.get(&canonical).cloned() else {
+                self.report(
+                    SemanticMessage::NotCallable {
+                        name: callee.to_string(),
+                    },
+                    callee_span,
+                );
+                return self.error_expr(span);
+            };
+            return self.check_external_call(canonical, callee, &signature, args, span, scope);
+        }
         let Some(signature) = self.signatures.get(&canonical).cloned() else {
             self.report(
                 SemanticMessage::NotCallable {
@@ -4587,6 +4803,58 @@ impl Analyzer {
             return None;
         }
         Some(expression)
+    }
+
+    fn check_external_call(
+        &mut self,
+        symbol: SymbolId,
+        callee: &str,
+        signature: &FunctionSignature,
+        args: &[ast::Expr],
+        span: Span,
+        scope: ScopeId,
+    ) -> HirExpr {
+        if signature.params.len() != args.len() {
+            self.report(
+                SemanticMessage::IncorrectArgumentCount {
+                    function: callee.to_string(),
+                    expected: signature.params.len(),
+                    found: args.len(),
+                },
+                span,
+            );
+            for argument in args {
+                let _ = self.check_expr(argument, scope, None);
+            }
+            return self.error_expr(span);
+        }
+        let mut hir_args = Vec::with_capacity(args.len());
+        for (argument, expected) in args.iter().zip(signature.params.iter().copied()) {
+            let value = self.check_expr(argument, scope, Some(expected));
+            if self.types.is_error(value.ty) {
+                return self.error_expr(span);
+            }
+            if value.ty != expected {
+                self.report(
+                    SemanticMessage::IncompatibleTypes {
+                        found: self.type_name(value.ty),
+                        expected: self.type_name(expected),
+                        context: TypeContext::Argument,
+                    },
+                    argument.span(),
+                );
+                return self.error_expr(span);
+            }
+            hir_args.push(value);
+        }
+        HirExpr {
+            kind: HirExprKind::ExternalCall {
+                symbol,
+                args: hir_args,
+            },
+            ty: signature.return_type,
+            span,
+        }
     }
 
     fn check_math_operation(
@@ -6993,6 +7261,7 @@ impl Analyzer {
                 }
             }
             HirExprKind::Call { args, .. }
+            | HirExprKind::ExternalCall { args, .. }
             | HirExprKind::MathCall { args, .. }
             | HirExprKind::MathTryCall { args, .. } => {
                 for argument in args {
@@ -8850,6 +9119,20 @@ fn scan_expression_direct_effects(
                 );
             }
         }
+        HirExprKind::ExternalCall { args, .. } => {
+            summary.releases_heap = true;
+            summary.mutates_pointer_targets = true;
+            summary.mutates_collections = true;
+            for argument in args {
+                scan_expression_direct_effects(
+                    argument,
+                    summary,
+                    on_call,
+                    function_symbols,
+                    pure_symbols,
+                );
+            }
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => scan_expression_direct_effects(
             capacity,
             summary,
@@ -9124,6 +9407,7 @@ fn expression_may_release(
                 expression_may_release(argument, types, effects, symbols, prelude_scope)
             })
         }
+        HirExprKind::ExternalCall { .. } => true,
         HirExprKind::Call { symbol, args } => {
             let callee_effect =
                 symbol.and_then(|symbol| call_effect(symbol, effects, symbols, prelude_scope));
@@ -9287,6 +9571,32 @@ fn forwarded_parameter_symbol(expression: &HirExpr) -> Option<SymbolId> {
     }
 }
 
+fn valid_native_symbol(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first == '_' || first.is_ascii_alphabetic()) {
+        return false;
+    }
+    chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+}
+
+fn external_type_label(kind: &ast::TypeKind) -> String {
+    match kind {
+        ast::TypeKind::Integer => "integer",
+        ast::TypeKind::Long => "long",
+        ast::TypeKind::Decimal => "decimal",
+        ast::TypeKind::Boolean => "boolean",
+        ast::TypeKind::Void => "void",
+        ast::TypeKind::Pointer(_) => "pointer",
+        ast::TypeKind::Generic { .. } => "generic",
+        ast::TypeKind::Named(name) => return name.clone(),
+        _ => "unsupported native type",
+    }
+    .to_string()
+}
+
 fn is_float_literal_expr(expression: &ast::Expr) -> bool {
     match expression {
         ast::Expr::FloatLiteral { .. } => true,
@@ -9350,6 +9660,7 @@ fn expression_may_mutate_collection(
                 expression_may_mutate_collection(argument, effects, symbols, prelude_scope)
             })
         }
+        HirExprKind::ExternalCall { .. } => true,
         HirExprKind::Unary { operand, .. }
         | HirExprKind::Convert { value: operand, .. }
         | HirExprKind::PointerAddress { operand }
@@ -10473,6 +10784,19 @@ fn validate_expression_effects(
                 );
             }
         }
+        HirExprKind::ExternalCall { args, .. } => {
+            for argument in args {
+                validate_expression_effects(
+                    argument,
+                    source,
+                    types,
+                    effects,
+                    symbols,
+                    prelude_scope,
+                    reports,
+                );
+            }
+        }
         HirExprKind::DynamicArrayCreate { capacity, .. } => validate_expression_effects(
             capacity,
             source,
@@ -10665,7 +10989,7 @@ fn validate_expression_effects(
 
 fn expression_contains_call(expression: &HirExpr) -> bool {
     match &expression.kind {
-        HirExprKind::Call { .. } => true,
+        HirExprKind::Call { .. } | HirExprKind::ExternalCall { .. } => true,
         HirExprKind::MathCall { args, .. } | HirExprKind::MathTryCall { args, .. } => {
             args.iter().any(expression_contains_call)
         }
@@ -10709,6 +11033,7 @@ fn entity_span(item: &ast::Item) -> Span {
         ast::Item::Struct(structure) => structure.span,
         ast::Item::Function(function) => function.span,
         ast::Item::Prototype(prototype) => prototype.span,
+        ast::Item::ExternalBlock(block) => block.span,
     }
 }
 

@@ -119,17 +119,28 @@ fn run() -> Result<ExitCode, driver::Failure> {
                 options.profile,
                 options.keep_c,
                 options.locale,
+                &options.native,
             )
         }
         [command, rest @ ..] if command == "run" => {
             driver::initialize()?;
             let options = parse_build(rest, true)?;
-            driver::run(&options.path, options.profile, options.locale)
+            driver::run(
+                &options.path,
+                options.profile,
+                options.locale,
+                &options.native,
+            )
         }
         [command, rest @ ..] if command == "translate" => {
             driver::initialize()?;
             let options = parse_translate(rest)?;
-            driver::translate(&options.path, options.output, options.locale)
+            driver::translate(
+                &options.path,
+                options.output,
+                options.locale,
+                &options.native,
+            )
         }
         _ => {
             eprintln!("ec: unrecognized command or wrong number of arguments\n");
@@ -146,6 +157,7 @@ struct BuildOptions {
     profile: driver::BuildProfile,
     keep_c: bool,
     locale: Locale,
+    native: driver::NativeOptions,
 }
 
 fn parse_check(args: &[String]) -> Result<(String, Locale), driver::Failure> {
@@ -186,6 +198,7 @@ fn parse_build(args: &[String], run_only: bool) -> Result<BuildOptions, driver::
     let mut profile = driver::BuildProfile::Debug;
     let mut keep_c = false;
     let mut locale = Locale::English;
+    let mut native = driver::NativeOptions::default();
     let mut position = 0;
     while position < args.len() {
         match args[position].as_str() {
@@ -204,6 +217,45 @@ fn parse_build(args: &[String], run_only: bool) -> Result<BuildOptions, driver::
                 output = Some(PathBuf::from(value));
             }
             "--keep-c" if !run_only => keep_c = true,
+            "--c-source" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `--c-source` requires a path"));
+                };
+                native.sources.push(PathBuf::from(value));
+            }
+            "--native-header" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `--native-header` requires a path"));
+                };
+                native.headers.push(value.clone());
+            }
+            "--native-include" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure(
+                        "option `--native-include` requires a directory",
+                    ));
+                };
+                native.include_dirs.push(PathBuf::from(value));
+            }
+            "--native-library" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `--native-library` requires a name"));
+                };
+                native.libraries.push(value.clone());
+            }
+            "--native-library-path" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure(
+                        "option `--native-library-path` requires a directory",
+                    ));
+                };
+                native.library_dirs.push(PathBuf::from(value));
+            }
             "--debug" => profile = driver::BuildProfile::Debug,
             "--release" => profile = driver::BuildProfile::Release,
             option if option.starts_with('-') => {
@@ -227,6 +279,7 @@ fn parse_build(args: &[String], run_only: bool) -> Result<BuildOptions, driver::
         profile,
         keep_c,
         locale,
+        native,
     })
 }
 
@@ -235,6 +288,7 @@ fn parse_translate(args: &[String]) -> Result<BuildOptions, driver::Failure> {
     let mut output: Option<PathBuf> = None;
     let mut locale = Locale::English;
     let mut target: Option<String> = None;
+    let mut native = driver::NativeOptions::default();
     let mut position = 0;
     while position < args.len() {
         match args[position].as_str() {
@@ -255,6 +309,13 @@ fn parse_translate(args: &[String]) -> Result<BuildOptions, driver::Failure> {
                     return Err(usage_failure("option `--to` requires a target"));
                 };
                 target = Some(value.clone());
+            }
+            "--native-header" => {
+                position += 1;
+                let Some(value) = args.get(position) else {
+                    return Err(usage_failure("option `--native-header` requires a path"));
+                };
+                native.headers.push(value.clone());
             }
             option if option.starts_with("--to=") => {
                 target = Some(option["--to=".len()..].to_string());
@@ -291,6 +352,7 @@ fn parse_translate(args: &[String]) -> Result<BuildOptions, driver::Failure> {
         profile: driver::BuildProfile::Debug,
         keep_c: false,
         locale,
+        native,
     })
 }
 

@@ -10,8 +10,8 @@
 
 use crate::{
     AssignStmt, AssignTarget, BinaryOp, Block, DefineStmt, DisplayStmt, ElseBranch, Expr,
-    FieldDecl, ForInitializer, FunctionDecl, Item, Param, Program, PrototypeDecl, ReturnStmt, Stmt,
-    StructDecl, TypeKind, TypeRef, UnaryOp,
+    ExternalBlock, FieldDecl, ForInitializer, FunctionDecl, Item, Param, Program, PrototypeDecl,
+    ReturnStmt, Stmt, StructDecl, TypeKind, TypeRef, UnaryOp,
 };
 
 pub(crate) fn program(program: &Program) -> String {
@@ -25,6 +25,7 @@ pub(crate) fn program(program: &Program) -> String {
             Item::Struct(declaration) => write_struct(&mut out, declaration),
             Item::Function(function) => write_function(&mut out, function),
             Item::Prototype(prototype) => write_prototype(&mut out, prototype),
+            Item::ExternalBlock(block) => write_external_block(&mut out, block),
         }
     }
     out.push(')');
@@ -69,6 +70,24 @@ fn write_prototype(out: &mut String, prototype: &PrototypeDecl) {
         out.push(')');
     }
     out.push_str("))");
+}
+
+fn write_external_block(out: &mut String, block: &ExternalBlock) {
+    out.push_str(&format!("(extern \"{}\"", escape(&block.abi)));
+    for function in &block.functions {
+        out.push_str(&format!(" (external-function {}", function.name));
+        out.push_str(" (params");
+        for param in &function.params {
+            write_param(out, param);
+        }
+        out.push(')');
+        out.push_str(&format!(" (returns {})", type_ref(&function.return_type)));
+        if let Some(symbol) = &function.native_symbol {
+            out.push_str(&format!(" (symbol \"{}\")", escape(symbol)));
+        }
+        out.push(')');
+    }
+    out.push(')');
 }
 
 fn write_struct(out: &mut String, declaration: &StructDecl) {

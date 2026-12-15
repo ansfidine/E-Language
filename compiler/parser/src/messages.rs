@@ -41,6 +41,10 @@ pub(crate) enum ParserMessage {
     IncorrectKeywordCapitalization { found: String, expected: String },
     ExpressionTooComplex,
     NestingTooDeep,
+    ExternalAbiInvalid { found: String },
+    ExternalFunctionExpected { found: String },
+    ExternalBodyNotAllowed,
+    ExternalAliasStringExpected { found: String },
 }
 
 impl ParserMessage {
@@ -57,6 +61,10 @@ impl ParserMessage {
             Self::IncorrectKeywordCapitalization { .. } => "E-P0112",
             Self::ExpressionTooComplex => "E-P0113",
             Self::NestingTooDeep => "E-P0110",
+            Self::ExternalAbiInvalid { .. } => "E-P0114",
+            Self::ExternalFunctionExpected { .. } => "E-P0115",
+            Self::ExternalBodyNotAllowed => "E-P0116",
+            Self::ExternalAliasStringExpected { .. } => "E-P0117",
         }
     }
 
@@ -113,6 +121,18 @@ impl ParserMessage {
             Self::NestingTooDeep => {
                 "nesting too deep: expression, type or block nesting exceeds the compiler limit".to_string()
             }
+            Self::ExternalAbiInvalid { found } => format!(
+                "external declaration ABI must be the string \"C\", found {found}"
+            ),
+            Self::ExternalFunctionExpected { found } => format!(
+                "expected a declaration-only external function, found {found}"
+            ),
+            Self::ExternalBodyNotAllowed => {
+                "external functions are declarations only; a body is not allowed".to_string()
+            }
+            Self::ExternalAliasStringExpected { found } => {
+                format!("expected a native symbol string after the alias keyword, found {found}")
+            }
         }
     }
 
@@ -151,6 +171,18 @@ impl ParserMessage {
             Self::NestingTooDeep => {
                 "imbrication trop profonde : la limite du compilateur pour les expressions, types ou blocs est dépassée".to_string()
             }
+            Self::ExternalAbiInvalid { found } => format!(
+                "l'ABI d'une déclaration externe doit être la chaîne \"C\", trouvé {found}"
+            ),
+            Self::ExternalFunctionExpected { found } => format!(
+                "attendu une fonction externe déclarative, trouvé {found}"
+            ),
+            Self::ExternalBodyNotAllowed => {
+                "les fonctions externes sont des déclarations ; un corps n'est pas autorisé".to_string()
+            }
+            Self::ExternalAliasStringExpected { found } => format!(
+                "attendu une chaîne de symbole natif après le mot-clé d'alias, trouvé {found}"
+            ),
         }
     }
 }

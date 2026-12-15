@@ -70,6 +70,15 @@ pub struct Checked {
     pub semantic: SemanticOutput,
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct NativeOptions {
+    pub sources: Vec<PathBuf>,
+    pub headers: Vec<String>,
+    pub include_dirs: Vec<PathBuf>,
+    pub libraries: Vec<String>,
+    pub library_dirs: Vec<PathBuf>,
+}
+
 /// Validate the bundled Prelude metadata once per compiler invocation.
 pub fn initialize() -> Result<(), Failure> {
     ec_semantic::validate_prelude().map_err(|message| Failure {
@@ -139,7 +148,9 @@ pub fn build(
     profile: BuildProfile,
     keep_c: bool,
     diagnostic_locale: Locale,
+    native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
+    validate_native_options(native, true)?;
     let checked = analyze_path(path, diagnostic_locale)?;
     let executable = normalize_executable(output.unwrap_or_else(|| default_output(path)));
     let source = Path::new(path);
@@ -159,7 +170,7 @@ pub fn build(
         None
     };
 
-    let generated = generate_for(&checked)?;
+    let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
         return Err(backend_failure(
             "E-C0002",
@@ -177,6 +188,7 @@ pub fn build(
         profile.is_debug(),
         layout.staging.path(),
         &generated.link_libraries,
+        &native_link_inputs(native),
     )
     .map_err(native_failure)?;
     verify_native_artifact(&layout.executable_path)?;
@@ -193,9 +205,11 @@ pub fn run(
     path: &str,
     profile: BuildProfile,
     diagnostic_locale: Locale,
+    native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
+    validate_native_options(native, true)?;
     let checked = analyze_path(path, diagnostic_locale)?;
-    let generated = generate_for(&checked)?;
+    let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
         return Err(backend_failure(
             "E-C0002",
@@ -219,6 +233,7 @@ pub fn run(
         profile.is_debug(),
         temp.path(),
         &generated.link_libraries,
+        &native_link_inputs(native),
     )
     .map_err(native_failure)?;
     verify_native_artifact(&executable)?;
@@ -237,9 +252,11 @@ pub fn translate(
     path: &str,
     output: Option<PathBuf>,
     diagnostic_locale: Locale,
+    native: &NativeOptions,
 ) -> Result<ExitCode, Failure> {
+    validate_native_options(native, false)?;
     let checked = analyze_path(path, diagnostic_locale)?;
-    let generated = generate_for(&checked)?;
+    let generated = generate_for(&checked, &native.headers)?;
     match output {
         Some(destination) => {
             let source = Path::new(path);
@@ -286,7 +303,15 @@ pub fn translate(
     Ok(ExitCode::SUCCESS)
 }
 
-fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
+fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<GeneratedC, Failure> {
+    let native_headers: Vec<String> = native_headers
+        .iter()
+        .map(|header| {
+            fs::canonicalize(header)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| header.clone())
+        })
+        .collect();
     let prelude = PreludeProgram::load().map_err(|error| Failure {
         exit: 2,
         message: format!("compiler initialization failed: {error}"),
@@ -299,8 +324,76 @@ fn generate_for(checked: &Checked) -> Result<GeneratedC, Failure> {
         prelude: &prelude,
         source: &checked.source,
         sources: Some(&checked.sources),
+        native_headers: &native_headers,
     })
     .map_err(|error| backend_failure(error.code, error.message))
+}
+
+fn validate_native_options(native: &NativeOptions, allow_link: bool) -> Result<(), Failure> {
+    for source in &native.sources {
+        if !source.is_file() {
+            return Err(Failure::usage(format!(
+                "native C source `{}` does not exist or is not a file",
+                source.display()
+            )));
+        }
+    }
+    for header in &native.headers {
+        let path = Path::new(header);
+        if !path.is_file() {
+            return Err(Failure::usage(format!(
+                "native header `{header}` does not exist or is not a file"
+            )));
+        }
+    }
+    for directory in &native.include_dirs {
+        if !directory.is_dir() {
+            return Err(Failure::usage(format!(
+                "native include directory `{}` does not exist or is not a directory",
+                directory.display()
+            )));
+        }
+    }
+    for directory in &native.library_dirs {
+        if !directory.is_dir() {
+            return Err(Failure::usage(format!(
+                "native library directory `{}` does not exist or is not a directory",
+                directory.display()
+            )));
+        }
+    }
+    for library in &native.libraries {
+        if library.is_empty()
+            || library.starts_with('-')
+            || !library
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '+' | '-'))
+        {
+            return Err(Failure::usage(format!(
+                "invalid native library name `{library}`"
+            )));
+        }
+    }
+    if !allow_link
+        && (!native.sources.is_empty()
+            || !native.libraries.is_empty()
+            || !native.library_dirs.is_empty()
+            || !native.include_dirs.is_empty())
+    {
+        return Err(Failure::usage(
+            "`ec translate` accepts only `--native-header`; native sources/libraries are build-only",
+        ));
+    }
+    Ok(())
+}
+
+fn native_link_inputs(native: &NativeOptions) -> toolchain::NativeLinkInputs<'_> {
+    toolchain::NativeLinkInputs {
+        sources: &native.sources,
+        include_dirs: &native.include_dirs,
+        libraries: &native.libraries,
+        library_dirs: &native.library_dirs,
+    }
 }
 
 fn normalize_executable(path: PathBuf) -> PathBuf {

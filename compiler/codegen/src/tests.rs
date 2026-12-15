@@ -28,6 +28,7 @@ fn generate_named_source(source: &str, name: &str) -> Result<GeneratedC, crate::
         prelude: &prelude,
         source: &file,
         sources: None,
+        native_headers: &[],
     })
 }
 
@@ -55,6 +56,7 @@ fn generate_with_limits_source(
             prelude: &prelude,
             source: &file,
             sources: None,
+            native_headers: &[],
         },
         limits,
     )
@@ -105,6 +107,23 @@ fn math_selects_math_runtime_and_native_library() {
     assert!(decimal.c_source.contains("#include <math.h>"));
     assert_eq!(decimal.link_libraries, vec!["m"]);
     assert!(!decimal.c_source.contains("ec_file_open"));
+}
+
+#[test]
+fn external_scalar_declarations_and_calls_lower_directly() {
+    let output = generated(
+        "@lang en;\nextern \"C\" { function integer doubler(integer value); function boolean positive(integer value) symbol \"native_positive\"; function void notify(integer value); }\nfunction main() { display doubler(21); display positive(3); notify(1); return 0; }\n",
+    );
+    assert!(output.c_source.contains("extern int32_t doubler(int32_t);"));
+    assert!(output
+        .c_source
+        .contains("extern bool native_positive(int32_t);"));
+    assert!(output.c_source.contains("extern void notify(int32_t);"));
+    assert!(output.c_source.contains("doubler(ec_t_"));
+    assert!(output.c_source.contains("native_positive(ec_t_"));
+    assert!(output.c_source.contains("notify(ec_t_"));
+    assert!(output.link_libraries.is_empty());
+    assert!(!output.c_source.contains("ec_memory_allocate_core"));
 }
 
 #[test]

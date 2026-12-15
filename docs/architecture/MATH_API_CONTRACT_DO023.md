@@ -326,12 +326,12 @@ this frozen contract; later changes require a new explicit checkpoint.
 
 ---
 
-## DO024 proposed signed-zero correction (pending Gate C)
+## DO024 signed-zero correction (Gate C approved)
 
 DO024 audit A3 confirmed that the DO023 zero-base wording (`+0` for a positive
 exponent) disagrees with native `powf` for negative zero with odd integral
 exponents. The proposed DO024 correction, ADR-132, is IEEE-compatible:
 `(+0)^positive = +0`, `(-0)^odd positive integral = -0`,
 `(-0)^even positive integral = +0`, zero exponent = 1, and zero base with
-negative exponent = pole. This is not implemented until the Gate C owner
-package is approved.
+negative exponent = pole. Gate C approved the correction; implementation, tests and
+fixtures now use IEEE signed-zero behavior.

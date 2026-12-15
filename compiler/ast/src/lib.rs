@@ -34,6 +34,8 @@ pub enum Item {
     Function(FunctionDecl),
     /// Header function declaration without a body.
     Prototype(PrototypeDecl),
+    /// Approved native C declaration block.
+    ExternalBlock(ExternalBlock),
 }
 
 /// `structure Name { type field; ... }` / `struct Name { ... }`.
@@ -88,6 +90,29 @@ pub struct PrototypeDecl {
     pub params: Vec<Param>,
     pub return_type: TypeRef,
     pub return_array_dimensions: Vec<ArrayDimension>,
+    pub span: Span,
+}
+
+/// A top-level `extern "C" { ... }` / `externe "C" { ... }` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalBlock {
+    /// ABI string literal; must be exactly `C` after validation.
+    pub abi: String,
+    pub abi_span: Span,
+    pub functions: Vec<ExternalFunctionDecl>,
+    pub span: Span,
+}
+
+/// One declaration-only native C function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalFunctionDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub return_type: TypeRef,
+    /// Optional `symbol`/`symbole "native_name"` alias.
+    pub native_symbol: Option<String>,
+    pub native_symbol_span: Option<Span>,
     pub span: Span,
 }
 

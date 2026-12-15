@@ -168,6 +168,17 @@ int main(void) {
     assert(ec_math_try_pow(-2.0f, 3.0f, &value, "h", 1) ==
            EC_MATH_STATUS_SUCCESS);
     assert(value == -8.0f);
+    assert(ec_math_try_pow(-0.0f, 3.0f, &value, "h", 1) ==
+           EC_MATH_STATUS_SUCCESS);
+    assert(signbit(value));
+    assert(ec_math_try_pow(-0.0f, 2.0f, &value, "h", 1) ==
+           EC_MATH_STATUS_SUCCESS);
+    assert(!signbit(value));
+    assert(ec_math_try_pow(0.0f, 3.0f, &value, "h", 1) ==
+           EC_MATH_STATUS_SUCCESS);
+    assert(!signbit(value));
+    assert(ec_math_try_pow(-0.0f, -1.0f, &value, "h", 1) ==
+           EC_MATH_STATUS_POLE);
     assert(ec_math_try_sqrt(-0.0f, &value, "h", 1) ==
            EC_MATH_STATUS_SUCCESS);
     assert(signbit(value));

@@ -38,9 +38,9 @@ pub use flow::{
 };
 pub use hir::{
     HirAssign, HirAssignTarget, HirBlock, HirBreak, HirContinue, HirDefine, HirDoWhile,
-    HirElseBranch, HirExpr, HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirInclude,
-    HirInitializer, HirModule, HirParam, HirProgram, HirReturn, HirSimplifiedLoop, HirStmt,
-    HirWhile,
+    HirElseBranch, HirExpr, HirExprKind, HirExternalFunction, HirFor, HirForInitializer,
+    HirFunction, HirIf, HirInclude, HirInitializer, HirModule, HirParam, HirProgram, HirReturn,
+    HirSimplifiedLoop, HirStmt, HirWhile,
 };
 pub use memory::{
     expected_header as memory_expected_header, exports as memory_exports,

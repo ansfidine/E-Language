@@ -2,8 +2,8 @@
 
 **Primary name:** E Language · **Secondary name:** EC (Easy C) · **Compiler:** `ec`
 
-**Status:** Draft v1.3 — DO022 adds approved UTF-8 file reading, EOF queries,
-beginner path-based reading and beginner standard-input lines (pre-alpha).
+**Status:** Draft v1.5 — DO023 adds mathematics; DO024 adds approved scalar
+native C interoperability (pre-alpha).
 **Authority:** Master Development Specification v1.0, plus explicitly marked
 implementation defaults from ADR-009.
 **Rule:** Anything marked **PENDING** is not frozen. PENDING areas must not be
@@ -303,6 +303,7 @@ Approved for the initial compiler line:
 | File reading | `FichierLire`/`FileRead`, `FichierFin`/`FileEnd`, `lire`/`read` | **Implemented (DO022)**; owned destination, UTF-8 boundaries, EOF, partial progress |
 | Standard input | `saisir`/`input` | **Implemented (DO022)**; one logical line, owned destination, UTF-8 validation, CRLF/CR policy, 1 MiB limit |
 | Mathematics | `elib.math`, fourteen `Math*` operations, `MathPi`/`MathE` | **Implemented (DO023)**; restricted same-type numeric dispatch, binary32 decimal, five statuses, seven advanced recoverable operations |
+| Native C declarations | `extern "C"` / `externe "C"` top-level declaration blocks | **Implemented (DO024)**; scalar ABI, optional `symbol`/`symbole` aliases, trusted headers, explicit native linking |
 | Owned text | `TexteDynamique`/`DynamicString`, `TexteCreer`/`StringCreate`, `TexteAjouter`/`StringAppend`, `TexteLongueur`/`StringLength`, `TexteCapacite`/`StringCapacity`, `TexteReserver`/`StringReserve`, `TexteVider`/`StringClear`, `TexteLiberer`/`StringFree`, `TexteComparer`/`StringCompare` | **Implemented (DO021)**; explicit import, ownership, byte lengths, embedded NUL, direct display |
 | Block | `{ ... }` | Approved |
 | Conditionals | `si`/`if`, `sinon`/`else`, `sinon si`/`else if` | **Implemented (M06)**; `choisir`/`switch` deferred |
@@ -667,6 +668,15 @@ signed-minimum-absolute failures are controlled E-R0034–E-R0038 diagnostics;
 advanced operations return `MathStatus` and preserve output on failure.
 Underflow is a successful IEEE-compatible subnormal/zero result. The exact
 approved contract is in `MATH_API_CONTRACT_DO023.md`.
+
+`extern "C"` / `externe "C"` blocks declare native C functions without bodies.
+The initial ABI maps `integer` to `int32_t`, `long` to `int64_t`, `decimal` to
+`float`, `boolean` to C17 `bool`, and `void` to `void`. Pointers, strings,
+arrays, structures, callbacks, variadics, function pointers and ownership
+transfer are deferred. External calls are impure, evaluate arguments
+left-to-right exactly once and are not folded, eliminated or reordered across
+observable effects. Native code has full process privileges and is not
+sandboxed. The approved contract is in `C_INTEROPERABILITY_CONTRACT_DO024.md`.
 
 `elib.string` provides `TexteDynamique`/`DynamicString`, an opaque explicitly
 owned UTF-8 text resource distinct from immutable `texte`/`string`.

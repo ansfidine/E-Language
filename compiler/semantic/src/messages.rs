@@ -350,6 +350,19 @@ pub(crate) enum SemanticMessage {
     WritableOutputParameterReassigned {
         name: String,
     },
+    UnsupportedExternalAbiType {
+        type_name: String,
+    },
+    DuplicateExternalDeclaration {
+        name: String,
+    },
+    InvalidNativeSymbol {
+        name: String,
+    },
+    ConflictingExternalDeclaration {
+        name: String,
+    },
+    EmptyExternalBlock,
     DuplicateModule {
         module: String,
     },
@@ -504,6 +517,11 @@ impl SemanticMessage {
             Self::MathConstantReadOnly { .. } => "E-T0102",
             Self::MathOutputPointerInvalid { .. } => "E-T0103",
             Self::WritableOutputParameterReassigned { .. } => "E-T0105",
+            Self::UnsupportedExternalAbiType { .. } => "E-T0106",
+            Self::DuplicateExternalDeclaration { .. } => "E-T0107",
+            Self::InvalidNativeSymbol { .. } => "E-T0108",
+            Self::EmptyExternalBlock => "E-T0109",
+            Self::ConflictingExternalDeclaration { .. } => "E-T0112",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -901,6 +919,21 @@ impl SemanticMessage {
             Self::WritableOutputParameterReassigned { name } => format!(
                 "writable output parameter `{name}` must not be reassigned or have its address taken"
             ),
+            Self::UnsupportedExternalAbiType { type_name } => format!(
+                "type `{type_name}` is not supported by the initial scalar native C ABI"
+            ),
+            Self::DuplicateExternalDeclaration { name } => {
+                format!("duplicate native C declaration `{name}`")
+            }
+            Self::InvalidNativeSymbol { name } => {
+                format!("`{name}` is not a valid native C symbol name")
+            }
+            Self::ConflictingExternalDeclaration { name } => format!(
+                "native C declaration `{name}` conflicts with an existing external signature"
+            ),
+            Self::EmptyExternalBlock => {
+                "an external C declaration block must contain at least one function".to_string()
+            }
             Self::StringTypeRequiresModule => {
                 "dynamic string types require an explicit `string.eh` import".to_string()
             }
@@ -1375,6 +1408,21 @@ impl SemanticMessage {
             Self::WritableOutputParameterReassigned { name } => format!(
                 "le paramètre de sortie accessible en écriture `{name}` ne doit pas être réaffecté ni voir son adresse prise"
             ),
+            Self::UnsupportedExternalAbiType { type_name } => format!(
+                "le type `{type_name}` n'est pas pris en charge par l'ABI C natif scalaire initial"
+            ),
+            Self::DuplicateExternalDeclaration { name } => {
+                format!("déclaration C native en double `{name}`")
+            }
+            Self::InvalidNativeSymbol { name } => {
+                format!("`{name}` n'est pas un nom de symbole C natif valide")
+            }
+            Self::ConflictingExternalDeclaration { name } => format!(
+                "la déclaration C native `{name}` entre en conflit avec une signature externe existante"
+            ),
+            Self::EmptyExternalBlock => {
+                "un bloc de déclarations C externes doit contenir au moins une fonction".to_string()
+            }
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()
             }
@@ -1516,6 +1564,7 @@ fn category_english(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryFill => "memory fill function",
         SymbolKind::FileConstant(_) => "file constant",
         SymbolKind::MathConstant(_) | SymbolKind::MathStatusConstant(_) => "math constant",
+        SymbolKind::ExternalFunction => "external function",
     }
 }
 
@@ -1535,6 +1584,7 @@ fn category_french(category: SymbolKind) -> &'static str {
         SymbolKind::MemoryFill => "fonction de remplissage mémoire",
         SymbolKind::FileConstant(_) => "constante de fichier",
         SymbolKind::MathConstant(_) | SymbolKind::MathStatusConstant(_) => "constante mathématique",
+        SymbolKind::ExternalFunction => "fonction externe",
     }
 }
 

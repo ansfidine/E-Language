@@ -24,8 +24,8 @@ use ec_lexer::{lex_str, LanguageMode};
 use ec_parser::parse;
 use ec_semantic::{
     analyze_without_prelude, validate_prelude, HirBlock, HirDefine, HirElseBranch, HirExpr,
-    HirExprKind, HirFor, HirForInitializer, HirFunction, HirIf, HirProgram, HirStmt, HirWhile,
-    SemanticOutput, SymbolId, SymbolKind, SymbolTable,
+    HirExprKind, HirExternalFunction, HirFor, HirForInitializer, HirFunction, HirIf, HirProgram,
+    HirStmt, HirWhile, SemanticOutput, SymbolId, SymbolKind, SymbolTable,
 };
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
@@ -220,6 +220,8 @@ pub struct CodegenInput<'a> {
     pub source: &'a SourceFile,
     /// Project source map indexed by `HirFunction::source_index`.
     pub sources: Option<&'a [SourceFile]>,
+    /// Trusted native headers emitted as `#include "..."` before external declarations.
+    pub native_headers: &'a [String],
 }
 
 /// Generated C translation unit and its native dependency manifest.
@@ -298,6 +300,7 @@ struct Generator<'a> {
     uses_input: bool,
     uses_math_core: bool,
     uses_math_decimal: bool,
+    external_functions: HashMap<SymbolId, &'a HirExternalFunction>,
 }
 
 impl<'a> Generator<'a> {
@@ -352,6 +355,12 @@ impl<'a> Generator<'a> {
         if uses_memory || uses_collection || uses_file || uses_string {
             dependencies.insert("string.h");
         }
+        let external_functions = input
+            .program
+            .external_functions
+            .iter()
+            .map(|function| (function.symbol, function))
+            .collect();
         Self {
             input,
             limits,
@@ -366,6 +375,7 @@ impl<'a> Generator<'a> {
             uses_input,
             uses_math_core,
             uses_math_decimal,
+            external_functions,
         }
     }
 
@@ -436,6 +446,9 @@ impl<'a> Generator<'a> {
         for dependency in &self.dependencies {
             out.push_fmt(format_args!("#include <{dependency}>\n"))?;
         }
+        for header in self.input.native_headers {
+            out.push_fmt(format_args!("#include \"{}\"\n", c_string_contents(header)))?;
+        }
         out.push_str("\n")?;
         out.push_str(&runtime_preamble(self.input.program.language))?;
         if self.uses_memory {
@@ -462,6 +475,32 @@ impl<'a> Generator<'a> {
         }
         out.push_str("\n")?;
         self.render_structures(&mut out)?;
+
+        let mut emitted_external = HashSet::new();
+        for function in &self.input.program.external_functions {
+            if !emitted_external.insert(function.native_symbol.clone()) {
+                continue;
+            }
+            let return_type = self.c_type(self.input.types, function.return_type)?;
+            out.push_fmt(format_args!(
+                "extern {return_type} {}(",
+                function.native_symbol
+            ))?;
+            if function.params.is_empty() {
+                out.push_str("void")?;
+            } else {
+                for (index, param) in function.params.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ")?;
+                    }
+                    out.push_str(&self.c_type(self.input.types, param.ty)?)?;
+                }
+            }
+            out.push_str(");\n")?;
+        }
+        if !emitted_external.is_empty() {
+            out.push_str("\n")?;
+        }
 
         // Prototypes: prelude first, then user functions (including main).
         for function in &self.input.prelude.output.program.functions {
@@ -1627,6 +1666,25 @@ impl<'g, 'a, 'o> FunctionWriter<'g, 'a, 'o> {
                     )
                 }
             },
+            HirExprKind::ExternalCall { symbol, args } => {
+                let function = self
+                    .generator
+                    .external_functions
+                    .get(symbol)
+                    .ok_or_else(|| {
+                        BackendError::new("E-C0005", "missing external function declaration")
+                    })?;
+                let mut lowered = Vec::with_capacity(args.len());
+                for argument in args {
+                    let value = self.lower_expr(argument)?;
+                    lowered.push(self.spill(value, argument.ty)?);
+                }
+                Ok(format!(
+                    "{}({})",
+                    function.native_symbol,
+                    lowered.join(", ")
+                ))
+            }
             HirExprKind::Call { symbol, args } => {
                 let mut values = Vec::with_capacity(args.len());
                 for argument in args {

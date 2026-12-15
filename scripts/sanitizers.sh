@@ -33,6 +33,12 @@ compile() {
         -fsanitize=address,undefined "$1" -o "$2" -lm
 }
 
+compile_native() {
+    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+        -fsanitize=address,undefined "$1" "$2" -o "$3" -lm
+}
+
 compile_portable() {
     "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
         -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
@@ -230,6 +236,13 @@ diff -u "$TMP/sanitizer-dynamic-writing.expected" "$TMP/sanitizer-dynamic-writin
 printf 'caf\303\251\000ok' >"$TMP/sanitizer-dynamic-writing.content"
 diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic.txt"
 diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic-advanced.txt"
+
+"$EC" translate tests/native/sanitizer_native_interop.e --to c -o "$TMP/sanitizer-native-interop.c"
+compile_native "$TMP/sanitizer-native-interop.c" tests/native/sanitizer_native_interop.c "$TMP/sanitizer-native-interop"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-native-interop" >"$TMP/sanitizer-native-interop.out" 2>"$TMP/sanitizer-native-interop.err"
+printf '42\n1\n' >"$TMP/sanitizer-native-interop.expected"
+diff -u "$TMP/sanitizer-native-interop.expected" "$TMP/sanitizer-native-interop.out"
 
 "$EC" translate tests/native/sanitizer_math.e --to c -o "$TMP/sanitizer-math.c"
 compile "$TMP/sanitizer-math.c" "$TMP/sanitizer-math"

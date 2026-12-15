@@ -60,7 +60,7 @@ levels in English and French; existing nested forwarding remains green.
 
 ## A3 — Mathematical signed-zero contract
 
-**Classification:** confirmed contract discrepancy; correction pending Gate C.
+**Classification:** confirmed contract discrepancy; corrected after Gate C approval.
 
 **Affected source:** `MATH_API_CONTRACT_DO023.md`, `ec_math_try_pow` and
 `powf` delegation.
@@ -69,15 +69,13 @@ levels in English and French; existing nested forwarding remains green.
 `-0` (`0x80000000`). DO023's table said a zero base with positive exponent
 returns `+0`.
 
-**Correction proposal:** adopt IEEE-compatible signed-zero behavior:
+**Correction:** Gate C approved IEEE-compatible signed-zero behavior:
 `(-0)^odd positive = -0`, `(-0)^even positive = +0`, `+0^positive = +0`.
-The exact public correction is included in the Gate C owner package and is not
-implemented until explicit approval.
+The runtime, C17 harness, contract and high-precision fixture now implement this.
 
-**Tests pending approval:** exponentiation matrix including signed zero,
-positive/even/odd/nonintegral exponents, zero exponent, negative exponent,
-underflow, overflow and beginner/advanced parity. The high-precision fixture file
-records the current contract discrepancy.
+**Tests:** the C17 harness checks negative/positive zero with odd/even/negative
+exponents and output preservation; the high-precision fixture records IEEE
+signed-zero bits; existing exponentiation/overflow/underflow tests remain.
 
 ## A4 — Selective mathematical runtime emission
 

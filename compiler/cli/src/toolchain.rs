@@ -158,8 +158,16 @@ fn probe_c17(program: &str, kind: CompilerKind) -> Result<(), String> {
         program: program.to_string(),
         kind,
     };
-    compile(&compiler, &c_path, &exe_path, false, probe.path(), &[])
-        .map_err(|error| format!("C17 probe failed: {}", error.message))?;
+    compile(
+        &compiler,
+        &c_path,
+        &exe_path,
+        false,
+        probe.path(),
+        &[],
+        &NativeLinkInputs::default(),
+    )
+    .map_err(|error| format!("C17 probe failed: {}", error.message))?;
     let status = Command::new(&exe_path)
         .status()
         .map_err(|error| format!("cannot execute C17 probe: {error}"))?;
@@ -214,6 +222,15 @@ impl Drop for ProbeDirectory {
     }
 }
 
+/// Native source/include/library inputs supplied by the user.
+#[derive(Debug, Default)]
+pub struct NativeLinkInputs<'a> {
+    pub sources: &'a [PathBuf],
+    pub include_dirs: &'a [PathBuf],
+    pub libraries: &'a [String],
+    pub library_dirs: &'a [PathBuf],
+}
+
 /// Compile a generated C file to a native executable.
 pub fn compile(
     compiler: &NativeCompiler,
@@ -222,6 +239,7 @@ pub fn compile(
     debug: bool,
     object_directory: &Path,
     link_libraries: &[&str],
+    native: &NativeLinkInputs<'_>,
 ) -> Result<(), ToolchainError> {
     let mut command = Command::new(&compiler.program);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -239,13 +257,24 @@ pub fn compile(
             } else {
                 command.arg("-O2");
             }
+            for directory in native.include_dirs {
+                command.arg("-I").arg(directory);
+            }
             command.arg("-o").arg(executable).arg(c_path);
+            for source in native.sources {
+                command.arg(source);
+            }
+            for directory in native.library_dirs {
+                command.arg("-L").arg(directory);
+            }
             for library in link_libraries {
+                command.arg(format!("-l{library}"));
+            }
+            for library in native.libraries {
                 command.arg(format!("-l{library}"));
             }
         }
         CompilerKind::Msvc => {
-            let object = object_directory.join("ec_program.obj");
             command
                 .arg("/nologo")
                 .arg("/std:c17")
@@ -263,10 +292,29 @@ pub fn compile(
             } else {
                 command.arg("/O2");
             }
+            for directory in native.include_dirs {
+                command.arg(format!("/I{}", directory.display()));
+            }
             command
                 .arg(format!("/Fe:{}", executable.display()))
-                .arg(format!("/Fo:{}", object.display()))
+                .arg(format!("/Fo{}\\", object_directory.display()))
                 .arg(c_path);
+            for source in native.sources {
+                command.arg(source);
+            }
+            if !native.libraries.is_empty() || !native.library_dirs.is_empty() {
+                command.arg("/link");
+                for directory in native.library_dirs {
+                    command.arg(format!("/LIBPATH:{}", directory.display()));
+                }
+                for library in native.libraries {
+                    if Path::new(library).extension().is_some() {
+                        command.arg(library);
+                    } else {
+                        command.arg(format!("{library}.lib"));
+                    }
+                }
+            }
             // The Microsoft C runtime provides the math symbols used by the
             // generated display helpers; no separate `m` library is linked.
         }

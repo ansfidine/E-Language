@@ -1,6 +1,6 @@
 # ADR-132: IEEE signed-zero correction for MathPow
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** ADR-118, MATH_API_CONTRACT_DO023.md
 

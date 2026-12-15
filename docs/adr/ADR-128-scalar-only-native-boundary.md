@@ -1,6 +1,6 @@
 # ADR-128: Scalar-only initial native boundary
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** ADR-127, NATIVE_OWNERSHIP_BOUNDARY.md
 

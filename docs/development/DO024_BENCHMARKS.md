@@ -80,6 +80,25 @@ eight runs, median.
 | Decimal math | 35,693 | 34,296 | yes | yes | yes |
 | Advanced integer | 29,351 | 34,304 | yes | no | no |
 
+## Native C call performance
+
+5,000,000 calls to an `addone(integer)` function returning `value + 1`;
+release builds, five runs, median wall time including process startup.
+
+| Workload | Median | Result |
+|---|---:|---:|
+| Direct C17 function | 0.0056 s | 12,500,002,500,000 |
+| Ordinary E function | 0.0060 s | 12,500,002,500,000 |
+| E external C function | 0.0114 s | 12,500,002,500,000 |
+
+The external path adds typed argument temporaries and a direct C call; measured
+overhead is approximately 5.8 ms over 5M calls (~1.16 ns/call) versus the
+ordinary E function in this local workload. Process startup is included.
+
+Generated C: external scalar program 25,822 bytes; ordinary E equivalent 26,384
+bytes. Release executable sizes: external 34,360 bytes, ordinary E 34,424 bytes,
+direct C 33,432 bytes.
+
 ## Method and limitations
 
 Warm local page cache, release native builds, median of five runs, process

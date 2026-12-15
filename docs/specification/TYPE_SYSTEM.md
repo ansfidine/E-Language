@@ -685,3 +685,12 @@ return their accepted same-type `integer`/`long`/`decimal` operand; the
 remaining beginner operations return `decimal`. Advanced `MathTry*` operations
 return `MathStatus` and write through a validated output pointer. Mixed numeric
 operands are rejected; no general overloading or implicit widening is added.
+
+
+## DO024 native C ABI types
+
+`integer` maps to C17 `int32_t`, `long` to `int64_t`, `decimal` to `float`,
+`boolean` to C17 `bool`/`_Bool`, and `void` to `void`. Native C `long`, `int`,
+`double` and `size_t` are not assumed to match E types. Pointers, strings,
+arrays, structures, unions, bitfields, callbacks, variadic arguments and
+function pointers are unsupported in the initial scalar ABI.

@@ -1,0 +1,82 @@
+//! DO024 canonical native C interoperability references.
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repository root")
+}
+
+fn native_available() -> bool {
+    let value = env::var("EC_CC")
+        .or_else(|_| env::var("CC"))
+        .unwrap_or_else(|_| "cc".to_string());
+    if value.trim().is_empty() {
+        return false;
+    }
+    let name = Path::new(&value)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&value)
+        .to_ascii_lowercase();
+    let mut command = Command::new(&value);
+    if name == "cl" || name == "cl.exe" || name.contains("clang-cl") {
+        command.args(["/nologo", "/Bv"]);
+    } else {
+        command.arg("--version");
+    }
+    command
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn run_reference(source: &str) -> String {
+    let root = repo_root();
+    let output = Command::new(env!("CARGO_BIN_EXE_ec"))
+        .arg("run")
+        .arg(source)
+        .arg("--c-source")
+        .arg("examples/native/scalar.c")
+        .arg("--native-header")
+        .arg("examples/native/scalar.h")
+        .arg("--native-include")
+        .arg("examples/native")
+        .current_dir(&root)
+        .output()
+        .expect("run native reference");
+    assert!(
+        output.status.success(),
+        "{source}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn native_scalar_references_execute_bilingually_and_modularly() {
+    if !native_available() {
+        eprintln!("skipping native reference test: no C17 compiler");
+        return;
+    }
+    assert_eq!(
+        run_reference("examples/en/native_scalar.e"),
+        "42\n42\n10.5\ntrue\n"
+    );
+    assert_eq!(
+        run_reference("examples/fr/natif_scalaire.e"),
+        "42\n42\n10.5\nvrai\n"
+    );
+    assert_eq!(
+        run_reference("examples/modular/mixed/native_interop/main.e"),
+        "42\n"
+    );
+    assert_eq!(
+        run_reference("examples/modular/mixed/native_interop_reverse/principal.e"),
+        "42\n"
+    );
+}

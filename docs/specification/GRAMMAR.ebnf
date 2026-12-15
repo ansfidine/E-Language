@@ -184,6 +184,12 @@ simplified_loop_statement
 break_statement     = ( "arreter" | "break" ), ";" ;             (* M06 *)
 continue_statement  = ( "suivant" | "continue" ), ";" ;          (* M06 *)
 
+(* NATIVE C INTEROP (DO024, ADR-126-132):
+   Top-level extern "C" { function ...; } / externe "C" { fonction ...; } blocks
+   contain declaration-only scalar native functions. Optional contextual
+   symbol/symbole "native_name" aliases are allowed. No bodies, pointers,
+   strings, arrays, aggregates, callbacks, variadics or other ABI strings. *)
+
 (* MATHEMATICS (DO023, ADR-115-121):
    MathAbs/MathMin/MathMax, the other Math* beginner operations and MathTry*
    advanced operations are ordinary ELib calls requiring maths.eh/math.eh.

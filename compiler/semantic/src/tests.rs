@@ -5468,6 +5468,58 @@ fn mathematical_operations_type_check_bilingually_and_restrict_dispatch() {
     assert_has_code(&wrong_arity, "E-T0005");
 }
 
+#[test]
+fn native_external_declarations_validate_scalar_abi_bilingually() {
+    let english = analyze_source(
+        "@lang en;\nextern \"C\" {\n function integer doubler(integer value);\n function long addLong(long left, long right);\n function decimal half(decimal value);\n function boolean isPositive(integer value) symbol \"native_is_positive\";\n function void notify(integer value);\n}\nfunction main() { display doubler(21); display addLong(1, 2); display half(2.0); display isPositive(7); notify(3); return 0; }\n",
+    );
+    assert_clean(&english);
+    let french = analyze_source(
+        "@lang fr;\nexterne \"C\" {\n fonction entier doubler(entier valeur);\n fonction long ajouterLong(long gauche, long droite);\n fonction decimal moitie(decimal valeur);\n fonction booleen estPositif(entier valeur) symbole \"native_is_positive\";\n fonction vide notifier(entier valeur);\n}\nfonction principal() { afficher doubler(21); afficher ajouterLong(1, 2); afficher moitie(2.0); afficher estPositif(7); notifier(3); returner 0; }\n",
+    );
+    assert_clean(&french);
+
+    let pointer = analyze_source(
+        "@lang en;\nextern \"C\" { function integer bad(Pointer<integer> value); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&pointer, "E-T0106");
+    let double = analyze_source(
+        "@lang en;\nextern \"C\" { function double bad(double value); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&double, "E-T0106");
+    let string = analyze_source(
+        "@lang en;\nextern \"C\" { function integer bad(string value); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&string, "E-T0106");
+    let array = analyze_source(
+        "@lang en;\nextern \"C\" { function integer bad(integer value[2]); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&array, "E-T0106");
+    let symbol = analyze_source(
+        "@lang en;\nextern \"C\" { function integer bad(integer value) symbol \"1bad\"; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&symbol, "E-T0108");
+    let duplicate = analyze_source(
+        "@lang en;\nextern \"C\" { function integer bad(integer value); function integer bad(long value); }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&duplicate, "E-T0107");
+    let conflicting = analyze_source(
+        "@lang en;\nextern \"C\" { function integer first(integer value) symbol \"native\"; function long second(long value) symbol \"native\"; }\nfunction main() { return 0; }\n",
+    );
+    assert_has_code(&conflicting, "E-T0112");
+    let empty = analyze_source("@lang en;\nextern \"C\" { }\nfunction main() { return 0; }\n");
+    assert_has_code(&empty, "E-T0109");
+
+    let arity = analyze_source(
+        "@lang en;\nextern \"C\" { function integer doubler(integer value); }\nfunction main() { display doubler(); return 0; }\n",
+    );
+    assert_has_code(&arity, "E-T0005");
+    let wrong_type = analyze_source(
+        "@lang en;\nextern \"C\" { function integer doubler(integer value); }\nfunction main() { display doubler(1.0); return 0; }\n",
+    );
+    assert_has_code(&wrong_type, "E-T0002");
+}
+
 // --- DO020 advanced file resources -----------------------------------------
 
 #[test]

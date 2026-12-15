@@ -1,6 +1,6 @@
 # ADR-130: Native build/link CLI and security
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** NATIVE_BUILD_AND_LINKING.md
 

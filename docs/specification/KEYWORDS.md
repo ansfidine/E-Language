@@ -261,6 +261,13 @@ They require an explicit `collection.eh` import. `DynamicArray<T>` /
 generic applications are rejected.
 
 
+## DO024 native C declaration vocabulary
+
+`externe`/`extern` are contextual only at the start of a top-level declaration
+block followed by the ABI string `"C"`; they remain ordinary identifiers
+elsewhere. `symbole`/`symbol` are contextual aliases inside an external
+function declaration. No C type or library vocabulary is tokenized.
+
 ## DO023 mathematical vocabulary
 
 The fourteen beginner and seven advanced `Math*` names, `MathPi`, `MathE` and

@@ -1,6 +1,6 @@
 # Native Build and Linking — DO024 Proposal
 
-**Status:** Proposed pending Gate C approval.
+**Status:** Implemented under the approved Gate C contract (DO024).
 
 ## Pipeline
 

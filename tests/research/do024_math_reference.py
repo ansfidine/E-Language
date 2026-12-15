@@ -110,7 +110,7 @@ add("sqrt", 0xC0800000, 0x00000000, 1, "sqrt(-4) domain")
 add("pow", f32_bits(Decimal(2)), f32_bits(Decimal(1024)), 0, "2^10", second=f32_bits(Decimal(10)))
 add("pow", f32_bits(Decimal("0.5")), f32_bits(Decimal("0.125")), 0, "0.5^3", second=f32_bits(Decimal(3)))
 add("pow", f32_bits(Decimal(2)), 0x00000000, 0, "2^-200 underflow", second=f32_bits(Decimal(-200)))
-add("pow", 0x80000000, 0x00000000, 0, "(-0)^3 -> +0 in current DO023 contract", second=f32_bits(Decimal(3)))
+add("pow", 0x80000000, 0x80000000, 0, "(-0)^3 -> -0 IEEE", second=f32_bits(Decimal(3)))
 add("pow", 0x00000000, 0x00000000, 3, "0^-1 pole", second=f32_bits(Decimal(-1)))
 add("pow", 0xC0000000, 0x00000000, 1, "(-2)^0.5 domain", second=f32_bits(Decimal("0.5")))
 

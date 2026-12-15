@@ -1,6 +1,6 @@
 # ADR-126: Explicit extern "C" declaration blocks
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** C_INTEROPERABILITY_CONTRACT_DO024.md
 

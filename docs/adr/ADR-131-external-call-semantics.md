@@ -1,6 +1,6 @@
 # ADR-131: External call evaluation and optimization semantics
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** ADR-126
 

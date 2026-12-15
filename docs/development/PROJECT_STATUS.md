@@ -59,7 +59,7 @@ performance consolidation; Gate C native C interoperability package prepared).
 | File reading | Implemented (DO022/DO023) | `FileRead`, `FileEnd`, beginner `read`/`lire`, 64 KiB lossless recovery buffer, EOF, retry, destination-first validation, advanced unbounded policy |
 | Standard input | Implemented (DO022/DO023) | `elib.input`, `saisir`/`input`, native Windows redirected byte handles, line replacement, UTF-8 validation, CRLF/CR/NUL/0x1A policy, 1 MiB limit |
 | Mathematical library | Implemented (DO023/DO024) | `elib.math`, 14 beginner operations, `MathPi`/`MathE`, 5 statuses, 7 advanced recoverable operations, selective core/decimal runtime and library linkage |
-| Native C interoperability | Gate C proposal pending | `extern "C"` scalar ABI, header verification, aliases, CLI linking and ownership boundary proposed; no public syntax implemented |
+| Native C interoperability | Implemented (DO024) | Scalar `extern "C"` declarations, fixed-width ABI, symbol aliases, trusted headers, native source/static-library linking, impure call semantics and bilingual/mixed/C17 references |
 | Writable output provenance | Implemented (DO023/DO024) | Direct addresses + approved forwarded output parameters; output-parameter reassignment/address escape rejected (`E-T0105`); heap/indirect/member/index/null provenance rejected (`E-T0097`) |
 | Library architecture | Approved (ADR-018/019) | Four layers, Prelude scope, metadata exports, include/native proposals |
 | Rust workspace | Done | `cargo build --workspace` |
@@ -67,7 +67,7 @@ performance consolidation; Gate C native C interoperability package prepared).
 | Bilingual lexer | Done (M02/M06/M07/DO009/DO012 vocabulary, 43 keywords) | `ec-lexer`, 80 unit tests + 5 parity tests; centralized classified registry; `nul`/`null` implemented |
 | Bilingual diagnostics | Implemented (lexical + parser + semantic/type stages) | Localized FR/EN messages, stable codes, explicit `--diag-lang` fallback |
 | Lexer audit + regressions | Done | Hostile input, UTF-8, CRLF, Unicode, EOF, duplicate directives… |
-| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 8 file-resource + 5 dynamic-string + 6 file-reading + 5 standard-input + 3 dynamic-text-writing + 5 math + 1 math-runtime-fault + 1 math-reference fixture + 1 string-runtime-fault + 1 file-runtime-fault + 1 input-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 10 documentation tests |
+| CLI (`ec`) | Check + native build/run/translate + transactional publication | `ec --version`, `--help`, `check`, `build`, `run`, `translate`; 38 integration + 11 unit + 134 native + 8 modular-audit + 1 C17-reference + 2 memory-module + 2 file-module + 5 file-writing + 8 file-resource + 5 dynamic-string + 6 file-reading + 5 standard-input + 3 dynamic-text-writing + 5 math + 1 math-runtime-fault + 1 math-reference fixture + 7 native-interop + 1 native-reference + 1 string-runtime-fault + 1 file-runtime-fault + 1 input-runtime-fault + 1 memory-fault + 1 list-fault + 1 collection-fault + 1 extended-memory-fault + 10 documentation tests |
 | Parser / AST (M03, M03.1, M04.2, M07, DO009, DO010, DO012, DO013, DO014, DO016, DO017, DO019, DO020) | **Implemented** | `ec-ast` + `ec-parser`; 50 unit tests + 9 bilingual AST parity tests; arithmetic/calls/conversions/aggregates/simplified iteration/aggregate ABI/null literal/restricted typed memory calls/pointer fields/header prototypes/quoted imports/restricted generic type syntax/bilingual file-write calls and ELib-resolved file operations |
 | Types / semantic (M04.1/M04.2/DO006/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO018/DO019/DO020/DO021/DO022) | **Implemented (supported subset)** | `ec-types` (10 tests) + `ec-semantic` (204 tests): types, constants, calls, arrays/structures, loops, initialization, ABI/addressability, nullness, memory, recursive structures, pointer fields, provenance, indexing, pointer arrays, public modular structures, dynamic arrays, extended memory, transitive collection effects, validated ELib metadata, bilingual file writing, opaque resource ownership and dynamic-string ownership/query rules, file-reading pointer/status contracts, input destination contracts and `text_source` writing arguments |
 | C17 backend (M05/M06/M07/DO009/DO010/DO012/DO013/DO014/DO015/DO016/DO017/DO019/DO020/DO021/DO022/DO023) | **Implemented (supported subset)** | `ec-codegen` (43 tests): deterministic C17, checked runtime, aggregate wrappers/ABI, ordered initialization, layout asserts, bounded writer, null guards, hash registry, memory runtime, collection runtime, shared file-resource runtime, owned-text, standard-input and mathematical runtimes, extended memory helpers, recursive layouts, indexing, pointer arrays, module source maps and one multi-file translation unit |
@@ -78,31 +78,32 @@ performance consolidation; Gate C native C interoperability package prepared).
 | Aggregate correctness (DO010) | **Implemented** | Ordered initialization, lvalue location temporaries, native layout/limits, resource controls, recovery reporting, ADR-038 |
 | Aggregate completion (DO010) | **Implemented under owner approval** | Array/structure by-value copy/params/returns, named init, addressable fields/elements, ABI docs, ADR-036/037 |
 | Prelude | Compiled from actual E source | Five functions automatic in both modes; metadata validated; canonical bilingual aliases |
-| Specification | Draft v1.4 + DO023 mathematics; DO024 Stage A/B consolidation implemented | `docs/specification/` |
+| Specification | Draft v1.5 + DO023 mathematics + DO024 native C interoperability | `docs/specification/` |
 | ADRs | ADR-001 … ADR-132 (mixed accepted/pending status per ADR) | `docs/adr/` |
 | Arithmetic / Prelude | Operators + Prelude execute natively | ADR-010/017/018/019/021; runtime checks M05 |
 | Control flow | Conditions, comparisons, logical operators, loops, break/continue, definite returns | ADR-015/025/026/027/028; M06 |
 
-Quality gates — all passing locally at the DO024 Stage A/B head:
+Quality gates — all passing locally at the DO024 Gate H head:
 
 ```text
 cargo fmt --all -- --check                              PASS
 cargo clippy --workspace --all-targets -- -D warnings   PASS
-cargo test --workspace                                  666 tests PASS
+cargo test --workspace                                  678 tests PASS
 cargo build --workspace                                 PASS
 scripts/sanitizers.sh                                   PASS
 ```
 
 Test detail: 38 CLI integration, 11 CLI unit, 8 modular audit, 1 C17
-reference test (32 reference programs), 10 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
+reference test (33 reference programs), 10 documentation, 1 ELib runtime, 2 file-module, 5 file-writing,
 8 file-resource, 5 dynamic-string integration, 6 file-reading, 5 standard-input
 integration, 3 dynamic-text-writing integration, 5 mathematical integration,
-1 math-runtime fault, 1 math-reference fixture, 1 string-runtime fault, 1 file-runtime fault, 1
+1 math-runtime fault, 1 math-reference fixture, 7 native-interoperability,
+1 native-reference, 1 string-runtime fault, 1 file-runtime fault, 1
 input-runtime fault, 1 collection fault, 1 extended-memory fault, 2
 memory-module contract, 1 memory-runtime fault, 1 linked-list fault, 134 native
-execution, 43 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity,
-50 parser unit, 9 parser bilingual parity, 204 semantic unit, 10 type-table
-unit. Documentation entries: 63.
+execution, 44 codegen unit, 12 diagnostics unit, 80 lexer unit, 5 lexer parity,
+52 parser unit, 9 parser bilingual parity, 205 semantic unit, 10 type-table
+unit. Documentation entries: 63; C17 reference programs: 33.
 
 ### DO012 — Null pointers and compiler hardening (2026-12-12)
 
@@ -251,6 +252,20 @@ unit. Documentation entries: 63.
   Gate C green at `52433ad` run `48937492968`; Gate D green at `7f39842` run
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
+
+### DO024 — Native C interoperability and runtime consolidation (in progress, 2026-12-15)
+
+- Resolved eight DO023 audit findings: output-parameter reassignment/escape,
+  nested forwarding normalization, selective math runtime emission,
+  high-precision numerical fixtures, math-header documentation, benchmark
+  evidence and final DO023 report reconciliation.
+- Added safe offset-based read delivery (167.1 -> 680.9 MiB/s local) without
+  weakening recovery guarantees.
+- Implemented approved scalar `extern "C"` / `externe "C"` declarations, fixed-
+  width ABI mapping, symbol aliases, trusted header verification, native source
+  and static-library linking, impure call semantics, and bilingual/mixed/C17
+  references.
+- Gate H verification/benchmarks and Gate I report remain.
 
 ### DO023 — Runtime safety stabilization and mathematics (in progress, 2026-12-14)
 

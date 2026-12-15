@@ -892,6 +892,11 @@ fn count_declarations(program: &Program) -> usize {
             Item::Struct(structure) => {
                 count = count.saturating_add(structure.fields.len());
             }
+            Item::ExternalBlock(block) => {
+                for function in &block.functions {
+                    count = count.saturating_add(1 + function.params.len());
+                }
+            }
             Item::Include(_) => {}
         }
     }

@@ -52,7 +52,10 @@ and filesystem artifacts.
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`. Mathematical references link the C17 math
-library where required.
+library where required. Native interoperability references are executable
+sources linked with their controlled native C fixtures and are verified by
+`native_references.rs` and `native_interop.rs`; they are not duplicated as
+unverified markdown programs.
 
 ## Manifest columns
 

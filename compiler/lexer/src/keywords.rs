@@ -53,6 +53,7 @@ pub enum ContextualIdentity {
     RangeEnd,
     RangeStep,
     ImplicitCounter,
+    ExternalDeclaration,
 }
 
 /// Where a registry entry is meaningful.
@@ -198,6 +199,22 @@ macro_rules! contextual {
     };
 }
 
+macro_rules! contextual_global {
+    ($identity:ident, $fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
+        Keyword {
+            french: $fr,
+            english: $en,
+            token: None,
+            class: KeywordClass::Contextual,
+            scope: KeywordScope::Global,
+            status: KeywordStatus::Implemented,
+            milestone: $milestone,
+            conflicts: $conflicts,
+            contextual: Some(ContextualIdentity::$identity),
+        }
+    };
+}
+
 macro_rules! contextual_identifier {
     ($identity:ident, $fr:expr, $en:expr, $milestone:expr, $conflicts:expr) => {
         Keyword {
@@ -259,6 +276,13 @@ pub const REGISTRY: &[Keyword] = &[
         TokenKind::Function,
         "M03",
         "function names remain case-sensitive identifiers"
+    ),
+    contextual_global!(
+        ExternalDeclaration,
+        "externe",
+        "extern",
+        "DO024",
+        "contextual only at top-level before a C ABI string; `externe`/`extern` remain ordinary identifiers elsewhere"
     ),
     reserved!(
         "principal",

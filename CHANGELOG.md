@@ -28,10 +28,22 @@ Milestone numbers refer to the Master Development Specification v1.0.
 - Gate C proposal for scalar `extern "C"` declarations, ABI mapping, native
   headers, symbol aliases, CLI linking and ownership boundaries.
 
+### Added (Gate D–G)
+
+- Scalar `extern "C"` / `externe "C"` declaration blocks with fixed-width
+  `int32_t`/`int64_t`/`float`/`bool`/`void` ABI and optional native symbol
+  aliases.
+- Trusted native-header verification, native C source and static-library
+  linking, `--native-include`/`--native-library`/`--native-library-path`, and
+  controlled missing-dependency/header-conflict diagnostics.
+- Bilingual, mixed/reverse and C17 native-interoperability references.
+
 ### Verified
 
-- 666 tests pass locally; formatting, clippy, build and sanitizers pass.
-- Native C interoperability remains unimplemented pending Gate C approval.
+- 678 tests pass locally; formatting, clippy, build and sanitizers pass.
+- Native C interoperability is implemented under the approved Gate C contract.
+- Gate H records exact-commit CI, native compiler/linking evidence, negative
+  tests and native-call/runtime benchmarks.
 
 ## [Unreleased] — Development Order 023 (runtime safety and mathematics)
 

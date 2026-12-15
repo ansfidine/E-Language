@@ -1,8 +1,9 @@
 # DO024 Native C Interoperability Contract
 
-**Status:** PENDING explicit project-owner approval at Gate C. No external
-declaration syntax, ABI implementation or native-linking CLI option is
-authorized until this package is approved.
+**Status:** APPROVED by the project owner at the mandatory Gate C checkpoint.
+The scalar `extern "C"` / `externe "C"` syntax, ABI mapping, header/alias policy,
+CLI linking options, trust/ownership boundary, external-call semantics and IEEE
+signed-zero correction are frozen for DO024 implementation.
 
 ## 1. Objective and trust boundary
 
@@ -220,18 +221,19 @@ OOP, automatic memory management and numeric text conversion remain deferred.
 
 ## 14. Approval record
 
-- [ ] Approve exact `extern "C"` / `externe "C"` block syntax and placement.
-- [ ] Approve type mapping and boolean policy.
-- [ ] Approve scalar-only/no-pointer/no-string/no-ownership ABI.
-- [ ] Approve symbol alias syntax.
-- [ ] Approve header verification strategy and limitations.
-- [ ] Approve CLI option names, repeatability and check/translate/build/run behavior.
-- [ ] Approve path/library validation and build security.
-- [ ] Approve default calling convention and platform matrix.
-- [ ] Approve external call evaluation/side-effect/optimization rules.
-- [ ] Approve diagnostic behavior and proposed codes.
-- [ ] Approve trust and ownership boundary.
-- [ ] Approve IEEE signed-zero correction for `MathPow`.
-- [ ] Approve compatibility consequences and deferred features.
+- [x] Approve exact `extern "C"` / `externe "C"` block syntax and placement.
+- [x] Approve type mapping and boolean policy.
+- [x] Approve scalar-only/no-pointer/no-string/no-ownership ABI.
+- [x] Approve symbol alias syntax.
+- [x] Approve header verification strategy and limitations.
+- [x] Approve CLI option names, repeatability and check/translate/build/run behavior.
+- [x] Approve path/library validation and build security.
+- [x] Approve default calling convention and platform matrix.
+- [x] Approve external call evaluation/side-effect/optimization rules.
+- [x] Approve diagnostic behavior and proposed codes.
+- [x] Approve trust and ownership boundary.
+- [x] Approve IEEE signed-zero correction for `MathPow`.
+- [x] Approve compatibility consequences and deferred features.
 
-Until this record is approved, Gate D–G implementation is blocked.
+Approval basis: DO024 Gate C owner answer. Later changes require a new
+explicit checkpoint.

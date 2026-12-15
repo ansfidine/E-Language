@@ -26,8 +26,21 @@ pub struct HirProgram {
     pub includes: Vec<HirInclude>,
     pub modules: Vec<HirModule>,
     pub functions: Vec<HirFunction>,
+    pub external_functions: Vec<HirExternalFunction>,
     pub math_core: bool,
     pub math_decimal: bool,
+}
+
+/// One approved native C function declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirExternalFunction {
+    pub symbol: SymbolId,
+    pub name: String,
+    pub native_symbol: String,
+    pub params: Vec<HirParam>,
+    pub return_type: TypeId,
+    pub span: Span,
+    pub source_index: usize,
 }
 
 /// A resolved built-in ELib module.
@@ -464,6 +477,11 @@ pub enum HirExprKind {
     /// DO023 advanced recoverable mathematical operation.
     MathTryCall {
         operation: crate::math::MathOperation,
+        args: Vec<HirExpr>,
+    },
+    /// DO024 approved native C function call.
+    ExternalCall {
+        symbol: SymbolId,
         args: Vec<HirExpr>,
     },
     /// Reserve usable capacity.

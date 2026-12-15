@@ -1,6 +1,6 @@
 # Native Ownership Boundary — DO024 Proposal
 
-**Status:** Proposed pending Gate C approval.
+**Status:** Implemented under the approved Gate C contract (DO024).
 
 - No implicit allocation, deallocation, ownership transfer or hidden copy occurs
   across the native boundary.

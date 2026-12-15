@@ -1,6 +1,6 @@
 # ADR-127: Scalar native ABI mapping
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** ADR-126, NATIVE_ABI_MODEL.md
 

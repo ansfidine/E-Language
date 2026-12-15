@@ -1,6 +1,6 @@
 # ADR-129: Native headers and symbol aliases
 
-- **Status:** Proposed — pending Gate C owner approval (DO024)
+- **Status:** Accepted — Gate C approved (DO024)
 - **Date:** 2026-12-15
 - **Related:** ADR-126, C_INTEROPERABILITY_CONTRACT_DO024.md
 

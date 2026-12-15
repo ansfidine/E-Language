@@ -48,6 +48,7 @@ pub enum SymbolKind {
     Variable,
     Parameter,
     Function,
+    ExternalFunction,
     EntryPoint,
     /// Implicit or explicit read-only simplified-loop counter.
     LoopCounter,
