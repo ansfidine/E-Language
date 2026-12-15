@@ -323,13 +323,14 @@ fn native_static_library_links_and_runs() {
             .status()
             .expect("cl");
         assert!(status.success());
-        let status = Command::new("lib")
+        let status = Command::new("lib.exe")
             .args(["/nologo", "/OUT:doubler.lib"])
             .arg(&object)
             .current_dir(&temp.path)
             .status()
-            .expect("lib");
+            .expect("lib.exe");
         assert!(status.success());
+        assert!(temp.path.join("doubler.lib").is_file());
     } else {
         let object = temp.path.join("native.o");
         let status = Command::new(&compiler)
