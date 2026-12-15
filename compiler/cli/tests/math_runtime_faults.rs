@@ -118,7 +118,7 @@ fn mathematical_runtime_preserves_ieee_edge_cases_and_outputs() {
     let program_c = temp.path.join("program.c");
     fs::write(
         &program_e,
-        "@lang en;\n#include<math.eh>\nfunction main() { return 0; }\n",
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(4.0); return 0; }\n",
     )
     .unwrap();
     let translate = Command::new(env!("CARGO_BIN_EXE_ec"))

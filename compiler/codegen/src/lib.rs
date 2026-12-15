@@ -30,8 +30,8 @@ use ec_semantic::{
 use ec_types::{Primitive, TypeId, TypeKind, TypeTable, NATIVE_SIZE_BYTES};
 
 use runtime::{
-    collection_runtime, extended_memory_runtime, file_runtime, input_runtime, math_runtime,
-    memory_runtime, runtime_preamble, string_runtime,
+    collection_runtime, extended_memory_runtime, file_runtime, input_runtime, math_core_runtime,
+    math_decimal_runtime, memory_runtime, runtime_preamble, string_runtime,
 };
 
 /// Conservative cumulative local/temporary storage per generated function.
@@ -296,7 +296,8 @@ struct Generator<'a> {
     uses_file: bool,
     uses_string: bool,
     uses_input: bool,
-    uses_math: bool,
+    uses_math_core: bool,
+    uses_math_decimal: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -315,11 +316,8 @@ impl<'a> Generator<'a> {
             .modules
             .iter()
             .any(|module| module.canonical == ec_semantic::input::INPUT_MODULE_CANONICAL);
-        let uses_math = input
-            .program
-            .modules
-            .iter()
-            .any(|module| module.canonical == ec_semantic::math::MATH_MODULE_CANONICAL);
+        let uses_math_core = input.program.math_core;
+        let uses_math_decimal = input.program.math_decimal;
         let uses_string = input
             .program
             .modules
@@ -366,7 +364,8 @@ impl<'a> Generator<'a> {
             uses_file,
             uses_string,
             uses_input,
-            uses_math,
+            uses_math_core,
+            uses_math_decimal,
         }
     }
 
@@ -449,8 +448,11 @@ impl<'a> Generator<'a> {
         if self.uses_input {
             out.push_str(input_runtime())?;
         }
-        if self.uses_math {
-            out.push_str(math_runtime())?;
+        if self.uses_math_core {
+            out.push_str(math_core_runtime())?;
+        }
+        if self.uses_math_decimal {
+            out.push_str(math_decimal_runtime())?;
         }
         if self.uses_collection {
             out.push_str(collection_runtime())?;
@@ -524,7 +526,7 @@ impl<'a> Generator<'a> {
         Ok(GeneratedC {
             c_source: out.finish()?,
             dependencies: self.dependencies.iter().copied().collect(),
-            link_libraries: if self.uses_math {
+            link_libraries: if self.uses_math_decimal {
                 vec!["m"]
             } else {
                 Vec::new()

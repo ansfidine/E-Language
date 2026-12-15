@@ -347,6 +347,9 @@ pub(crate) enum SemanticMessage {
     MathOutputPointerInvalid {
         expected: String,
     },
+    WritableOutputParameterReassigned {
+        name: String,
+    },
     DuplicateModule {
         module: String,
     },
@@ -500,6 +503,7 @@ impl SemanticMessage {
             Self::MathTypeRequiresModule => "E-T0101",
             Self::MathConstantReadOnly { .. } => "E-T0102",
             Self::MathOutputPointerInvalid { .. } => "E-T0103",
+            Self::WritableOutputParameterReassigned { .. } => "E-T0105",
             Self::DuplicateModule { .. } => "E-M0001",
             Self::MissingModule { .. } => "E-M0002",
             Self::ConflictingFunctionDeclaration { .. } => "E-M0003",
@@ -893,6 +897,9 @@ impl SemanticMessage {
             }
             Self::MathOutputPointerInvalid { expected } => format!(
                 "mathematical output pointer must be a non-null address of a writable `{expected}` variable or approved forwarded output parameter"
+            ),
+            Self::WritableOutputParameterReassigned { name } => format!(
+                "writable output parameter `{name}` must not be reassigned or have its address taken"
             ),
             Self::StringTypeRequiresModule => {
                 "dynamic string types require an explicit `string.eh` import".to_string()
@@ -1364,6 +1371,9 @@ impl SemanticMessage {
             }
             Self::MathOutputPointerInvalid { expected } => format!(
                 "le pointeur de sortie mathématique doit être l'adresse non nulle d'une variable `{expected}` accessible en écriture ou un paramètre de sortie transmis approuvé"
+            ),
+            Self::WritableOutputParameterReassigned { name } => format!(
+                "le paramètre de sortie accessible en écriture `{name}` ne doit pas être réaffecté ni voir son adresse prise"
             ),
             Self::StringTypeRequiresModule => {
                 "le type texte dynamique exige un import explicite de `texte.eh`".to_string()

@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
+## [Unreleased] — Development Order 024 (native C interoperability)
+
+### Fixed
+
+- Writable-output parameters cannot be reassigned or have their address taken
+  after output classification (`E-T0105`), closing the DO023 provenance bypass.
+- Nested parenthesized output forwarding now uses recursive normalization.
+- Mathematical runtime emission is selective: unused/constants-only imports emit
+  no math runtime; integer-only operations emit no decimal helpers or `m`.
+- Beginner file-reading delivery uses offset-based buffering and 64 KiB requests;
+  controlled read throughput improved from 167.1 to 680.9 MiB/s.
+- E math-contract examples now use `math.eh`; C17 examples retain `math.h`.
+- DO023 final evidence is reconciled in a separate correction record.
+
+### Added
+
+- High-precision Decimal-based reference generator and binary32 fixture file.
+- DO024 audit, runtime consolidation, benchmark and native-interoperability
+  architecture records; ADR-122–132.
+- Gate C proposal for scalar `extern "C"` declarations, ABI mapping, native
+  headers, symbol aliases, CLI linking and ownership boundaries.
+
+### Verified
+
+- 666 tests pass locally; formatting, clippy, build and sanitizers pass.
+- Native C interoperability remains unimplemented pending Gate C approval.
+
 ## [Unreleased] — Development Order 023 (runtime safety and mathematics)
 
 ### Fixed

@@ -273,6 +273,10 @@ struct Analyzer {
     parameter_indices: HashMap<SymbolId, usize>,
     function_output_params: HashMap<SymbolId, HashSet<usize>>,
     output_calls: Vec<OutputCallRecord>,
+    current_parameter_writes: HashSet<SymbolId>,
+    current_parameter_addresses: HashSet<SymbolId>,
+    uses_math_core: bool,
+    uses_math_decimal: bool,
 }
 
 impl Analyzer {
@@ -331,6 +335,10 @@ impl Analyzer {
             parameter_indices: HashMap::new(),
             function_output_params: HashMap::new(),
             output_calls: Vec::new(),
+            current_parameter_writes: HashSet::new(),
+            current_parameter_addresses: HashSet::new(),
+            uses_math_core: false,
+            uses_math_decimal: false,
         }
     }
 
@@ -451,6 +459,8 @@ impl Analyzer {
                 includes: self.includes,
                 modules: self.modules,
                 functions: self.functions,
+                math_core: self.uses_math_core,
+                math_decimal: self.uses_math_decimal,
             },
             symbols: self.symbols,
             types: self.types,
@@ -1795,6 +1805,8 @@ impl Analyzer {
         self.pointer_nullness.clear();
         let previous_function = self.current_function;
         self.current_function = Some(self.symbols.canonical_symbol(header.symbol));
+        self.current_parameter_writes.clear();
+        self.current_parameter_addresses.clear();
         let function_scope = self
             .symbols
             .new_scope(self.module_scope, ScopeKind::Function);
@@ -1841,6 +1853,28 @@ impl Analyzer {
             );
         }
 
+        if let Some(function) = self.current_function {
+            let outputs = self
+                .function_output_params
+                .get(&function)
+                .cloned()
+                .unwrap_or_default();
+            for index in outputs {
+                let Some(parameter) = params.get(index) else {
+                    continue;
+                };
+                if self.current_parameter_writes.contains(&parameter.symbol)
+                    || self.current_parameter_addresses.contains(&parameter.symbol)
+                {
+                    self.report(
+                        SemanticMessage::WritableOutputParameterReassigned {
+                            name: parameter.name.clone(),
+                        },
+                        parameter.span,
+                    );
+                }
+            }
+        }
         self.current_function = previous_function;
         HirFunction {
             symbol: header.symbol,
@@ -2416,6 +2450,24 @@ impl Analyzer {
 
     fn analyze_assign(&mut self, assign: &ast::AssignStmt, scope: ScopeId) -> HirAssign {
         let (target, target_ty) = self.check_assign_target(&assign.target, scope);
+        let written = match &target {
+            HirAssignTarget::Variable {
+                symbol: Some(symbol),
+                ..
+            } => Some(*symbol),
+            HirAssignTarget::PointerValue { operand, .. } => self.pointer_pointee_symbol(operand),
+            _ => None,
+        };
+        if let Some(symbol) = written {
+            if self
+                .symbols
+                .symbol(symbol)
+                .map(|symbol| symbol.kind == SymbolKind::Parameter)
+                .unwrap_or(false)
+            {
+                self.current_parameter_writes.insert(symbol);
+            }
+        }
         if self.types.is_file(target_ty) {
             self.report(SemanticMessage::FileResourceCopyForbidden, assign.span);
         }
@@ -4632,6 +4684,10 @@ impl Analyzer {
         } else {
             self.types.primitive(Primitive::Decimal)
         };
+        self.uses_math_core = true;
+        if !operation.is_numeric_dispatch() || self.types.kind(ty) == Some(TypeKind::Decimal) {
+            self.uses_math_decimal = true;
+        }
         HirExpr {
             kind: HirExprKind::MathCall {
                 operation,
@@ -4687,6 +4743,12 @@ impl Analyzer {
         };
         let mut checked = value_args;
         checked.push(output);
+        self.uses_math_core = true;
+        if !matches!(operation, math::MathOperation::TryAbs)
+            || self.types.kind(expected) == Some(TypeKind::Decimal)
+        {
+            self.uses_math_decimal = true;
+        }
         HirExpr {
             kind: HirExprKind::MathTryCall {
                 operation,
@@ -5200,20 +5262,7 @@ impl Analyzer {
                     let Some(argument) = call.args.get(index) else {
                         continue;
                     };
-                    let parameter = match &argument.kind {
-                        HirExprKind::Parenthesized { inner } => match &inner.kind {
-                            HirExprKind::Identifier {
-                                symbol: Some(symbol),
-                                ..
-                            } => Some(*symbol),
-                            _ => None,
-                        },
-                        HirExprKind::Identifier {
-                            symbol: Some(symbol),
-                            ..
-                        } => Some(*symbol),
-                        _ => None,
-                    };
+                    let parameter = forwarded_parameter_symbol(argument);
                     let (Some(caller), Some(parameter)) = (call.caller, parameter) else {
                         continue;
                     };
@@ -6170,6 +6219,15 @@ impl Analyzer {
             return self.error_expr(span);
         }
         if let Some(symbol) = self.lvalue_root_symbol(&operand) {
+            if self.types.is_pointer(operand.ty)
+                && self
+                    .symbols
+                    .symbol(symbol)
+                    .map(|symbol| symbol.kind == SymbolKind::Parameter)
+                    .unwrap_or(false)
+            {
+                self.current_parameter_addresses.insert(symbol);
+            }
             if self
                 .symbols
                 .symbol(symbol)
@@ -9215,6 +9273,17 @@ fn is_string_create_expr(expression: &ast::Expr, language: LanguageMode) -> bool
         }
         ast::Expr::Parenthesized { inner, .. } => is_string_create_expr(inner, language),
         _ => false,
+    }
+}
+
+fn forwarded_parameter_symbol(expression: &HirExpr) -> Option<SymbolId> {
+    match &expression.kind {
+        HirExprKind::Identifier {
+            symbol: Some(symbol),
+            ..
+        } => Some(*symbol),
+        HirExprKind::Parenthesized { inner } => forwarded_parameter_symbol(inner),
+        _ => None,
     }
 }
 

@@ -486,7 +486,7 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
 unions/enums/aliases, borrowed text views, runtime string concatenation,
-pointer-form writer sources, package management and dependency
+native C interoperability (proposed), pointer-form writer sources, package management and dependency
 downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
 indexing, general pointer-to-pointer equality, floating-point ranges, general

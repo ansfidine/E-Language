@@ -26,6 +26,8 @@ pub struct HirProgram {
     pub includes: Vec<HirInclude>,
     pub modules: Vec<HirModule>,
     pub functions: Vec<HirFunction>,
+    pub math_core: bool,
+    pub math_decimal: bool,
 }
 
 /// A resolved built-in ELib module.

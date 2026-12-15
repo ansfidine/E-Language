@@ -48,6 +48,7 @@ and filesystem artifacts.
 | dynamic-write-en/fr | FILE_LIBRARY.md | runnable | DO022 owned-text writing examples | 8 + exact artifacts |
 | math-basic/geometry/trig/advanced-en/fr | MATH_LIBRARY.md | runnable | DO023 mathematical examples | exact stable values |
 | math-mixed/reverse | MODULAR_PROGRAMMING.md | multi-file | DO023 bilingual math modules | 9 / 16 |
+| math-contract-en/fr/advanced | MATH_API_CONTRACT_DO023.md | runnable | DO024 architecture-contract examples | 12/3/3/pi or 9 |
 
 C17 relationships are recorded in the manifest and compiled/executed by
 `compiler/cli/tests/c17_references.rs`. Mathematical references link the C17 math
@@ -57,7 +58,9 @@ library where required.
 
 `id`, documentation path, classification, mode, root source, complete project
 files, exact stdout, diagnostic code, C17 reference, C17 reason, execution
-profiles, artifact contracts and input fixtures. Standard-input examples run
+profiles, artifact contracts and input fixtures. Complete architecture-contract
+examples use canonical manifest sources rather than duplicated unexecuted code.
+The current suite has 63 entries. Standard-input examples run
 with an empty stream and verify the documented EOF behavior. Input fixtures use
 `repository_source=working_target` mappings and are copied into the temporary
 working directory before execution. Empty/absent C17 requires an explicit reason.

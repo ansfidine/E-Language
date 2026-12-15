@@ -78,14 +78,33 @@ fn hello_generates_c17_without_manual_headers() {
 
 #[test]
 fn math_selects_math_runtime_and_native_library() {
-    let output = generated(
-        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(81.0); display MathAbs(-25); return 0; }\n",
+    let unused =
+        generated("@lang en;\n#include<math.eh>\nfunction main() { display 1; return 0; }\n");
+    assert!(!unused.c_source.contains("ec_math_status"));
+    assert!(unused.link_libraries.is_empty());
+
+    let constants = generated(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathPi; display MathE; return 0; }\n",
     );
-    assert!(output.c_source.contains("ec_math_sqrt_beginner"));
-    assert!(output.c_source.contains("ec_math_abs_i32"));
-    assert!(output.c_source.contains("ec_math_try_sqrt"));
-    assert_eq!(output.link_libraries, vec!["m"]);
-    assert!(!output.c_source.contains("ec_file_open"));
+    assert!(!constants.c_source.contains("ec_math_status"));
+    assert!(constants.link_libraries.is_empty());
+
+    let integers = generated(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathAbs(-25); display MathMin(10, 20); define integer out = 0; if (MathTryAbs(-7, PointerAddress(out)) != MathSuccess) { return 1; } return 0; }\n",
+    );
+    assert!(integers.c_source.contains("ec_math_abs_i32"));
+    assert!(!integers.c_source.contains("ec_math_sqrt_beginner"));
+    assert!(!integers.c_source.contains("#include <math.h>"));
+    assert!(integers.link_libraries.is_empty());
+
+    let decimal = generated(
+        "@lang en;\n#include<math.eh>\nfunction main() { display MathSqrt(81.0); display MathAbs(-2.5); return 0; }\n",
+    );
+    assert!(decimal.c_source.contains("ec_math_sqrt_beginner"));
+    assert!(decimal.c_source.contains("ec_math_abs_f32"));
+    assert!(decimal.c_source.contains("#include <math.h>"));
+    assert_eq!(decimal.link_libraries, vec!["m"]);
+    assert!(!decimal.c_source.contains("ec_file_open"));
 }
 
 #[test]

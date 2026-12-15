@@ -996,6 +996,7 @@ typedef struct {
     int eof;
     int read_failed;
     unsigned char *read_buffer;
+    size_t read_offset;
     size_t read_length;
     size_t read_capacity;
 } ec_file_slot;
@@ -1265,6 +1266,7 @@ EC_RUNTIME_FN void ec_file_read_buffer_clear(ec_file_slot *slot) {
     if (slot == NULL) return;
     free(slot->read_buffer);
     slot->read_buffer = NULL;
+    slot->read_offset = 0;
     slot->read_length = 0;
     slot->read_capacity = 0;
 }
@@ -1281,6 +1283,7 @@ EC_RUNTIME_FN int ec_file_read_buffer_prepare(ec_file_slot *slot) {
     unsigned char *buffer = (unsigned char *)malloc(EC_FILE_READ_BUFFER_SIZE);
     if (buffer == NULL) return 0;
     slot->read_buffer = buffer;
+    slot->read_offset = 0;
     slot->read_length = 0;
     slot->read_capacity = EC_FILE_READ_BUFFER_SIZE;
     return 1;
@@ -1890,14 +1893,12 @@ EC_RUNTIME_FN ec_file_status ec_file_size(ec_file *resource, int64_t *size,
 }
 
 EC_RUNTIME_FN void ec_file_read_consume(ec_file_slot *slot, size_t count) {
-    if (slot == NULL || slot->read_length == 0) return;
-    if (count >= slot->read_length) {
+    if (slot == NULL) return;
+    slot->read_offset += count;
+    if (slot->read_offset >= slot->read_length) {
+        slot->read_offset = 0;
         slot->read_length = 0;
-        return;
     }
-    memmove(slot->read_buffer, slot->read_buffer + count,
-            slot->read_length - count);
-    slot->read_length -= count;
 }
 
 /* Returns 1 on success, 0 on append failure, -1 when the destination cannot
@@ -1908,7 +1909,11 @@ EC_RUNTIME_FN int ec_file_read_commit(ec_file_slot *slot,
                                       size_t deliver,
                                       const char *file, int line) {
     if (slot == NULL || slot->read_buffer == NULL ||
-        deliver == 0 || deliver > slot->read_length) {
+        slot->read_offset > slot->read_length) {
+        return -1;
+    }
+    size_t retained = slot->read_length - slot->read_offset;
+    if (deliver == 0 || deliver > retained) {
         return -1;
     }
     if (destination->length > (int64_t)(INT64_MAX - 1) ||
@@ -1917,7 +1922,8 @@ EC_RUNTIME_FN int ec_file_read_commit(ec_file_slot *slot,
     }
     int64_t required = destination->length + (int64_t)deliver;
     if (!ec_string_reserve(destination, required, file, line)) return -1;
-    ec_string view = ec_make_string((const char *)slot->read_buffer, deliver);
+    ec_string view = ec_make_string(
+        (const char *)slot->read_buffer + slot->read_offset, deliver);
     if (!ec_string_append(destination, view, file, line)) return 0;
     ec_file_read_consume(slot, deliver);
     return 1;
@@ -1939,7 +1945,7 @@ EC_RUNTIME_FN ec_file_status ec_file_end(ec_file *resource, bool *end,
     }
     if (end == NULL) return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     if (slot->read_failed) return EC_FILE_STATUS_INVALID_ENCODING;
-    *end = slot->eof && slot->read_length == 0;
+    *end = slot->eof && slot->read_offset == slot->read_length;
     return EC_FILE_STATUS_SUCCESS;
 }
 
@@ -1964,24 +1970,30 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
         return EC_FILE_STATUS_UNSUPPORTED_OPERATION;
     }
     ec_string_validate_owner(destination, file, line);
+    *completed = 0;
     size_t wanted = 0;
     if (!ec_size_from_i64(requested, &wanted)) {
         return EC_FILE_STATUS_REQUEST_TOO_SMALL;
     }
     if (slot->read_failed) return EC_FILE_STATUS_INVALID_ENCODING;
     if (wanted == 0) return EC_FILE_STATUS_SUCCESS;
-    if (slot->eof && slot->read_length == 0) {
+    if (slot->eof && slot->read_offset == slot->read_length) {
         return EC_FILE_STATUS_SUCCESS;
     }
     if (!ec_file_read_buffer_prepare(slot)) {
         return EC_FILE_STATUS_RESOURCE_EXHAUSTED;
     }
 
-    /* Complete the first scalar before attempting delivery. Previously
-       consumed bytes remain in the resource buffer across recoverable native
-       failures, so retries can neither duplicate nor omit them. */
-    while (slot->read_length < 4 && !slot->eof) {
+    size_t retained = slot->read_length - slot->read_offset;
+    while (retained < 4 && !slot->eof) {
         size_t available = slot->read_capacity - slot->read_length;
+        if (available == 0 && slot->read_offset > 0) {
+            memmove(slot->read_buffer, slot->read_buffer + slot->read_offset,
+                    retained);
+            slot->read_offset = 0;
+            slot->read_length = retained;
+            available = slot->read_capacity - slot->read_length;
+        }
         if (available == 0) break;
         size_t target = available;
         if (target > (size_t)0x7FFFFFFF) target = (size_t)0x7FFFFFFF;
@@ -2025,13 +2037,15 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
             ec_runtime_fail(EC_R_FILE_PROGRESS, file, line);
         }
         slot->read_length += native_read;
+        retained += native_read;
     }
 
+    const unsigned char *data = slot->read_buffer + slot->read_offset;
     int invalid = 0;
-    size_t prefix = ec_string_utf8_prefix(
-        (const char *)slot->read_buffer, slot->read_length, &invalid);
-    if (invalid || (slot->eof && prefix < slot->read_length)) {
+    size_t prefix = ec_string_utf8_prefix((const char *)data, retained, &invalid);
+    if (invalid || (slot->eof && prefix < retained)) {
         slot->read_failed = 1;
+        slot->read_offset = 0;
         slot->read_length = 0;
         return EC_FILE_STATUS_INVALID_ENCODING;
     }
@@ -2039,18 +2053,19 @@ EC_RUNTIME_FN ec_file_status ec_file_read(ec_file *resource,
     size_t deliver = prefix;
     if (deliver > wanted) {
         int boundary_invalid = 0;
-        deliver = ec_string_utf8_prefix(
-            (const char *)slot->read_buffer, wanted, &boundary_invalid);
+        deliver = ec_string_utf8_prefix((const char *)data, wanted, &boundary_invalid);
         if (boundary_invalid) {
             slot->read_failed = 1;
+            slot->read_offset = 0;
             slot->read_length = 0;
             return EC_FILE_STATUS_INVALID_ENCODING;
         }
     }
     if (deliver == 0) {
-        if (slot->read_length == 0) return EC_FILE_STATUS_SUCCESS;
+        if (retained == 0) return EC_FILE_STATUS_SUCCESS;
         if (prefix > 0) return EC_FILE_STATUS_REQUEST_TOO_SMALL;
         slot->read_failed = 1;
+        slot->read_offset = 0;
         slot->read_length = 0;
         return EC_FILE_STATUS_INVALID_ENCODING;
     }
@@ -2088,7 +2103,9 @@ EC_RUNTIME_FN int ec_file_read_path_text(ec_string path,
         ec_dynamic_string probe = ec_string_create();
         ec_dynamic_string *target = &staged;
         int64_t request = remaining >= 4
-                              ? (remaining > 4096 ? 4096 : remaining)
+                              ? (remaining > (int64_t)EC_FILE_READ_BUFFER_SIZE
+                                     ? (int64_t)EC_FILE_READ_BUFFER_SIZE
+                                     : remaining)
                               : 4;
         int using_probe = remaining < 4;
         if (using_probe) target = &probe;
@@ -3084,11 +3101,9 @@ EC_RUNTIME_FN int ec_input_line(ec_dynamic_string *destination,
 
 /// DO023 approved mathematical runtime. Emitted for `elib.math` use; integer
 /// helpers require no C math library, decimal helpers use the C17 math library.
-pub(crate) fn math_runtime() -> &'static str {
-    r#"
-/* --- EC runtime: approved mathematical operations --- */
-#include <math.h>
-
+/// DO024 selective mathematical runtime: status and integer-only core.
+pub(crate) fn math_core_runtime() -> &'static str {
+    r#"/* --- EC runtime: approved mathematical status and integer core --- */
 typedef int32_t ec_math_status;
 
 enum {
@@ -3128,41 +3143,19 @@ EC_RUNTIME_FN int64_t ec_math_abs_i64(int64_t value, const char *file, int line)
     return value < 0 ? -value : value;
 }
 
-EC_RUNTIME_FN float ec_math_abs_f32(float value, const char *file, int line) {
-    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
-    return fabsf(value);
-}
-
 EC_RUNTIME_FN int32_t ec_math_min_i32(int32_t left, int32_t right) {
     return left < right ? left : right;
 }
+
 EC_RUNTIME_FN int32_t ec_math_max_i32(int32_t left, int32_t right) {
     return left > right ? left : right;
 }
+
 EC_RUNTIME_FN int64_t ec_math_min_i64(int64_t left, int64_t right) {
     return left < right ? left : right;
 }
+
 EC_RUNTIME_FN int64_t ec_math_max_i64(int64_t left, int64_t right) {
-    return left > right ? left : right;
-}
-EC_RUNTIME_FN float ec_math_min_f32(float left, float right,
-                                      const char *file, int line) {
-    if (!isfinite(left) || !isfinite(right)) {
-        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
-    }
-    if (left == 0.0f && right == 0.0f) {
-        return (signbit(left) || signbit(right)) ? -0.0f : 0.0f;
-    }
-    return left < right ? left : right;
-}
-EC_RUNTIME_FN float ec_math_max_f32(float left, float right,
-                                      const char *file, int line) {
-    if (!isfinite(left) || !isfinite(right)) {
-        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
-    }
-    if (left == 0.0f && right == 0.0f) {
-        return (signbit(left) && signbit(right)) ? -0.0f : 0.0f;
-    }
     return left > right ? left : right;
 }
 
@@ -3175,6 +3168,7 @@ EC_RUNTIME_FN ec_math_status ec_math_try_abs_i32(int32_t value, int32_t *out,
     *out = value < 0 ? -value : value;
     return EC_MATH_STATUS_SUCCESS;
 }
+
 EC_RUNTIME_FN ec_math_status ec_math_try_abs_i64(int64_t value, int64_t *out,
                                                  const char *file, int line) {
     (void)file;
@@ -3184,6 +3178,41 @@ EC_RUNTIME_FN ec_math_status ec_math_try_abs_i64(int64_t value, int64_t *out,
     *out = value < 0 ? -value : value;
     return EC_MATH_STATUS_SUCCESS;
 }
+"#
+}
+
+/// DO024 selective mathematical runtime: decimal helpers requiring <math.h>.
+pub(crate) fn math_decimal_runtime() -> &'static str {
+    r#"/* --- EC runtime: approved decimal mathematical operations --- */
+#include <math.h>
+
+EC_RUNTIME_FN float ec_math_abs_f32(float value, const char *file, int line) {
+    if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    return fabsf(value);
+}
+
+EC_RUNTIME_FN float ec_math_min_f32(float left, float right,
+                                      const char *file, int line) {
+    if (!isfinite(left) || !isfinite(right)) {
+        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    }
+    if (left == 0.0f && right == 0.0f) {
+        return (signbit(left) || signbit(right)) ? -0.0f : 0.0f;
+    }
+    return left < right ? left : right;
+}
+
+EC_RUNTIME_FN float ec_math_max_f32(float left, float right,
+                                      const char *file, int line) {
+    if (!isfinite(left) || !isfinite(right)) {
+        ec_runtime_fail(EC_R_MATH_INVALID, file, line);
+    }
+    if (left == 0.0f && right == 0.0f) {
+        return (signbit(left) && signbit(right)) ? -0.0f : 0.0f;
+    }
+    return left > right ? left : right;
+}
+
 EC_RUNTIME_FN ec_math_status ec_math_try_abs_f32(float value, float *out,
                                                  const char *file, int line) {
     (void)file;
@@ -3292,47 +3321,57 @@ EC_RUNTIME_FN float ec_math_pow_beginner(float base, float exponent,
     ec_math_status status = ec_math_try_pow(base, exponent, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_sqrt_beginner(float value, const char *file, int line) {
     float result = 0.0f;
     ec_math_status status = ec_math_try_sqrt(value, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_tan_beginner(float value, const char *file, int line) {
     float result = 0.0f;
     ec_math_status status = ec_math_try_tan(value, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_log_beginner(float value, const char *file, int line) {
     float result = 0.0f;
     ec_math_status status = ec_math_try_log(value, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_log10_beginner(float value, const char *file, int line) {
     float result = 0.0f;
     ec_math_status status = ec_math_try_log10(value, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_exp_beginner(float value, const char *file, int line) {
     float result = 0.0f;
     ec_math_status status = ec_math_try_exp(value, &result, file, line);
     return ec_math_beginner_unary(status, result, file, line);
 }
+
 EC_RUNTIME_FN float ec_math_round_beginner(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
     return roundf(value);
 }
+
 EC_RUNTIME_FN float ec_math_floor_beginner(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
     return floorf(value);
 }
+
 EC_RUNTIME_FN float ec_math_ceil_beginner(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
     return ceilf(value);
 }
+
 EC_RUNTIME_FN float ec_math_sin_beginner(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
     return sinf(value);
 }
+
 EC_RUNTIME_FN float ec_math_cos_beginner(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);
     return cosf(value);
