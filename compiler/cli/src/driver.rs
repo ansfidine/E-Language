@@ -307,10 +307,15 @@ fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<Generate
     let native_headers: Vec<String> = native_headers
         .iter()
         .map(|header| {
-            let absolute = std::path::absolute(header)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| header.clone());
-            let mut normalized = absolute.replace('\\', "/");
+            let path = Path::new(header);
+            let absolute = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                std::env::current_dir()
+                    .map(|directory| directory.join(path))
+                    .unwrap_or_else(|_| path.to_path_buf())
+            };
+            let mut normalized = absolute.to_string_lossy().replace('\\', "/");
             if let Some(stripped) = normalized.strip_prefix("//?/") {
                 normalized = stripped.to_string();
             }
