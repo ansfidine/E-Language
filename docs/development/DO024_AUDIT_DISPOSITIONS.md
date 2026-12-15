@@ -168,5 +168,5 @@ explicitly reconciled.
 | Documentation headers | contract examples and manifest |
 | Benchmarks | `DO024_BENCHMARKS.md` |
 | Report reconciliation | `DO023_REPORT_RECONCILIATION.md` |
-| Stage A/B commit | Pending Stage A/B commit |
-| Exact-commit CI | Pending Stage A/B CI |
+| Stage A/B + Gate C package commit | `c6ce1b3` |
+| Exact-commit CI | `49485586974` green (Ubuntu/macOS/Windows) |

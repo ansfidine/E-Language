@@ -1,6 +1,7 @@
 # DO024 — Runtime Safety and Performance Consolidation (Gate B)
 
-**Status:** Implemented; exact-commit CI pending the Stage A/B delivery commit.
+**Status:** Implemented; Stage A/B + Gate C package commit `c6ce1b3`, CI
+`49485586974` green on Ubuntu/macOS/Windows.
 
 ## 1. Read delivery optimization
 
@@ -59,6 +60,5 @@ forwarding and existing file/string/input/math programs remain valid.
 - `cargo test --workspace`: 666 tests pass.
 - `scripts/sanitizers.sh`: ASan/UBSan pass.
 - fmt, clippy, build: pass.
-- Exact-commit Ubuntu/macOS/Windows CI: recorded in the Stage A/B delivery
-  commit.
+- Exact-commit Ubuntu/macOS/Windows CI: `c6ce1b3`, run `49485586974`.
 - Benchmarks: `DO024_BENCHMARKS.md`.
