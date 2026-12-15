@@ -313,15 +313,14 @@ pub fn compile(
                         continue;
                     }
                     let file_name = format!("{library}.lib");
-                    let resolved = native
-                        .library_dirs
-                        .iter()
-                        .map(|directory| directory.join(&file_name))
-                        .find(|candidate| candidate.is_file());
-                    match resolved {
-                        Some(path) => command.arg(path),
-                        None => command.arg(file_name),
-                    };
+                    match native.library_dirs.first() {
+                        Some(directory) => {
+                            command.arg(directory.join(&file_name));
+                        }
+                        None => {
+                            command.arg(file_name);
+                        }
+                    }
                 }
             }
             // The Microsoft C runtime provides the math symbols used by the
