@@ -248,7 +248,7 @@ and reference fixture provenance; no single global epsilon is used.
 
 ```c
 @lang en;
-#include<math.h>
+#include<math.eh>
 function main() {
     define decimal root = MathSqrt(144.0);
     display root;
@@ -274,7 +274,7 @@ fonction principal() {
 
 ```c
 @lang en;
-#include<math.h>
+#include<math.eh>
 function main() {
     define decimal result = 0.0;
     if (MathTrySqrt(-4.0, PointerAddress(result)) != MathDomainError) { return 1; }
@@ -284,6 +284,14 @@ function main() {
     return 0;
 }
 ```
+
+Canonical executable sources for these examples are
+`examples/contracts/math_contract_en.e`, `math_contract_fr.e` and
+`math_contract_advanced_en.e`.
+
+<!-- verified-example: math-contract-en -->
+<!-- verified-example: math-contract-fr -->
+<!-- verified-example: math-contract-advanced-en -->
 
 ## 13. Deferred alternatives
 
@@ -315,3 +323,15 @@ FFI and automatic memory management remain deferred.
 
 Approval basis: DO023 Gate C owner answer. Implementation is authorized under
 this frozen contract; later changes require a new explicit checkpoint.
+
+---
+
+## DO024 proposed signed-zero correction (pending Gate C)
+
+DO024 audit A3 confirmed that the DO023 zero-base wording (`+0` for a positive
+exponent) disagrees with native `powf` for negative zero with odd integral
+exponents. The proposed DO024 correction, ADR-132, is IEEE-compatible:
+`(+0)^positive = +0`, `(-0)^odd positive integral = -0`,
+`(-0)^even positive integral = +0`, zero exponent = 1, and zero base with
+negative exponent = pole. This is not implemented until the Gate C owner
+package is approved.
