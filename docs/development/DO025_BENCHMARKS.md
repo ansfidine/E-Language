@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-18  
 **Baseline:** `dfe74dd` (DO024 final)  
-**Stage A/B head:** `de85b92` (CI `50152391259`)  
+**Stage A/B head:** `de85b92` (CI `50152391259`)
+**Separate backend head:** `a42be56` (CI recorded in Gate H)  
 **Local environment:** macOS Darwin 27.0.0 arm64, Apple clang 21.0.0,
 Rust/Cargo 1.100.1. Measurements are local indicators, not cross-platform
 guarantees.
@@ -97,9 +98,22 @@ bytes. Production replacement is not authorized in DO025.
 DO024 compiler medians on a small math program: `ec check` 0.0066 s,
 `ec translate` 0.0084 s, `ec build --release` 0.4171 s. Generated C sizes range
 from 25,739 bytes (no specialized module) to 35,693 bytes (decimal math).
-Release executable sizes are approximately 34.3 KiB. Separate-compilation
-clean/incremental/scalability measurements are pending Stage D–H and will be
-recorded only for the implemented backend.
+Release executable sizes are approximately 34.3 KiB.
+
+DO025 separate-backend clean-build scalability, one debug build each after a
+warm start, macOS arm64:
+
+| Modules | Single unit | Separate backend |
+|---:|---:|---:|
+| 1 | 0.385 s | 0.422 s |
+| 10 | 0.276 s | 0.917 s |
+| 50 | 0.301 s | 3.221 s |
+| 100 | 0.369 s | 6.044 s |
+
+The separate backend pays one native compiler process per module and currently
+has no cache reuse, so clean builds are slower than the single unit. Unchanged
+and incremental rebuilds are not yet optimized; they are conservatively treated
+as clean rebuilds. Cache reuse remains deferred under the approved contract.
 
 ## Method and limitations
 

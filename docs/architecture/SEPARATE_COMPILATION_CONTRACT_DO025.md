@@ -1,8 +1,8 @@
 # DO025 Separate Compilation Architecture Contract
 
-**Status:** PROPOSED — awaiting explicit project-owner approval at the mandatory
-Stage C checkpoint. No separate-compilation implementation may begin until every
-approval item in section 17 is checked.
+**Status:** APPROVED by the project owner on 2026-12-18 at the mandatory
+Stage C checkpoint (all 23 items). ADR-133 records the approval. Stage D–I
+implementation is authorized.
 
 **Baseline:** `dfe74dd8005665976ff4c72b28bb858f6f0b70e2`  
 **Branch:** `feature/do025-separate-compilation`  
@@ -229,31 +229,31 @@ possible. E diagnostics retain source locations.
 
 The owner must explicitly approve or amend each item:
 
-1. [ ] Separate compilation backend scope and internal Phase 1 selector
+1. [x] Separate compilation backend scope and internal Phase 1 selector
    (`EC_SEPARATE_COMPILATION=1`).
-2. [ ] Existing single-unit backend retained as default and differential
+2. [x] Existing single-unit backend retained as default and differential
    reference.
-3. [ ] Public CLI behavior unchanged; no `--separate` option in DO025.
-4. [ ] Module identity rules (project-relative canonical path + logical module).
-5. [ ] Symbol identity rules (stable module hash + canonical name + kind).
-6. [ ] Existing visibility semantics; no new visibility keyword.
-7. [ ] Internal generated-header interface and `_Static_assert` policy.
-8. [ ] One shared runtime object per executable; no per-module registries.
-9. [ ] Runtime capability selection across the whole module graph.
-10. [ ] Native object generation as internal `.o`/COFF/Mach-O artifacts.
-11. [ ] `.eo` remains deferred.
-12. [ ] `.elib` remains deferred.
-13. [ ] Dependency graph nodes/edges and preservation of existing cycles.
-14. [ ] Manifest schema `ec-manifest-v1` and required fields.
-15. [ ] Content-hash incremental invalidation rules.
-16. [ ] Semantic validation always runs; cache never bypasses it.
-17. [ ] Project-local cache, atomic publication and lock policy.
-18. [ ] Cache security and corrupted-artifact behavior.
-19. [ ] Native static library generation remains research-only in DO025.
-20. [ ] Compatibility consequences (internal artifacts are not public contracts).
-21. [ ] Deferred capabilities listed in section 1 remain deferred.
-22. [ ] Test and CI plan in section 18 is sufficient for Stage D–H.
-23. [ ] Stage A A4 native-symbol namespace restriction (C17 keywords,
+3. [x] Public CLI behavior unchanged; no `--separate` option in DO025.
+4. [x] Module identity rules (project-relative canonical path + logical module).
+5. [x] Symbol identity rules (stable module hash + canonical name + kind).
+6. [x] Existing visibility semantics; no new visibility keyword.
+7. [x] Internal generated-header interface and `_Static_assert` policy.
+8. [x] One shared runtime object per executable; no per-module registries.
+9. [x] Runtime capability selection across the whole module graph.
+10. [x] Native object generation as internal `.o`/COFF/Mach-O artifacts.
+11. [x] `.eo` remains deferred.
+12. [x] `.elib` remains deferred.
+13. [x] Dependency graph nodes/edges and preservation of existing cycles.
+14. [x] Manifest schema `ec-manifest-v1` and required fields.
+15. [x] Content-hash incremental invalidation rules.
+16. [x] Semantic validation always runs; cache never bypasses it.
+17. [x] Project-local cache, atomic publication and lock policy.
+18. [x] Cache security and corrupted-artifact behavior.
+19. [x] Native static library generation remains research-only in DO025.
+20. [x] Compatibility consequences (internal artifacts are not public contracts).
+21. [x] Deferred capabilities listed in section 1 remain deferred.
+22. [x] Test and CI plan in section 18 is sufficient for Stage D–H.
+23. [x] Stage A A4 native-symbol namespace restriction (C17 keywords,
     implementation-reserved leading underscores, `main`, and the generated
     `ec_` namespace) is approved as a compatibility consequence.
 
@@ -289,9 +289,10 @@ loading, automatic memory management and remote caches.
 
 ## 20. Approval record
 
-- [ ] Stage C contract approved as written.
-- [ ] Amendments recorded (if any).
-- [ ] ADR-133+ authorized.
-- [ ] Stage D implementation authorized.
+- [x] Stage C contract approved as written.
+- [x] Amendments recorded (if any).
+- [x] ADR-133+ authorized.
+- [x] Stage D implementation authorized.
 
-**Stop condition:** no Stage D work begins until the owner records approval.
+**Approval record:** the owner approved all 23 items on 2026-12-18. Stage D–I
+implementation proceeded under this contract; no public CLI or format was frozen.

@@ -253,6 +253,22 @@ unit. Documentation entries: 63; C17 reference programs: 33.
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
 
+### DO025 — Separate compilation and native objects (in review, 2026-12-18)
+
+- Resolved eight DO024 audit findings: deterministic native library resolution,
+  protected build inputs, platform-aware header paths, symbol namespace checks,
+  executable math fixtures, exact-input reference generation, mandatory native
+  tests and registry evidence.
+- Stage B runtime identity reviewed; existing single-unit runtime remains one
+  authoritative instance.
+- Owner approved the Stage C contract (ADR-133). Internal
+  `EC_SEPARATE_COMPILATION=1` backend generates module-specific C17 units, one
+  shared runtime object, native objects and a validated `ec-manifest-v1`
+  foundation. Single-unit backend remains the default.
+- Cache reuse, public `.eo`/`.elib`, public `--separate` and static-library
+  generation remain deferred.
+- Gate H verified at `a42be56` / CI `50155621850`; Gate I report prepared.
+
 ### DO024 — Native C interoperability and runtime consolidation (in progress, 2026-12-15)
 
 - Resolved eight DO023 audit findings: output-parameter reassignment/escape,

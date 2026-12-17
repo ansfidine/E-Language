@@ -486,7 +486,8 @@ documented platform limitation; ASan/UBSan are exercised on Linux and macOS.
 
 Not yet implemented: switch statements, bitwise/shift operators, VLAs,
 unions/enums/aliases, borrowed text views, runtime string concatenation,
-native pointers/strings/callbacks/variadics and general FFI, pointer-form
+public separate-compilation CLI/object/library formats, native
+pointers/strings/callbacks/variadics and general FFI, pointer-form
 writer sources, package management and dependency
 downloading, unrestricted pointer
 arithmetic/ordering/subtraction/casts, array decay, general interior-pointer
@@ -498,7 +499,9 @@ validated ELib module metadata **are** implemented. Scalar native C
 interoperability (`extern "C"`/`externe "C"`, fixed-width ABI, aliases,
 trusted headers and explicit native linking) **is** implemented under the
 approved DO024 contract; pointers, strings, callbacks, variadics, aggregates
-and ownership transfer remain deferred. Path-based file writing, explicit native file resources,
+and ownership transfer remain deferred. An internal separate-compilation
+backend is available only through `EC_SEPARATE_COMPILATION=1`; the single-unit
+backend remains the default and no public object/library format is frozen. Path-based file writing, explicit native file resources,
 public file reading, standard input, owned dynamic strings and non-owning
 dynamic-text writing sources and the mathematical standard library are
 implemented. Borrowed views, pointer-form writer sources, numeric text

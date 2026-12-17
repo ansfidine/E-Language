@@ -6,7 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
-## [Unreleased] — Development Order 024 (native C interoperability)
+## [Unreleased]
+### Added — DO025 separate compilation (internal)
+
+- Approved scalar separate-compilation backend selected only by
+  `EC_SEPARATE_COMPILATION=1`; the single-unit backend remains the default.
+- Module-specific C17 units, one shared runtime object, deterministic hashed
+  module symbols, native object compilation/linking and `ec-manifest-v1`
+  validation.
+- Canonical English/French/mixed/C17 separate examples.
+- Stage A corrections for native library resolution, protected publication,
+  header paths, symbol namespaces, executable math fixtures, reference
+  generation, mandatory native tests and registry evidence.
+
+### DO024 — Native C interoperability (verified baseline)
 
 ### Fixed
 

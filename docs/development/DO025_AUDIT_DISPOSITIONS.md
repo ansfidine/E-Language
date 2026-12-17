@@ -217,7 +217,7 @@ timing; separate-compilation build benchmarks await Stage D–H.
 | Item | Evidence |
 |---|---|
 | Eight findings dispositioned | This document |
-| Local tests | 684 pass |
+| Local tests | 688 pass |
 | Formatting/clippy/build | Pass |
 | Sanitizers | Pass with ASan/UBSan |
 | Exact-commit CI | `de85b92` / `50152391259`, all three platforms green |
