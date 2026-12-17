@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-18  
 **Baseline:** `dfe74dd` (DO024 final)  
-**Stage A/B head:** `21fca56`  
+**Stage A/B head:** `de85b92` (CI `50152391259`)  
 **Local environment:** macOS Darwin 27.0.0 arm64, Apple clang 21.0.0,
 Rust/Cargo 1.100.1. Measurements are local indicators, not cross-platform
 guarantees.

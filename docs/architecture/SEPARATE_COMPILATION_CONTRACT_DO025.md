@@ -253,6 +253,9 @@ The owner must explicitly approve or amend each item:
 20. [ ] Compatibility consequences (internal artifacts are not public contracts).
 21. [ ] Deferred capabilities listed in section 1 remain deferred.
 22. [ ] Test and CI plan in section 18 is sufficient for Stage D–H.
+23. [ ] Stage A A4 native-symbol namespace restriction (C17 keywords,
+    implementation-reserved leading underscores, `main`, and the generated
+    `ec_` namespace) is approved as a compatibility consequence.
 
 ## 18. Proposed verification
 

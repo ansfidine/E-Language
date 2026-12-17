@@ -2,8 +2,8 @@
 
 | Gate | Scope | Owner checkpoint | Status |
 |---|---|---|---|
-| A | Eight DO024 audit findings | Compatibility check if material | Implemented; Stage A/B CI pending/recorded |
-| B | Runtime safety/performance consolidation | None beyond approved direction | Implemented |
+| A | Eight DO024 audit findings | Compatibility check if material | Implemented; CI `50152391259` green |
+| B | Runtime safety/performance consolidation | None beyond approved direction | Implemented; runtime identity review recorded |
 | C | Separate compilation architecture | Mandatory approval | Contract prepared; awaiting approval |
 | D | Module graph, HIR and codegen | Stage C approval | Blocked |
 | E | Incremental manifests/cache | Stage C approval | Blocked |
