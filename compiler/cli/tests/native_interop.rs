@@ -75,6 +75,18 @@ fn native_available() -> bool {
         .unwrap_or(false)
 }
 
+fn require_native() -> bool {
+    if native_available() {
+        return true;
+    }
+    assert!(
+        env::var_os("EC_REQUIRE_NATIVE_TESTS").is_none(),
+        "EC_REQUIRE_NATIVE_TESTS is set but no C17 compiler was found"
+    );
+    eprintln!("skipping native test: no C17 compiler");
+    false
+}
+
 const NATIVE_HEADER: &str = r#"#include <stdint.h>
 int32_t doubler(int32_t value);
 int64_t add_long(int64_t left, int64_t right);
@@ -126,8 +138,7 @@ fn build_and_run(temp: &TempDir, source: &str) -> Output {
 
 #[test]
 fn scalar_native_calls_execute_in_both_languages() {
-    if !native_available() {
-        eprintln!("skipping native interop test: no C17 compiler");
+    if !require_native() {
         return;
     }
     let english = TempDir::new("en");
@@ -197,7 +208,7 @@ fonction principal() {
 
 #[test]
 fn native_dependency_and_header_failures_are_controlled() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let missing_header = TempDir::new("missing-header");
@@ -302,7 +313,7 @@ fn native_dependency_and_header_failures_are_controlled() {
 
 #[test]
 fn native_static_library_links_and_runs() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("static-lib");
@@ -389,7 +400,7 @@ fn native_static_library_links_and_runs() {
 
 #[test]
 fn external_wrappers_work_across_mixed_language_modules() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let french_module = TempDir::new("mixed-fr-module");
@@ -477,7 +488,7 @@ fn external_wrappers_work_across_mixed_language_modules() {
 
 #[test]
 fn external_calls_preserve_evaluation_order_and_side_effects() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("semantics");
@@ -600,7 +611,7 @@ fn check_and_translate_handle_external_declarations_without_native_builds() {
 
 #[test]
 fn ec_run_accepts_native_sources_and_headers() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("run");
@@ -633,4 +644,298 @@ fn ec_run_accepts_native_sources_and_headers() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
+}
+
+fn build_static_library(directory: &Path, name: &str, source: &str) {
+    fs::create_dir_all(directory).expect("library directory");
+    let compiler = native_compiler();
+    let compiler_name = Path::new(&compiler)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&compiler)
+        .to_ascii_lowercase();
+    let msvc =
+        compiler_name == "cl" || compiler_name == "cl.exe" || compiler_name.contains("clang-cl");
+    let source_path = directory.join(format!("{name}.c"));
+    fs::write(&source_path, source).expect("native library source");
+    if msvc {
+        let object = directory.join(format!("{name}.obj"));
+        let status = Command::new(&compiler)
+            .args(["/nologo", "/c"])
+            .arg(&source_path)
+            .arg(format!("/Fo:{}", object.display()))
+            .status()
+            .expect("cl");
+        assert!(status.success());
+        let status = Command::new("lib.exe")
+            .args([
+                "/nologo",
+                &format!("/OUT:{}", directory.join(format!("{name}.lib")).display()),
+            ])
+            .arg(&object)
+            .status()
+            .expect("lib.exe");
+        assert!(status.success());
+    } else {
+        let object = directory.join(format!("{name}.o"));
+        let status = Command::new(&compiler)
+            .args(["-std=c17", "-O2", "-c"])
+            .arg(&source_path)
+            .arg("-o")
+            .arg(&object)
+            .status()
+            .expect("cc");
+        assert!(status.success());
+        let status = Command::new("ar")
+            .args(["rcs", &format!("lib{name}.a")])
+            .arg(&object)
+            .current_dir(directory)
+            .status()
+            .expect("ar");
+        assert!(status.success());
+    }
+}
+
+#[test]
+fn multiple_native_libraries_resolve_across_directories() {
+    if !require_native() {
+        return;
+    }
+    let temp = TempDir::new("multi-lib");
+    temp.write(
+        "main.e",
+        "@lang en;\n\
+         extern \"C\" {\n\
+             function integer addone(integer value);\n\
+             function integer twice(integer value);\n\
+         }\n\
+         function main() { display addone(20) + twice(11); return 0; }\n",
+    );
+    let first = temp.path.join("first library \u{00fc}");
+    let second = temp.path.join("second library");
+    build_static_library(
+        &first,
+        "addone",
+        "int addone(int value) { return value + 1; }\n",
+    );
+    build_static_library(
+        &second,
+        "twice",
+        "int twice(int value) { return value * 2; }\n",
+    );
+
+    for (label, paths, program_name) in [
+        ("forward", [&first, &second], "program-forward"),
+        ("reverse", [&second, &first], "program-reverse"),
+    ] {
+        let mut command = temp.command();
+        command
+            .arg("build")
+            .arg("main.e")
+            .arg("--native-library")
+            .arg("addone")
+            .arg("--native-library")
+            .arg("twice");
+        for path in paths {
+            command.arg("--native-library-path").arg(path);
+        }
+        let output = command
+            .arg("-o")
+            .arg(program_name)
+            .output()
+            .expect("multi-library build");
+        assert!(
+            output.status.success(),
+            "{label}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let executable = temp.path.join(if cfg!(windows) {
+            format!("{program_name}.exe")
+        } else {
+            program_name.to_string()
+        });
+        let run = Command::new(executable).output().expect("run");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "43\n");
+    }
+
+    // The same library name in two explicit directories is ambiguous.
+    build_static_library(
+        &second,
+        "addone",
+        "int addone(int value) { return value + 100; }\n",
+    );
+    let duplicate = temp
+        .command()
+        .arg("build")
+        .arg("main.e")
+        .arg("--native-library")
+        .arg("twice")
+        .arg("--native-library")
+        .arg("addone")
+        .arg("--native-library-path")
+        .arg(&first)
+        .arg("--native-library-path")
+        .arg(&second)
+        .arg("-o")
+        .arg("program-duplicate")
+        .output()
+        .expect("duplicate build");
+    assert!(!duplicate.status.success());
+    let diagnostics = String::from_utf8_lossy(&duplicate.stderr);
+    assert!(
+        diagnostics.contains("ambiguous native library `addone`"),
+        "{diagnostics}"
+    );
+
+    // A missing library is a controlled nonzero failure.
+    let missing = temp
+        .command()
+        .arg("build")
+        .arg("main.e")
+        .arg("--native-library")
+        .arg("addone")
+        .arg("--native-library")
+        .arg("missing_library")
+        .arg("--native-library-path")
+        .arg(&first)
+        .arg("-o")
+        .arg("program-missing")
+        .output()
+        .expect("missing build");
+    assert!(!missing.status.success());
+}
+
+#[test]
+fn protected_build_inputs_are_never_overwritten() {
+    if !require_native() {
+        return;
+    }
+    let temp = TempDir::new("protected");
+    temp.write("native.c", "int addone(int value) { return value + 1; }\n");
+    let native_source = temp.path.join("native.c");
+    let before = fs::read(&native_source).expect("native source");
+    temp.write(
+        "main.e",
+        "@lang en;\n\
+         extern \"C\" { function integer addone(integer value); }\n\
+         function main() { display addone(1); return 0; }\n",
+    );
+
+    let executable_collision = temp
+        .command()
+        .arg("build")
+        .arg("main.e")
+        .arg("--c-source")
+        .arg("native.c")
+        .arg("-o")
+        .arg("native.c")
+        .output()
+        .expect("source collision build");
+    assert!(!executable_collision.status.success());
+    assert_eq!(
+        fs::read(&native_source).expect("native source after"),
+        before
+    );
+    assert!(String::from_utf8_lossy(&executable_collision.stderr)
+        .contains("refusing to overwrite build input"));
+
+    // Generated C output must not replace the native source either.
+    let generated_collision = temp
+        .command()
+        .arg("build")
+        .arg("main.e")
+        .arg("--c-source")
+        .arg("native.c")
+        .arg("--keep-c")
+        .arg("-o")
+        .arg("native")
+        .output()
+        .expect("generated C collision build");
+    assert!(!generated_collision.status.success());
+    assert_eq!(
+        fs::read(&native_source).expect("native source after keep-c"),
+        before
+    );
+
+    // Imported E headers and implementations are protected too.
+    temp.write(
+        "calc.eh",
+        "@lang en;\nfunction integer square(integer value);\n",
+    );
+    temp.write(
+        "calc.e",
+        "@lang en;\n#include \"calc.eh\"\nfunction integer square(integer value) { return value * value; }\n",
+    );
+    temp.write(
+        "module_main.e",
+        "@lang en;\n#include \"calc.eh\"\nfunction main() { display square(6); return 0; }\n",
+    );
+    for destination in ["calc.eh", "calc.e"] {
+        let bytes = fs::read(temp.path.join(destination)).expect("module input");
+        let build = temp
+            .command()
+            .arg("build")
+            .arg("module_main.e")
+            .arg("-o")
+            .arg(destination)
+            .output()
+            .expect("module collision build");
+        assert!(!build.status.success(), "{destination} should be protected");
+        assert_eq!(
+            fs::read(temp.path.join(destination)).expect("module input after"),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn native_header_paths_are_platform_aware_and_reproducible() {
+    let temp = TempDir::new("header-paths");
+    temp.write("main.e", "@lang en;\nextern \"C\" { function void ping(); }\nfunction main() { ping(); return 0; }\n");
+
+    #[cfg(not(windows))]
+    {
+        let header = "back\\slash.h";
+        temp.write(header, "void ping(void);\n");
+        let output = temp
+            .command()
+            .arg("translate")
+            .arg("main.e")
+            .arg("--to")
+            .arg("c")
+            .arg("--native-header")
+            .arg(header)
+            .arg("-o")
+            .arg("main.c")
+            .output()
+            .expect("translate backslash header");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let generated = fs::read_to_string(temp.path.join("main.c")).expect("generated C");
+        let expected = fs::canonicalize(temp.path.join(header)).expect("canonical header");
+        assert!(
+            generated.contains(&format!("#include \"{}\"", expected.display())),
+            "backslash filename must be preserved literally; generated:\n{generated}\nexpected: {expected:?}"
+        );
+    }
+
+    let quoted = "with\"quote.h";
+    temp.write(quoted, "void ping(void);\n");
+    let rejected = temp
+        .command()
+        .arg("translate")
+        .arg("main.e")
+        .arg("--to")
+        .arg("c")
+        .arg("--native-header")
+        .arg(quoted)
+        .arg("-o")
+        .arg("quoted.c")
+        .output()
+        .expect("translate quoted header");
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("cannot be represented"));
 }

@@ -65,10 +65,21 @@ fn native_available() -> bool {
         .unwrap_or(false)
 }
 
+fn require_native() -> bool {
+    if native_available() {
+        return true;
+    }
+    assert!(
+        env::var_os("EC_REQUIRE_NATIVE_TESTS").is_none(),
+        "EC_REQUIRE_NATIVE_TESTS is set but no C17 compiler was found"
+    );
+    eprintln!("skipping native test: no C17 compiler");
+    false
+}
+
 #[test]
 fn beginner_math_executes_bilingually() {
-    if !native_available() {
-        eprintln!("skipping math test: no C17 compiler");
+    if !require_native() {
         return;
     }
     let english = TempDir::new("en");
@@ -148,7 +159,7 @@ fonction principal() {
 
 #[test]
 fn advanced_math_preserves_output_and_reports_statuses() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("advanced");
@@ -190,7 +201,7 @@ function main() {
 
 #[test]
 fn beginner_math_errors_are_controlled_and_localized() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let cases = [
@@ -233,7 +244,7 @@ fn beginner_math_errors_are_controlled_and_localized() {
 
 #[test]
 fn advanced_math_abs_minimum_overflow_preserves_output() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("abs-overflow");
@@ -263,7 +274,7 @@ function main() {
 
 #[test]
 fn math_numerical_contracts_and_edge_cases_hold() {
-    if !native_available() {
+    if !require_native() {
         return;
     }
     let temp = TempDir::new("numerics");

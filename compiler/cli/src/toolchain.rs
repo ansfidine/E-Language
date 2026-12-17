@@ -232,6 +232,90 @@ pub struct NativeLinkInputs<'a> {
 }
 
 /// Compile a generated C file to a native executable.
+/// Resolve an MSVC library name against all explicit search directories.
+///
+/// Explicit directories take precedence over the toolchain's default `LIB`
+/// search path. A name found in more than one directory is ambiguous and is
+/// rejected instead of silently selecting an unrelated file.
+fn resolve_msvc_library(name: &str, directories: &[PathBuf]) -> Result<PathBuf, ToolchainError> {
+    let explicit = Path::new(name);
+    if explicit.extension().is_some() {
+        if explicit.is_file() {
+            return Ok(explicit.to_path_buf());
+        }
+        return Err(ToolchainError::new(format!(
+            "native library `{name}` does not exist or is not a file"
+        )));
+    }
+    let file_name = format!("{name}.lib");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for directory in directories {
+        let candidate = directory.join(&file_name);
+        if candidate.is_file() {
+            let identity = std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+            if !candidates.iter().any(|existing| {
+                std::fs::canonicalize(existing).unwrap_or_else(|_| existing.clone()) == identity
+            }) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    match candidates.len() {
+        0 => Ok(PathBuf::from(file_name)),
+        1 => Ok(candidates.remove(0)),
+        _ => Err(ToolchainError::new(format!(
+            "ambiguous native library `{name}` found in multiple search directories: {}; remove the duplicate or pass an explicit library file",
+            candidates
+                .iter()
+                .map(|path| format!("`{}`", path.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+/// Resolve a Unix library name against all explicit search directories.
+///
+/// The compiler does not choose between duplicate names in different
+/// directories; the linker remains responsible for choosing between static and
+/// shared variants within one directory.
+fn resolve_unix_library(name: &str, directories: &[PathBuf]) -> Result<(), ToolchainError> {
+    let file_names = [
+        format!("lib{name}.so"),
+        format!("lib{name}.dylib"),
+        format!("lib{name}.a"),
+    ];
+    let mut locations: Vec<PathBuf> = Vec::new();
+    for directory in directories {
+        for file_name in &file_names {
+            let candidate = directory.join(file_name);
+            if candidate.is_file() {
+                let identity =
+                    std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+                let parent = identity.parent().map(Path::to_path_buf);
+                if !locations
+                    .iter()
+                    .any(|existing| existing.parent().map(Path::to_path_buf) == parent)
+                {
+                    locations.push(candidate);
+                }
+                break;
+            }
+        }
+    }
+    if locations.len() > 1 {
+        return Err(ToolchainError::new(format!(
+            "ambiguous native library `{name}` found in multiple search directories: {}; remove the duplicate or pass explicit library paths",
+            locations
+                .iter()
+                .map(|path| format!("`{}`", path.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    Ok(())
+}
+
 pub fn compile(
     compiler: &NativeCompiler,
     c_path: &Path,
@@ -271,6 +355,7 @@ pub fn compile(
                 command.arg(format!("-l{library}"));
             }
             for library in native.libraries {
+                resolve_unix_library(library, native.library_dirs)?;
                 command.arg(format!("-l{library}"));
             }
         }
@@ -308,19 +393,7 @@ pub fn compile(
                     command.arg(format!("/LIBPATH:{}", directory.display()));
                 }
                 for library in native.libraries {
-                    if Path::new(library).extension().is_some() {
-                        command.arg(library);
-                        continue;
-                    }
-                    let file_name = format!("{library}.lib");
-                    match native.library_dirs.first() {
-                        Some(directory) => {
-                            command.arg(directory.join(&file_name));
-                        }
-                        None => {
-                            command.arg(file_name);
-                        }
-                    }
+                    command.arg(resolve_msvc_library(library, native.library_dirs)?);
                 }
             }
             // The Microsoft C runtime provides the math symbols used by the

@@ -34,10 +34,12 @@ int main(int argc, char **argv) {
         if (ec_string_length(&values[index], "bench", 1) != 5) return 1;
     }
     double queried = now_ms();
+    double validation_start = now_ms();
     for (size_t index = 0; index < count; index++) {
         if (ec_string_compare(&values[index], &values[(index + 1) % count],
                               "bench", 1) != 0) return 1;
     }
+    double validated = now_ms();
     for (size_t index = 0; index < count; index++) {
         ec_string_clear(&values[index], "bench", 1);
     }
@@ -46,9 +48,9 @@ int main(int argc, char **argv) {
         ec_string_free(&values[index], "bench", 1);
     }
     double freed = now_ms();
-    printf("n=%zu create_append=%.3f query10x=%.3f compare_clear=%.3f free=%.3f total=%.3f\n",
-           count, created - start, queried - created, cleared - queried,
-           freed - cleared, freed - start);
+    printf("n=%zu register_append=%.3f lookup10x=%.3f validate=%.3f clear=%.3f remove=%.3f total=%.3f\n",
+           count, created - start, queried - created, validated - validation_start,
+           cleared - validated, freed - cleared, freed - start);
     free(values);
     return 0;
 }

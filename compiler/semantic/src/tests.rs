@@ -5503,6 +5503,12 @@ fn native_external_declarations_validate_scalar_abi_bilingually() {
         "@lang en;\nextern \"C\" { function integer bad(integer value); function integer bad(long value); }\nfunction main() { return 0; }\n",
     );
     assert_has_code(&duplicate, "E-T0107");
+    for alias in ["while", "_reserved", "ec_runtime_helper", "main"] {
+        let reserved = analyze_source(&format!(
+            "@lang en;\nextern \"C\" {{ function integer bad(integer value) symbol \"{alias}\"; }}\nfunction main() {{ return 0; }}\n"
+        ));
+        assert_has_code(&reserved, "E-T0108");
+    }
     let conflicting = analyze_source(
         "@lang en;\nextern \"C\" { function integer first(integer value) symbol \"native\"; function long second(long value) symbol \"native\"; }\nfunction main() { return 0; }\n",
     );

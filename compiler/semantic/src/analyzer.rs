@@ -9579,8 +9579,65 @@ fn valid_native_symbol(name: &str) -> bool {
     if !(first == '_' || first.is_ascii_alphabetic()) {
         return false;
     }
-    chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+    if !chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric()) {
+        return false;
+    }
+    if C17_KEYWORDS.contains(&name) || name == "main" || name.starts_with("ec_") {
+        return false;
+    }
+    // C17 reserves identifiers beginning with `__` or `_[A-Z]` in all
+    // contexts, and identifiers beginning with `_` at file scope. Native
+    // declarations are emitted at file scope, so all leading-underscore names
+    // are rejected to avoid implementation-reserved identifiers.
+    !name.starts_with('_')
 }
+
+const C17_KEYWORDS: &[&str] = &[
+    "_Alignas",
+    "_Alignof",
+    "_Atomic",
+    "_Bool",
+    "_Complex",
+    "_Generic",
+    "_Imaginary",
+    "_Noreturn",
+    "_Static_assert",
+    "_Thread_local",
+    "auto",
+    "break",
+    "case",
+    "char",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "register",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "typedef",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+];
 
 fn external_type_label(kind: &ast::TypeKind) -> String {
     match kind {

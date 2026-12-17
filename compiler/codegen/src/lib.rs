@@ -447,7 +447,13 @@ impl<'a> Generator<'a> {
             out.push_fmt(format_args!("#include <{dependency}>\n"))?;
         }
         for header in self.input.native_headers {
-            out.push_fmt(format_args!("#include \"{}\"\n", c_string_contents(header)))?;
+            if header.contains('"') || header.contains('\n') || header.contains('\r') {
+                return Err(BackendError::new(
+                    "E-C0011",
+                    "native header path cannot be represented in a C include directive",
+                ));
+            }
+            out.push_fmt(format_args!("#include \"{header}\"\n"))?;
         }
         out.push_str("\n")?;
         out.push_str(&runtime_preamble(self.input.program.language))?;

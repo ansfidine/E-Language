@@ -157,9 +157,12 @@ pub fn build(
     let source = Path::new(path);
 
     validate_output_target(source, &executable, "executable")?;
+    let protected = protected_build_inputs(&checked, &native);
+    reject_protected_collision(&protected, &executable, "executable")?;
     let c_destination = if keep_c {
         let c_path = generated_c_destination(&executable)?;
         validate_output_target(source, &c_path, "generated C file")?;
+        reject_protected_collision(&protected, &c_path, "generated C file")?;
         if paths_refer_to_same_file(&executable, &c_path)? {
             return Err(Failure::usage(format!(
                 "executable and generated C file would be the same path `{}`",
@@ -264,6 +267,20 @@ pub fn translate(
         Some(destination) => {
             let source = Path::new(path);
             validate_output_target(source, &destination, "C output")?;
+            let mut protected: Vec<PathBuf> = checked
+                .sources
+                .iter()
+                .map(|source| PathBuf::from(source.name()))
+                .filter(|path| path.is_file())
+                .collect();
+            protected.extend(
+                native
+                    .headers
+                    .iter()
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_file()),
+            );
+            reject_protected_collision(&protected, &destination, "C output")?;
             let parent = parent_directory(&destination)?;
             let mut staging = TempDirectory::new_in(parent, "ec-translate")?;
             let staged = staging.path().join("output.c");
@@ -309,22 +326,8 @@ pub fn translate(
 fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<GeneratedC, Failure> {
     let native_headers: Vec<String> = native_headers
         .iter()
-        .map(|header| {
-            let path = Path::new(header);
-            let absolute = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                std::env::current_dir()
-                    .map(|directory| directory.join(path))
-                    .unwrap_or_else(|_| path.to_path_buf())
-            };
-            let mut normalized = absolute.to_string_lossy().replace('\\', "/");
-            if let Some(stripped) = normalized.strip_prefix("//?/") {
-                normalized = stripped.to_string();
-            }
-            normalized
-        })
-        .collect();
+        .map(|header| native_header_include(header))
+        .collect::<Result<_, _>>()?;
     let prelude = PreludeProgram::load().map_err(|error| Failure {
         exit: 2,
         message: format!("compiler initialization failed: {error}"),
@@ -340,6 +343,41 @@ fn generate_for(checked: &Checked, native_headers: &[String]) -> Result<Generate
         native_headers: &native_headers,
     })
     .map_err(|error| backend_failure(error.code, error.message))
+}
+
+/// Convert a native header path into a portable C `#include "..."` name.
+///
+/// C header names do not use C string escapes: a quote or newline cannot be
+/// represented, and a backslash is an ordinary filename character on Unix.
+/// Windows accepts forward slashes, so native separators are normalized only
+/// there. Non-UTF-8 paths are rejected rather than lossily converted.
+fn native_header_include(header: &str) -> Result<String, Failure> {
+    let path = absolute_user_path(Path::new(header));
+    let text = path.to_str().ok_or_else(|| {
+        Failure::usage(format!(
+            "native header path `{}` is not representable as UTF-8",
+            path.display()
+        ))
+    })?;
+    if text.chars().any(|ch| {
+        ch == '"' || ch == '\n' || ch == '\r' || ch == '\0' || (ch as u32) < 0x20 || ch == '\u{7f}'
+    }) {
+        return Err(Failure::usage(format!(
+            "native header path `{text}` contains characters that cannot be represented in a C include directive"
+        )));
+    }
+    #[cfg(windows)]
+    {
+        let mut normalized = text.replace('\\', "/");
+        if let Some(stripped) = normalized.strip_prefix("//?/") {
+            normalized = stripped.to_string();
+        }
+        Ok(normalized)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(text.to_string())
+    }
 }
 
 fn absolute_user_path(path: &Path) -> PathBuf {
@@ -390,6 +428,7 @@ fn validate_native_options(native: &NativeOptions, allow_link: bool) -> Result<(
                 "native header `{header}` does not exist or is not a file"
             )));
         }
+        native_header_include(header)?;
     }
     for directory in &native.include_dirs {
         if !directory.is_dir() {
@@ -509,6 +548,65 @@ fn checked_file_name(path: &Path) -> Result<&std::ffi::OsStr, Failure> {
 }
 
 /// Reject directories and any path that identifies the input source.
+/// Collect every known build input that must never be replaced by an output.
+///
+/// Transitive native header dependencies discovered only by the C preprocessor
+/// are not visible before native compilation; this function therefore protects
+/// the entry/module sources, E headers, explicit native sources and headers,
+/// and native libraries resolvable in the approved search directories.
+fn protected_build_inputs(checked: &Checked, native: &NativeOptions) -> Vec<PathBuf> {
+    let mut protected: Vec<PathBuf> = checked
+        .sources
+        .iter()
+        .map(|source| PathBuf::from(source.name()))
+        .filter(|path| path.is_file())
+        .collect();
+    protected.extend(native.sources.iter().filter(|path| path.is_file()).cloned());
+    protected.extend(
+        native
+            .headers
+            .iter()
+            .map(PathBuf::from)
+            .filter(|path| path.is_file()),
+    );
+    for library in &native.libraries {
+        if Path::new(library).extension().is_some() {
+            let path = PathBuf::from(library);
+            if path.is_file() {
+                protected.push(path);
+            }
+            continue;
+        }
+        for directory in &native.library_dirs {
+            for suffix in [".lib", ".a", ".so", ".dylib"] {
+                for prefix in ["", "lib"] {
+                    let candidate = directory.join(format!("{prefix}{library}{suffix}"));
+                    if candidate.is_file() {
+                        protected.push(candidate);
+                    }
+                }
+            }
+        }
+    }
+    protected
+}
+
+fn reject_protected_collision(
+    protected: &[PathBuf],
+    candidate: &Path,
+    label: &str,
+) -> Result<(), Failure> {
+    for input in protected {
+        if paths_refer_to_same_file(input, candidate)? {
+            return Err(Failure::usage(format!(
+                "refusing to overwrite build input `{}` with the {label}",
+                input.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn validate_output_target(source: &Path, candidate: &Path, label: &str) -> Result<(), Failure> {
     parent_directory(candidate)?;
     checked_file_name(candidate)?;

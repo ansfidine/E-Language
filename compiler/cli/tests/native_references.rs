@@ -41,6 +41,18 @@ fn native_available() -> bool {
         .unwrap_or(false)
 }
 
+fn require_native() -> bool {
+    if native_available() {
+        return true;
+    }
+    assert!(
+        env::var_os("EC_REQUIRE_NATIVE_TESTS").is_none(),
+        "EC_REQUIRE_NATIVE_TESTS is set but no C17 compiler was found"
+    );
+    eprintln!("skipping native test: no C17 compiler");
+    false
+}
+
 fn run_reference(source: &str) -> String {
     let root = repo_root();
     let output = Command::new(env!("CARGO_BIN_EXE_ec"))
@@ -65,8 +77,7 @@ fn run_reference(source: &str) -> String {
 
 #[test]
 fn native_scalar_references_execute_bilingually_and_modularly() {
-    if !native_available() {
-        eprintln!("skipping native reference test: no C17 compiler");
+    if !require_native() {
         return;
     }
     assert_eq!(
