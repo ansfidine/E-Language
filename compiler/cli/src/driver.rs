@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ec_codegen::{generate, CodegenInput, GeneratedC, PreludeProgram};
+use ec_codegen::{
+    generate, generate_separate, sha256_hex, CodegenInput, GeneratedC, PreludeProgram,
+};
 use ec_diagnostics::{render, Locale, SourceFile};
 use ec_semantic::{analyze_project, ModuleInput, SemanticOptions, SemanticOutput};
 
@@ -174,6 +176,10 @@ pub fn build(
         None
     };
 
+    if separate_enabled() {
+        return build_separate(&checked, &executable, profile, keep_c, &native);
+    }
+
     let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
         return Err(backend_failure(
@@ -202,6 +208,235 @@ pub fn build(
     if let Some(c_path) = c_destination {
         eprintln!("kept generated C at `{}`", c_path.display());
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn separate_enabled() -> bool {
+    matches!(
+        std::env::var("EC_SEPARATE_COMPILATION").as_deref(),
+        Ok("1") | Ok("true")
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_build_manifest(
+    path: &Path,
+    checked: &Checked,
+    native: &NativeOptions,
+    profile: BuildProfile,
+    compiler: &toolchain::NativeCompiler,
+    modules: &[(String, String)],
+    objects: &[String],
+    libraries: &[&str],
+) -> Result<(), Failure> {
+    let mut sources: Vec<&str> = checked.sources.iter().map(SourceFile::name).collect();
+    sources.sort_unstable();
+    let source_digest = sha256_hex(sources.join("\n").as_bytes());
+    let native_sources = native
+        .sources
+        .iter()
+        .map(|path| {
+            fs::read(path)
+                .map(|bytes| sha256_hex(&bytes))
+                .unwrap_or_else(|_| "unreadable".to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut text = String::new();
+    text.push_str("format=ec-manifest-v1\n");
+    text.push_str(&format!("compiler={}\n", env!("CARGO_PKG_VERSION")));
+    text.push_str("runtime_abi=1\n");
+    text.push_str(&format!(
+        "target={}-{}\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    text.push_str(&format!("toolchain={}\n", compiler.program));
+    text.push_str(&format!(
+        "profile={}\n",
+        if profile.is_debug() {
+            "debug"
+        } else {
+            "release"
+        }
+    ));
+    text.push_str(&format!("sources_sha256={source_digest}\n"));
+    text.push_str(&format!("native_sources_sha256={native_sources}\n"));
+    for (identity, object) in modules {
+        text.push_str(&format!("module={identity}\t{object}\n"));
+    }
+    for object in objects {
+        text.push_str(&format!("object={object}\n"));
+    }
+    for library in libraries {
+        text.push_str(&format!("library={library}\n"));
+    }
+    for library in &native.libraries {
+        text.push_str(&format!("native_library={library}\n"));
+    }
+    fs::write(path, text).map_err(|error| {
+        Failure::usage(format!(
+            "cannot write build manifest `{}`: {error}",
+            path.display()
+        ))
+    })
+}
+
+fn validate_build_manifest(path: &Path, objects: &[String]) -> Result<(), Failure> {
+    let text = fs::read_to_string(path).map_err(|error| {
+        Failure::usage(format!(
+            "cannot read build manifest `{}`: {error}",
+            path.display()
+        ))
+    })?;
+    let mut lines = text.lines();
+    if lines.next() != Some("format=ec-manifest-v1") {
+        return Err(Failure::usage("unsupported build manifest format"));
+    }
+    let mut seen_objects = 0usize;
+    for line in lines {
+        let Some(value) = line.strip_prefix("object=") else {
+            continue;
+        };
+        if !objects.iter().any(|object| object == value) {
+            return Err(Failure::usage(format!(
+                "build manifest references unknown object `{value}`"
+            )));
+        }
+        seen_objects += 1;
+    }
+    if seen_objects != objects.len() {
+        return Err(Failure::usage(
+            "build manifest does not list every generated object",
+        ));
+    }
+    Ok(())
+}
+
+fn build_separate(
+    checked: &Checked,
+    executable: &Path,
+    profile: BuildProfile,
+    keep_c: bool,
+    native: &NativeOptions,
+) -> Result<ExitCode, Failure> {
+    if keep_c {
+        return Err(Failure::usage(
+            "`--keep-c` is not supported by the experimental separate-compilation backend",
+        ));
+    }
+    let prelude = PreludeProgram::load().map_err(|error| Failure {
+        exit: 2,
+        message: format!("compiler initialization failed: {error}"),
+        code: None,
+    })?;
+    let generated = generate_separate(CodegenInput {
+        program: &checked.semantic.program,
+        symbols: &checked.semantic.symbols,
+        types: &checked.semantic.types,
+        prelude: &prelude,
+        source: &checked.source,
+        sources: Some(&checked.sources),
+        native_headers: &native.headers,
+    })
+    .map_err(|error| backend_failure(error.code, error.message))?;
+    if !generated.has_entry_point {
+        return Err(backend_failure(
+            "E-C0002",
+            "native executable builds require exactly one entry point (`principal`/`main`)",
+        ));
+    }
+
+    let mut layout = BuildLayout::new(executable, None)?;
+    let staging = layout.staging.path().to_path_buf();
+    fs::write(staging.join("ec_program.h"), &generated.header_source).map_err(|error| {
+        Failure::usage(format!("cannot write generated module header: {error}"))
+    })?;
+    fs::write(staging.join("ec_runtime.c"), &generated.runtime_source)
+        .map_err(|error| Failure::usage(format!("cannot write generated runtime unit: {error}")))?;
+    let object_directory = staging.join("objects");
+    fs::create_dir_all(&object_directory)
+        .map_err(|error| Failure::usage(format!("cannot create object directory: {error}")))?;
+    let extension = if cfg!(windows) { "obj" } else { "o" };
+    let mut units: Vec<(String, PathBuf)> =
+        vec![("ec_runtime.c".to_string(), staging.join("ec_runtime.c"))];
+    let mut module_objects: Vec<(String, String)> = Vec::new();
+    for module in &generated.modules {
+        let digest = sha256_hex(module.identity.as_bytes());
+        let short = &digest[..12];
+        let file_name = format!("ec_module_{short}.c");
+        if units.iter().any(|(existing, _)| existing == &file_name) {
+            return Err(Failure::usage(format!(
+                "module identity hash collision for `{}`",
+                module.identity
+            )));
+        }
+        let path = staging.join(&file_name);
+        fs::write(&path, &module.c_source).map_err(|error| {
+            Failure::usage(format!(
+                "cannot write generated module `{}`: {error}",
+                module.identity
+            ))
+        })?;
+        module_objects.push((module.identity.clone(), format!("ec_module_{short}.o")));
+        units.push((file_name, path));
+    }
+
+    let compiler = toolchain::detect().map_err(toolchain_failure)?;
+    let mut objects = Vec::with_capacity(units.len());
+    let mut object_names = Vec::with_capacity(units.len());
+    for (index, (name, path)) in units.iter().enumerate() {
+        let object_name = if index == 0 {
+            format!("ec_runtime.{extension}")
+        } else {
+            let module_index = index - 1;
+            let stem = module_objects[module_index]
+                .1
+                .strip_suffix(".o")
+                .unwrap_or(&module_objects[module_index].1);
+            format!("{stem}.{extension}")
+        };
+        object_names.push(object_name.clone());
+        let object = object_directory.join(&object_name);
+        toolchain::compile_object(
+            &compiler,
+            path,
+            &object,
+            profile.is_debug(),
+            std::slice::from_ref(&staging),
+        )
+        .map_err(|error| {
+            native_failure(toolchain::ToolchainError {
+                message: format!("while compiling `{name}`: {}", error.message),
+                diagnostics: error.diagnostics,
+            })
+        })?;
+        objects.push(object);
+    }
+    let manifest_path = staging.join("ec_manifest");
+    write_build_manifest(
+        &manifest_path,
+        checked,
+        native,
+        profile,
+        &compiler,
+        &module_objects,
+        &object_names,
+        &generated.link_libraries,
+    )?;
+    validate_build_manifest(&manifest_path, &object_names)?;
+    toolchain::link_objects(
+        &compiler,
+        &objects,
+        &native_link_inputs(native),
+        &layout.executable_path,
+        &generated.link_libraries,
+        profile.is_debug(),
+    )
+    .map_err(native_failure)?;
+    verify_native_artifact(&layout.executable_path)?;
+    layout.publish()?;
+    println!("built `{}`", executable.display());
     Ok(ExitCode::SUCCESS)
 }
 

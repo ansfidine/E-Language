@@ -261,6 +261,15 @@ fn traditional_c17_references_compile_and_execute() {
     );
     run_case(
         &compiler,
+        "separate-calculation",
+        &[
+            "examples/reference/c17/separate/calculation.c",
+            "examples/reference/c17/separate/main.c",
+        ],
+        "42\n",
+    );
+    run_case(
+        &compiler,
         "math-basic",
         &["examples/reference/c17/mathematics/basic.c"],
         "25\n10\n20\n8\n9\n3\n-3\n-2\n",

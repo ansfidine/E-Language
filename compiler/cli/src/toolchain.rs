@@ -324,6 +324,156 @@ fn resolve_unix_library(name: &str, directories: &[PathBuf]) -> Result<(), Toolc
     Ok(())
 }
 
+/// Compile one generated C unit to a native object.
+pub fn compile_object(
+    compiler: &NativeCompiler,
+    c_path: &Path,
+    object_path: &Path,
+    debug: bool,
+    include_dirs: &[PathBuf],
+) -> Result<(), ToolchainError> {
+    let mut command = Command::new(&compiler.program);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    match compiler.kind {
+        CompilerKind::Gnu => {
+            command
+                .arg("-std=c17")
+                .arg("-Wall")
+                .arg("-Wextra")
+                .arg("-Werror")
+                .arg("-pedantic")
+                .arg("-ffp-contract=off");
+            if debug {
+                command.arg("-O0").arg("-g").arg("-DEC_DEBUG=1");
+            } else {
+                command.arg("-O2");
+            }
+            for directory in include_dirs {
+                command.arg("-I").arg(directory);
+            }
+            command.arg("-c").arg(c_path).arg("-o").arg(object_path);
+        }
+        CompilerKind::Msvc => {
+            command
+                .arg("/nologo")
+                .arg("/std:c17")
+                .arg("/W4")
+                .arg("/WX")
+                .arg("/fp:precise");
+            if debug {
+                command.arg("/Od").arg("/Zi").arg("/FS").arg("/DEC_DEBUG=1");
+            } else {
+                command.arg("/O2");
+            }
+            for directory in include_dirs {
+                command.arg(format!("/I{}", directory.display()));
+            }
+            command
+                .arg("/c")
+                .arg(c_path)
+                .arg(format!("/Fo:{}", object_path.display()));
+        }
+    }
+    finish_toolchain(command, compiler, "compile")
+}
+
+/// Link generated objects and native inputs into an executable.
+pub fn link_objects(
+    compiler: &NativeCompiler,
+    objects: &[PathBuf],
+    native: &NativeLinkInputs<'_>,
+    executable: &Path,
+    link_libraries: &[&str],
+    debug: bool,
+) -> Result<(), ToolchainError> {
+    let mut command = Command::new(&compiler.program);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    match compiler.kind {
+        CompilerKind::Gnu => {
+            command
+                .arg("-std=c17")
+                .arg("-Wall")
+                .arg("-Wextra")
+                .arg("-Werror");
+            if debug {
+                command.arg("-O0").arg("-g");
+            } else {
+                command.arg("-O2");
+            }
+            for directory in native.include_dirs {
+                command.arg("-I").arg(directory);
+            }
+            command.arg("-o").arg(executable);
+            for object in objects {
+                command.arg(object);
+            }
+            for source in native.sources {
+                command.arg(source);
+            }
+            for directory in native.library_dirs {
+                command.arg("-L").arg(directory);
+            }
+            for library in link_libraries {
+                command.arg(format!("-l{library}"));
+            }
+            for library in native.libraries {
+                resolve_unix_library(library, native.library_dirs)?;
+                command.arg(format!("-l{library}"));
+            }
+        }
+        CompilerKind::Msvc => {
+            command
+                .arg("/nologo")
+                .arg(format!("/Fe:{}", executable.display()));
+            for object in objects {
+                command.arg(object);
+            }
+            for source in native.sources {
+                command.arg(source);
+            }
+            for directory in native.include_dirs {
+                command.arg(format!("/I{}", directory.display()));
+            }
+            if !native.libraries.is_empty() || !native.library_dirs.is_empty() {
+                command.arg("/link");
+                for directory in native.library_dirs {
+                    command.arg(format!("/LIBPATH:{}", directory.display()));
+                }
+                for library in native.libraries {
+                    command.arg(resolve_msvc_library(library, native.library_dirs)?);
+                }
+            }
+        }
+    }
+    finish_toolchain(command, compiler, "link")
+}
+
+fn finish_toolchain(
+    mut command: Command,
+    compiler: &NativeCompiler,
+    phase: &str,
+) -> Result<(), ToolchainError> {
+    let output = command.output().map_err(|error| {
+        ToolchainError::new(format!(
+            "cannot run native compiler `{}` ({phase}): {error}",
+            compiler.program
+        ))
+    })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let mut diagnostics = String::new();
+    diagnostics.push_str(&String::from_utf8_lossy(&output.stdout));
+    diagnostics.push_str(&String::from_utf8_lossy(&output.stderr));
+    Err(ToolchainError::with_diagnostics(
+        format!(
+            "native compiler `{}` failed during {phase} with status {}",
+            compiler.program, output.status
+        ),
+        diagnostics,
+    ))
+}
+
 pub fn compile(
     compiler: &NativeCompiler,
     c_path: &Path,
