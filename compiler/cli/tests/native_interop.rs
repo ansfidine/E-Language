@@ -933,20 +933,23 @@ fn native_header_paths_are_platform_aware_and_reproducible() {
         );
     }
 
-    let quoted = "with\"quote.h";
-    temp.write(quoted, "void ping(void);\n");
-    let rejected = temp
-        .command()
-        .arg("translate")
-        .arg("main.e")
-        .arg("--to")
-        .arg("c")
-        .arg("--native-header")
-        .arg(quoted)
-        .arg("-o")
-        .arg("quoted.c")
-        .output()
-        .expect("translate quoted header");
-    assert!(!rejected.status.success());
-    assert!(String::from_utf8_lossy(&rejected.stderr).contains("cannot be represented"));
+    #[cfg(not(windows))]
+    {
+        let quoted = "with\"quote.h";
+        temp.write(quoted, "void ping(void);\n");
+        let rejected = temp
+            .command()
+            .arg("translate")
+            .arg("main.e")
+            .arg("--to")
+            .arg("c")
+            .arg("--native-header")
+            .arg(quoted)
+            .arg("-o")
+            .arg("quoted.c")
+            .output()
+            .expect("translate quoted header");
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("cannot be represented"));
+    }
 }

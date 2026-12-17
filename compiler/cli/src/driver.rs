@@ -1115,7 +1115,10 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{publish_file, read_source_bounded, BuildLayout, PublishedFile, MAX_SOURCE_BYTES};
+    use super::{
+        native_header_include, publish_file, read_source_bounded, BuildLayout, PublishedFile,
+        MAX_SOURCE_BYTES,
+    };
 
     struct EnvGuard {
         key: &'static str,
@@ -1301,5 +1304,24 @@ mod tests {
             publish_file(&staged, &destination, &staging).expect_err("simulated install failure");
         assert!(error.recovery.is_none());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn native_header_include_policy_is_platform_aware() {
+        let error = native_header_include("bad\"name.h").expect_err("quote");
+        assert!(error.message.contains("cannot be represented"));
+        let error = native_header_include("bad\nname.h").expect_err("newline");
+        assert!(error.message.contains("cannot be represented"));
+
+        #[cfg(not(windows))]
+        {
+            let value = native_header_include("back\\slash.h").expect("unix backslash");
+            assert!(value.ends_with("back\\slash.h"));
+        }
+        #[cfg(windows)]
+        {
+            let value = native_header_include("nested\\header.h").expect("windows separator");
+            assert!(value.ends_with("nested/header.h"));
+        }
     }
 }
