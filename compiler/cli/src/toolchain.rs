@@ -262,14 +262,27 @@ fn resolve_msvc_library(name: &str, directories: &[PathBuf]) -> Result<PathBuf, 
     }
     match candidates.len() {
         0 if directories.is_empty() => Ok(PathBuf::from(file_name)),
-        0 => Err(ToolchainError::new(format!(
-            "native library `{name}` was not found in the explicit search directories: {}",
-            directories
-                .iter()
-                .map(|path| format!("`{}`", path.display()))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))),
+        0 => {
+            let listing = directories
+                .first()
+                .and_then(|directory| std::fs::read_dir(directory).ok())
+                .map(|entries| {
+                    entries
+                        .filter_map(|entry| entry.ok())
+                        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_else(|| "<unreadable>".to_string());
+            Err(ToolchainError::new(format!(
+                "native library `{name}` was not found in the explicit search directories: {} (entries: {listing})",
+                directories
+                    .iter()
+                    .map(|path| format!("`{}`", path.display()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )))
+        }
         1 => Ok(candidates.remove(0)),
         _ => Err(ToolchainError::new(format!(
             "ambiguous native library `{name}` found in multiple search directories: {}; remove the duplicate or pass an explicit library file",
