@@ -11,25 +11,16 @@ fn repo_root() -> PathBuf {
         .expect("repository root")
 }
 
-fn native_available() -> bool {
-    let value = env::var("EC_CC")
-        .or_else(|_| env::var("CC"))
-        .unwrap_or_else(|_| {
-            if cfg!(windows) {
-                "cl".to_string()
-            } else {
-                "cc".to_string()
-            }
-        });
+fn compiler_works(value: &str) -> bool {
     if value.trim().is_empty() {
         return false;
     }
-    let name = Path::new(&value)
+    let name = Path::new(value)
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or(&value)
+        .unwrap_or(value)
         .to_ascii_lowercase();
-    let mut command = Command::new(&value);
+    let mut command = Command::new(value);
     if name == "cl" || name == "cl.exe" || name.contains("clang-cl") {
         command.args(["/nologo", "/Bv"]);
     } else {
@@ -39,6 +30,30 @@ fn native_available() -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+fn native_compiler() -> String {
+    for variable in ["EC_CC", "CC"] {
+        if let Ok(value) = env::var(variable) {
+            if compiler_works(&value) {
+                return value;
+            }
+        }
+    }
+    #[cfg(windows)]
+    let candidates = ["cl", "clang", "gcc", "cc"];
+    #[cfg(not(windows))]
+    let candidates = ["cc", "gcc", "clang"];
+    for candidate in candidates {
+        if compiler_works(candidate) {
+            return candidate.to_string();
+        }
+    }
+    "cc".to_string()
+}
+
+fn native_available() -> bool {
+    compiler_works(&native_compiler())
 }
 
 fn require_native() -> bool {
