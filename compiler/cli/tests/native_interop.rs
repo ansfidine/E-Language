@@ -56,10 +56,18 @@ fn compiler_works(value: &str) -> bool {
     } else {
         command.arg("--version");
     }
-    command
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
+    match command.output() {
+        Ok(output) if name == "cl" || name == "cl.exe" || name.contains("clang-cl") => {
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            text.to_ascii_lowercase().contains("microsoft")
+        }
+        Ok(output) => output.status.success(),
+        Err(_) => false,
+    }
 }
 
 fn native_compiler() -> String {
