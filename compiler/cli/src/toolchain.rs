@@ -372,6 +372,10 @@ pub fn compile_object(
                 .arg("/c")
                 .arg(c_path)
                 .arg(format!("/Fo:{}", object_path.display()));
+            if debug {
+                let pdb = object_path.with_extension("pdb");
+                command.arg(format!("/Fd:{}", pdb.display()));
+            }
         }
     }
     finish_toolchain(command, compiler, "compile")
@@ -385,6 +389,7 @@ pub fn link_objects(
     executable: &Path,
     link_libraries: &[&str],
     debug: bool,
+    pdb_directory: &Path,
 ) -> Result<(), ToolchainError> {
     let mut command = Command::new(&compiler.program);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -394,7 +399,9 @@ pub fn link_objects(
                 .arg("-std=c17")
                 .arg("-Wall")
                 .arg("-Wextra")
-                .arg("-Werror");
+                .arg("-Werror")
+                .arg("-pedantic")
+                .arg("-ffp-contract=off");
             if debug {
                 command.arg("-O0").arg("-g");
             } else {
@@ -424,7 +431,18 @@ pub fn link_objects(
         CompilerKind::Msvc => {
             command
                 .arg("/nologo")
+                .arg("/std:c17")
+                .arg("/W4")
+                .arg("/WX")
+                .arg("/fp:precise")
                 .arg(format!("/Fe:{}", executable.display()));
+            if debug {
+                command.arg("/DEBUG");
+                command.arg(format!(
+                    "/PDB:{}",
+                    pdb_directory.join("ec-program.pdb").display()
+                ));
+            }
             for object in objects {
                 command.arg(object);
             }

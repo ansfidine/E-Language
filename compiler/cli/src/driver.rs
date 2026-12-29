@@ -4,7 +4,8 @@
 //! after the compiler exits successfully and the staged executable has been
 //! verified. Existing destinations are kept if compilation fails.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -177,8 +178,10 @@ pub fn build(
     };
 
     if separate_enabled() {
+        trace_build("backend=separate");
         return build_separate(&checked, &executable, profile, keep_c, &native);
     }
+    trace_build("backend=single");
 
     let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
@@ -211,11 +214,104 @@ pub fn build(
     Ok(ExitCode::SUCCESS)
 }
 
+fn trace_build(line: &str) {
+    let Ok(path) = std::env::var("EC_BUILD_TRACE") else {
+        return;
+    };
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 fn separate_enabled() -> bool {
     matches!(
         std::env::var("EC_SEPARATE_COMPILATION").as_deref(),
         Ok("1") | Ok("true")
     )
+}
+
+fn manifest_target() -> String {
+    format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn file_content_sha256(path: &Path) -> Option<String> {
+    fs::read(path).ok().map(|bytes| sha256_hex(&bytes))
+}
+
+fn normalized_source_name(name: &str) -> String {
+    name.replace('\\', "/")
+}
+
+fn module_source_records(checked: &Checked, identity: &str) -> (String, String) {
+    let relative = identity.strip_prefix("local:").unwrap_or(identity);
+    let suffix = format!("/{relative}");
+    let mut implementation = "unavailable".to_string();
+    let mut header = "-".to_string();
+    for source in &checked.sources {
+        let name = normalized_source_name(source.name());
+        let matches = name == relative
+            || name.ends_with(&suffix)
+            || name.ends_with(&format!("{relative}.e"))
+            || name.ends_with(&format!("{relative}.eh"));
+        if !matches {
+            continue;
+        }
+        if name.ends_with(".eh") {
+            if let Some(hash) = file_content_sha256(Path::new(source.name())) {
+                header = format!("{name}#{hash}");
+            }
+        } else if name.ends_with(".e") {
+            if let Some(hash) = file_content_sha256(Path::new(source.name())) {
+                implementation = format!("{name}#{hash}");
+            }
+        }
+    }
+    (implementation, header)
+}
+
+fn module_interface_digest(checked: &Checked, identity: &str) -> String {
+    let mut declarations: Vec<String> = checked
+        .semantic
+        .program
+        .functions
+        .iter()
+        .filter(|function| function.module == identity && function.is_public)
+        .map(|function| {
+            format!(
+                "{}:{}:{}",
+                function.name,
+                function.params.len(),
+                function.return_type.index()
+            )
+        })
+        .collect();
+    declarations.sort();
+    sha256_hex(declarations.join("\n").as_bytes())
+}
+
+fn toolchain_version(compiler: &toolchain::NativeCompiler) -> String {
+    let mut command = Command::new(&compiler.program);
+    if compiler.kind == toolchain::CompilerKind::Msvc {
+        command.args(["/nologo", "/Bv"]);
+    } else {
+        command.arg("--version");
+    }
+    command
+        .output()
+        .ok()
+        .map(|output| {
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            text.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("unknown")
+                .to_string()
+        })
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -227,31 +323,98 @@ fn write_build_manifest(
     compiler: &toolchain::NativeCompiler,
     modules: &[(String, String)],
     objects: &[String],
+    object_directory: &Path,
     libraries: &[&str],
 ) -> Result<(), Failure> {
-    let mut sources: Vec<&str> = checked.sources.iter().map(SourceFile::name).collect();
-    sources.sort_unstable();
-    let source_digest = sha256_hex(sources.join("\n").as_bytes());
+    let mut source_records: Vec<(String, String)> = Vec::new();
+    for source in &checked.sources {
+        if let Some(hash) = file_content_sha256(Path::new(source.name())) {
+            source_records.push((normalized_source_name(source.name()), hash));
+        }
+    }
+    source_records.sort();
+    let sources_digest = sha256_hex(
+        source_records
+            .iter()
+            .map(|(name, hash)| format!("{name}:{hash}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_bytes(),
+    );
     let native_sources = native
         .sources
         .iter()
         .map(|path| {
-            fs::read(path)
-                .map(|bytes| sha256_hex(&bytes))
-                .unwrap_or_else(|_| "unreadable".to_string())
+            file_content_sha256(path)
+                .map(|hash| {
+                    format!(
+                        "{}\t{hash}",
+                        normalized_source_name(&path.display().to_string())
+                    )
+                })
+                .unwrap_or_else(|| "unavailable".to_string())
         })
         .collect::<Vec<_>>()
         .join(",");
+    let native_headers = native
+        .headers
+        .iter()
+        .map(|header| {
+            file_content_sha256(Path::new(header))
+                .map(|hash| format!("{}\t{hash}", normalized_source_name(header)))
+                .unwrap_or_else(|| "unavailable".to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let capabilities = format!(
+        "memory={},string={},input={},math_core={},math_decimal={},collection={},file={}",
+        checked
+            .semantic
+            .program
+            .modules
+            .iter()
+            .any(|module| { module.canonical == ec_semantic::MEMORY_MODULE_CANONICAL }),
+        checked
+            .semantic
+            .program
+            .modules
+            .iter()
+            .any(|module| { module.canonical == ec_semantic::STRING_MODULE_CANONICAL }),
+        checked
+            .semantic
+            .program
+            .modules
+            .iter()
+            .any(|module| { module.canonical == ec_semantic::INPUT_MODULE_CANONICAL }),
+        checked.semantic.program.math_core,
+        checked.semantic.program.math_decimal,
+        checked.semantic.program.modules.iter().any(|module| {
+            module.canonical == ec_semantic::collection::COLLECTION_MODULE_CANONICAL
+        }),
+        checked
+            .semantic
+            .program
+            .modules
+            .iter()
+            .any(|module| { module.canonical == ec_semantic::FILE_MODULE_CANONICAL }),
+    );
+    let dependency_digest = sha256_hex(
+        format!(
+            "{sources_digest}\n{native_headers}\n{}",
+            native.libraries.to_vec().join(",")
+        )
+        .as_bytes(),
+    );
     let mut text = String::new();
     text.push_str("format=ec-manifest-v1\n");
-    text.push_str(&format!("compiler={}\n", env!("CARGO_PKG_VERSION")));
+    text.push_str(&format!("compiler=ec-{}\n", env!("CARGO_PKG_VERSION")));
     text.push_str("runtime_abi=1\n");
-    text.push_str(&format!(
-        "target={}-{}\n",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    ));
+    text.push_str(&format!("target={}\n", manifest_target()));
     text.push_str(&format!("toolchain={}\n", compiler.program));
+    text.push_str(&format!(
+        "toolchain_version={}\n",
+        toolchain_version(compiler)
+    ));
     text.push_str(&format!(
         "profile={}\n",
         if profile.is_debug() {
@@ -260,16 +423,34 @@ fn write_build_manifest(
             "release"
         }
     ));
-    text.push_str(&format!("sources_sha256={source_digest}\n"));
-    text.push_str(&format!("native_sources_sha256={native_sources}\n"));
+    text.push_str(&format!("sources_sha256={sources_digest}\n"));
+    text.push_str(&format!("native_sources={native_sources}\n"));
+    text.push_str(&format!("native_headers={native_headers}\n"));
+    text.push_str(&format!("dependencies_sha256={dependency_digest}\n"));
+    text.push_str("dependencies_complete=false\n");
+    text.push_str(&format!("capabilities={capabilities}\n"));
     for (identity, object) in modules {
-        text.push_str(&format!("module={identity}\t{object}\n"));
+        let (implementation, header) = module_source_records(checked, identity);
+        let interface = module_interface_digest(checked, identity);
+        text.push_str(&format!(
+            "module={identity}\t{object}\t{implementation}\t{header}\t{interface}\n"
+        ));
     }
     for object in objects {
-        text.push_str(&format!("object={object}\n"));
+        let bytes = fs::read(object_directory.join(object)).map_err(|error| {
+            Failure::usage(format!("cannot read generated object `{object}`: {error}"))
+        })?;
+        text.push_str(&format!(
+            "object={object}\t{}\t{}\n",
+            bytes.len(),
+            sha256_hex(&bytes)
+        ));
+    }
+    for object in objects {
+        text.push_str(&format!("link={object}\n"));
     }
     for library in libraries {
-        text.push_str(&format!("library={library}\n"));
+        text.push_str(&format!("math_library={library}\n"));
     }
     for library in &native.libraries {
         text.push_str(&format!("native_library={library}\n"));
@@ -282,7 +463,18 @@ fn write_build_manifest(
     })
 }
 
-fn validate_build_manifest(path: &Path, objects: &[String]) -> Result<(), Failure> {
+fn valid_manifest_hash(value: &str) -> bool {
+    value == "unavailable" || (value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
+}
+
+fn validate_build_manifest(
+    path: &Path,
+    expected_modules: &[(String, String)],
+    expected_objects: &[String],
+    object_directory: &Path,
+    expected_target: &str,
+    expected_profile: &str,
+) -> Result<(), Failure> {
     let text = fs::read_to_string(path).map_err(|error| {
         Failure::usage(format!(
             "cannot read build manifest `{}`: {error}",
@@ -293,21 +485,204 @@ fn validate_build_manifest(path: &Path, objects: &[String]) -> Result<(), Failur
     if lines.next() != Some("format=ec-manifest-v1") {
         return Err(Failure::usage("unsupported build manifest format"));
     }
-    let mut seen_objects = 0usize;
+    let mut scalars: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
+    let mut modules: std::collections::BTreeMap<String, (String, String)> =
+        std::collections::BTreeMap::new();
+    let mut objects: Vec<String> = Vec::new();
+    let mut object_digests: std::collections::BTreeMap<String, (u64, String)> =
+        std::collections::BTreeMap::new();
+    let mut links: Vec<String> = Vec::new();
     for line in lines {
-        let Some(value) = line.strip_prefix("object=") else {
-            continue;
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(Failure::usage("malformed build manifest row"));
         };
-        if !objects.iter().any(|object| object == value) {
+        match key {
+            "format" => {}
+            "module" => {
+                let fields: Vec<&str> = value.split('\t').collect();
+                if fields.len() != 5 {
+                    return Err(Failure::usage("malformed build manifest module row"));
+                }
+                if fields[0].contains("..")
+                    || fields[0].starts_with('/')
+                    || fields[0].contains('\\')
+                {
+                    return Err(Failure::usage("unsafe module identity in build manifest"));
+                }
+                if fields[1].contains('/') || fields[1].contains('\\') || fields[1].contains("..") {
+                    return Err(Failure::usage("unsafe object name in build manifest"));
+                }
+                if !valid_manifest_hash(fields[4]) {
+                    return Err(Failure::usage("invalid module interface digest"));
+                }
+                if fields[2] != "unavailable" {
+                    let source_fields: Vec<&str> = fields[2].split('#').collect();
+                    if source_fields.len() != 2 || !valid_manifest_hash(source_fields[1]) {
+                        return Err(Failure::usage("invalid module source digest"));
+                    }
+                }
+                if fields[3] != "-" {
+                    let header_fields: Vec<&str> = fields[3].split('#').collect();
+                    if header_fields.len() != 2 || !valid_manifest_hash(header_fields[1]) {
+                        return Err(Failure::usage("invalid module header digest"));
+                    }
+                }
+                if modules
+                    .insert(
+                        fields[0].to_string(),
+                        (fields[1].to_string(), fields[4].to_string()),
+                    )
+                    .is_some()
+                {
+                    return Err(Failure::usage("duplicate module in build manifest"));
+                }
+            }
+            "object" => {
+                let fields: Vec<&str> = value.split('\t').collect();
+                if fields.len() != 3 {
+                    return Err(Failure::usage("malformed build manifest object row"));
+                }
+                let name = fields[0];
+                if name.is_empty()
+                    || name.contains('/')
+                    || name.contains('\\')
+                    || name.contains("..")
+                {
+                    return Err(Failure::usage("unsafe object name in build manifest"));
+                }
+                if objects.iter().any(|existing| existing == name) {
+                    return Err(Failure::usage("duplicate object in build manifest"));
+                }
+                let size: u64 = fields[1]
+                    .parse()
+                    .map_err(|_| Failure::usage("invalid object size in build manifest"))?;
+                if !valid_manifest_hash(fields[2]) {
+                    return Err(Failure::usage("invalid object digest in build manifest"));
+                }
+                objects.push(name.to_string());
+                object_digests.insert(name.to_string(), (size, fields[2].to_string()));
+            }
+            "link" => links.push(value.to_string()),
+            "sources_sha256" | "dependencies_sha256" => {
+                if !valid_manifest_hash(value) {
+                    return Err(Failure::usage("invalid content digest in build manifest"));
+                }
+                scalars.insert(key, value);
+            }
+            "compiler"
+            | "runtime_abi"
+            | "target"
+            | "toolchain"
+            | "toolchain_version"
+            | "profile"
+            | "native_sources"
+            | "native_headers"
+            | "dependencies_complete"
+            | "capabilities"
+            | "math_library"
+            | "native_library" => {
+                scalars.insert(key, value);
+            }
+            _ => return Err(Failure::usage("unknown build manifest key")),
+        }
+    }
+    for required in [
+        "compiler",
+        "runtime_abi",
+        "target",
+        "toolchain",
+        "toolchain_version",
+        "profile",
+        "sources_sha256",
+        "native_sources",
+        "native_headers",
+        "dependencies_sha256",
+        "dependencies_complete",
+        "capabilities",
+    ] {
+        if !scalars.contains_key(required) {
             return Err(Failure::usage(format!(
-                "build manifest references unknown object `{value}`"
+                "build manifest missing `{required}`"
             )));
         }
-        seen_objects += 1;
     }
-    if seen_objects != objects.len() {
+    if scalars.get("target") != Some(&expected_target) {
+        return Err(Failure::usage("build manifest target mismatch"));
+    }
+    if scalars.get("profile") != Some(&expected_profile) {
+        return Err(Failure::usage("build manifest profile mismatch"));
+    }
+    if scalars.get("dependencies_complete") != Some(&"false") {
         return Err(Failure::usage(
-            "build manifest does not list every generated object",
+            "build manifest overclaims native dependency completeness",
+        ));
+    }
+    if modules.len() != expected_modules.len() {
+        return Err(Failure::usage("build manifest module count mismatch"));
+    }
+    for (identity, object) in expected_modules {
+        let Some((recorded_object, _)) = modules.get(identity) else {
+            return Err(Failure::usage(format!(
+                "build manifest missing module `{identity}`"
+            )));
+        };
+        if recorded_object != object {
+            return Err(Failure::usage(format!(
+                "build manifest object mismatch for module `{identity}`"
+            )));
+        }
+    }
+    if objects.len() != expected_objects.len() {
+        return Err(Failure::usage("build manifest object count mismatch"));
+    }
+    for (_, module_object) in expected_modules {
+        if !objects.iter().any(|object| object == module_object) {
+            return Err(Failure::usage(format!(
+                "build manifest module object `{module_object}` is not listed"
+            )));
+        }
+    }
+    for expected in expected_objects {
+        if !objects.iter().any(|object| object == expected) {
+            return Err(Failure::usage(format!(
+                "build manifest missing object `{expected}`"
+            )));
+        }
+        let artifact = object_directory.join(expected);
+        if !artifact.is_file() {
+            return Err(Failure::usage(format!(
+                "build manifest references missing object `{expected}`"
+            )));
+        }
+        let metadata = fs::metadata(&artifact).map_err(|error| {
+            Failure::usage(format!("cannot inspect object `{expected}`: {error}"))
+        })?;
+        if metadata.len() == 0 {
+            return Err(Failure::usage(format!(
+                "build manifest references empty object `{expected}`"
+            )));
+        }
+        let Some((recorded_size, recorded_hash)) = object_digests.get(expected) else {
+            return Err(Failure::usage(format!(
+                "build manifest has no digest for object `{expected}`"
+            )));
+        };
+        if *recorded_size != metadata.len() {
+            return Err(Failure::usage(format!(
+                "build manifest size mismatch for object `{expected}`"
+            )));
+        }
+        let bytes = fs::read(&artifact)
+            .map_err(|error| Failure::usage(format!("cannot read object `{expected}`: {error}")))?;
+        if sha256_hex(&bytes) != *recorded_hash {
+            return Err(Failure::usage(format!(
+                "build manifest digest mismatch for object `{expected}`"
+            )));
+        }
+    }
+    if links != expected_objects {
+        return Err(Failure::usage(
+            "build manifest link inputs are missing, duplicated or out of order",
         ));
     }
     Ok(())
@@ -325,11 +700,33 @@ fn build_separate(
             "`--keep-c` is not supported by the experimental separate-compilation backend",
         ));
     }
+    build_separate_artifact(checked, executable, profile, native)?;
+    println!("built `{}`", executable.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn compile_include_dirs(staging: &Path, native: &NativeOptions) -> Vec<PathBuf> {
+    let mut directories = vec![staging.to_path_buf()];
+    directories.extend(native.include_dirs.iter().cloned());
+    directories
+}
+
+fn build_separate_artifact(
+    checked: &Checked,
+    executable: &Path,
+    profile: BuildProfile,
+    native: &NativeOptions,
+) -> Result<(), Failure> {
     let prelude = PreludeProgram::load().map_err(|error| Failure {
         exit: 2,
         message: format!("compiler initialization failed: {error}"),
         code: None,
     })?;
+    let native_headers: Vec<String> = native
+        .headers
+        .iter()
+        .map(|header| native_header_include(header))
+        .collect::<Result<_, _>>()?;
     let generated = generate_separate(CodegenInput {
         program: &checked.semantic.program,
         symbols: &checked.semantic.symbols,
@@ -337,7 +734,7 @@ fn build_separate(
         prelude: &prelude,
         source: &checked.source,
         sources: Some(&checked.sources),
-        native_headers: &native.headers,
+        native_headers: &native_headers,
     })
     .map_err(|error| backend_failure(error.code, error.message))?;
     if !generated.has_entry_point {
@@ -378,7 +775,10 @@ fn build_separate(
                 module.identity
             ))
         })?;
-        module_objects.push((module.identity.clone(), format!("ec_module_{short}.o")));
+        module_objects.push((
+            module.identity.clone(),
+            format!("ec_module_{short}.{extension}"),
+        ));
         units.push((file_name, path));
     }
 
@@ -389,21 +789,20 @@ fn build_separate(
         let object_name = if index == 0 {
             format!("ec_runtime.{extension}")
         } else {
-            let module_index = index - 1;
-            let stem = module_objects[module_index]
-                .1
-                .strip_suffix(".o")
-                .unwrap_or(&module_objects[module_index].1);
-            format!("{stem}.{extension}")
+            module_objects[index - 1].1.clone()
         };
         object_names.push(object_name.clone());
         let object = object_directory.join(&object_name);
+        trace_build(&format!("unit={name}"));
+        if std::env::var("EC_TEST_FAIL_SEPARATE_UNIT").as_deref() == Ok(name.as_str()) {
+            return Err(Failure::source());
+        }
         toolchain::compile_object(
             &compiler,
             path,
             &object,
             profile.is_debug(),
-            std::slice::from_ref(&staging),
+            &compile_include_dirs(&staging, native),
         )
         .map_err(|error| {
             native_failure(toolchain::ToolchainError {
@@ -422,9 +821,28 @@ fn build_separate(
         &compiler,
         &module_objects,
         &object_names,
+        &object_directory,
         &generated.link_libraries,
     )?;
-    validate_build_manifest(&manifest_path, &object_names)?;
+    validate_build_manifest(
+        &manifest_path,
+        &module_objects,
+        &object_names,
+        &object_directory,
+        &manifest_target(),
+        if profile.is_debug() {
+            "debug"
+        } else {
+            "release"
+        },
+    )?;
+    if std::env::var_os("EC_TEST_FAIL_SEPARATE_MANIFEST").is_some() {
+        return Err(Failure::source());
+    }
+    if std::env::var_os("EC_TEST_FAIL_SEPARATE_LINK").is_some() {
+        return Err(Failure::source());
+    }
+    trace_build(&format!("link={}", objects.len()));
     toolchain::link_objects(
         &compiler,
         &objects,
@@ -432,12 +850,16 @@ fn build_separate(
         &layout.executable_path,
         &generated.link_libraries,
         profile.is_debug(),
+        &object_directory,
     )
     .map_err(native_failure)?;
     verify_native_artifact(&layout.executable_path)?;
     layout.publish()?;
-    println!("built `{}`", executable.display());
-    Ok(ExitCode::SUCCESS)
+    if std::env::var_os("EC_KEEP_SEPARATE_ARTIFACTS").is_some() {
+        trace_build(&format!("staging={}", layout.staging.path().display()));
+        layout.staging.preserve();
+    }
+    Ok(())
 }
 
 pub fn run(
@@ -449,6 +871,11 @@ pub fn run(
     let native = normalize_native_options(native);
     validate_native_options(&native, true)?;
     let checked = analyze_path(path, diagnostic_locale)?;
+    if separate_enabled() {
+        trace_build("backend=separate");
+        return run_separate(&checked, profile, &native);
+    }
+    trace_build("backend=single");
     let generated = generate_for(&checked, &native.headers)?;
     if !generated.has_entry_point {
         return Err(backend_failure(
@@ -488,6 +915,26 @@ pub fn run(
     Ok(ExitCode::from(exit.clamp(0, 255) as u8))
 }
 
+fn run_separate(
+    checked: &Checked,
+    profile: BuildProfile,
+    native: &NativeOptions,
+) -> Result<ExitCode, Failure> {
+    let temp = TempDirectory::new_in(&std::env::temp_dir(), "ec-run")?;
+    let executable = temp.path().join(toolchain::executable_name("ec-program"));
+    build_separate_artifact(checked, &executable, profile, native)?;
+    verify_native_artifact(&executable)?;
+    let status = Command::new(&executable).status().map_err(|error| {
+        Failure::usage(format!(
+            "cannot execute generated program `{}`: {error}",
+            executable.display()
+        ))
+    })?;
+    Ok(ExitCode::from(
+        status.code().unwrap_or(1).clamp(0, 255) as u8
+    ))
+}
+
 pub fn translate(
     path: &str,
     output: Option<PathBuf>,
@@ -502,6 +949,7 @@ pub fn translate(
         Some(destination) => {
             let source = Path::new(path);
             validate_output_target(source, &destination, "C output")?;
+            let _lock = DestinationLock::acquire(&destination)?;
             let mut protected: Vec<PathBuf> = checked
                 .sources
                 .iter()
@@ -940,12 +1388,106 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+#[derive(Debug)]
+struct DestinationLock {
+    path: PathBuf,
+}
+
+impl DestinationLock {
+    fn acquire(destination: &Path) -> Result<Self, Failure> {
+        let parent = parent_directory(destination)?;
+        let parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        let name = checked_file_name(destination)?
+            .to_string_lossy()
+            .into_owned();
+        let lock_path = parent.join(format!(".{name}.ec-lock"));
+        for attempt in 0..2 {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(mut file) => {
+                    let _ = writeln!(file, "pid={}", std::process::id());
+                    return Ok(Self { path: lock_path });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempt == 0 => {
+                    if stale_lock(&lock_path) {
+                        let _ = fs::remove_file(&lock_path);
+                        continue;
+                    }
+                    let owner = fs::read_to_string(&lock_path)
+                        .ok()
+                        .and_then(|text| {
+                            text.lines()
+                                .find_map(|line| line.strip_prefix("pid=").map(str::to_string))
+                        })
+                        .unwrap_or_else(|| "unknown".to_string());
+                    return Err(Failure::usage(format!(
+                        "destination `{}` is locked by another build (pid {owner}); lock `{}` is retained for safety",
+                        destination.display(),
+                        lock_path.display()
+                    )));
+                }
+                Err(error) => {
+                    return Err(Failure::usage(format!(
+                        "cannot lock destination `{}`: {error}",
+                        destination.display()
+                    )))
+                }
+            }
+        }
+        Err(Failure::usage(format!(
+            "cannot acquire destination lock for `{}`",
+            destination.display()
+        )))
+    }
+}
+
+impl Drop for DestinationLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn stale_lock(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let owner = fs::read_to_string(path).ok().and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("pid=")?.parse::<u32>().ok())
+        });
+        if let Some(pid) = owner {
+            if pid == std::process::id() {
+                return false;
+            }
+            return !Command::new("kill")
+                .arg("-0")
+                .arg(pid.to_string())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .map(|age| age.as_secs() > 3600)
+            .unwrap_or(false)
+    }
+}
+
 struct BuildLayout {
     destination: PathBuf,
     c_destination: Option<PathBuf>,
     staging: TempDirectory,
     c_path: PathBuf,
     executable_path: PathBuf,
+    _locks: Vec<DestinationLock>,
 }
 
 impl BuildLayout {
@@ -955,12 +1497,21 @@ impl BuildLayout {
         let executable_name = checked_file_name(destination)?;
         let executable_path = staging.path().join(executable_name);
         let c_path = staging.path().join("ec-program.c");
+        let mut lock_targets = vec![destination.to_path_buf()];
+        if let Some(c_path) = &c_destination {
+            lock_targets.push(c_path.clone());
+        }
+        let mut locks = Vec::new();
+        for target in lock_targets {
+            locks.push(DestinationLock::acquire(&target)?);
+        }
         Ok(Self {
             destination: destination.to_path_buf(),
             c_destination,
             staging,
             c_path,
             executable_path,
+            _locks: locks,
         })
     }
 
@@ -1351,8 +1902,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::{
-        native_header_include, publish_file, read_source_bounded, BuildLayout, PublishedFile,
-        MAX_SOURCE_BYTES,
+        file_content_sha256, native_header_include, publish_file, read_source_bounded,
+        validate_build_manifest, BuildLayout, DestinationLock, PublishedFile, MAX_SOURCE_BYTES,
     };
 
     struct EnvGuard {
@@ -1538,6 +2089,133 @@ mod tests {
         let error =
             publish_file(&staged, &destination, &staging).expect_err("simulated install failure");
         assert!(error.recovery.is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_manifest_validation_rejects_incomplete_duplicate_and_tampered_data() {
+        let root = workspace("manifest-validation");
+        let objects = root.join("objects");
+        fs::create_dir_all(&objects).expect("objects");
+        fs::write(objects.join("ec_runtime.o"), b"runtime").expect("runtime object");
+        fs::write(objects.join("ec_module_aaaaaaaaaaaa.o"), b"module").expect("module object");
+        let manifest = root.join("ec_manifest");
+        let valid = "format=ec-manifest-v1\n\
+compiler=ec-0.0.1\n\
+runtime_abi=1\n\
+target=macos-aarch64\n\
+toolchain=cc\n\
+toolchain_version=clang 1\n\
+profile=debug\n\
+sources_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\
+native_sources=\n\
+native_headers=\n\
+dependencies_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\
+dependencies_complete=false\n\
+capabilities=memory=false,string=false,input=false,math_core=false,math_decimal=false,collection=false,file=false\n\
+module=local:main\tec_module_aaaaaaaaaaaa.o\tmain.e#cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\t-\tdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n\
+object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n\
+object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n\
+link=ec_runtime.o\n\
+link=ec_module_aaaaaaaaaaaa.o\n";
+        fs::write(&manifest, valid).expect("valid manifest");
+        let modules = vec![(
+            "local:main".to_string(),
+            "ec_module_aaaaaaaaaaaa.o".to_string(),
+        )];
+        let expected_objects = vec![
+            "ec_runtime.o".to_string(),
+            "ec_module_aaaaaaaaaaaa.o".to_string(),
+        ];
+        validate_build_manifest(
+            &manifest,
+            &modules,
+            &expected_objects,
+            &objects,
+            "macos-aarch64",
+            "debug",
+        )
+        .expect("valid manifest");
+
+        for mutation in [
+            valid.replace("object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n", ""),
+            valid.replace(
+                "object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n",
+                "object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\nobject=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n",
+            ),
+            valid.replace(
+                "link=ec_runtime.o\nlink=ec_module_aaaaaaaaaaaa.o",
+                "link=ec_module_aaaaaaaaaaaa.o\nlink=ec_runtime.o",
+            ),
+            valid.replace("module=local:main", "module=../escape"),
+            valid.replace("profile=debug", "profile=release"),
+            valid.replace("dependencies_complete=false", "dependencies_complete=true"),
+            valid.replace("sources_sha256=aaaaaaaa", "sources_sha256=zzzzzzzz"),
+        ] {
+            fs::write(&manifest, mutation).expect("mutated manifest");
+            assert!(validate_build_manifest(
+                &manifest,
+                &modules,
+                &expected_objects,
+                &objects,
+                "macos-aarch64",
+                "debug",
+            )
+            .is_err());
+        }
+        fs::write(objects.join("ec_runtime.o"), b"").expect("empty object");
+        fs::write(&manifest, valid).expect("restore valid");
+        assert!(validate_build_manifest(
+            &manifest,
+            &modules,
+            &expected_objects,
+            &objects,
+            "macos-aarch64",
+            "debug",
+        )
+        .is_err());
+
+        let first = root.join("same-name.txt");
+        fs::write(&first, b"one").expect("first");
+        let first_hash = file_content_sha256(&first).expect("first hash");
+        fs::write(&first, b"two").expect("second");
+        assert_ne!(
+            first_hash,
+            file_content_sha256(&first).expect("second hash")
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn destination_locks_serialize_the_same_output_and_clean_up() {
+        let root = workspace("destination-lock");
+        let destination = root.join("program");
+        let first = DestinationLock::acquire(&destination).expect("first lock");
+        let second = DestinationLock::acquire(&destination).expect_err("second lock");
+        assert!(second.message.contains("locked by another build"));
+        drop(first);
+        let third = DestinationLock::acquire(&destination).expect("lock after drop");
+        drop(third);
+        assert!(!root.join(".program.ec-lock").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stale_destination_locks_are_recovered_on_supported_platforms() {
+        let root = workspace("stale-lock");
+        let destination = root.join("program");
+        let lock = root.join(".program.ec-lock");
+        fs::write(&lock, "pid=999999999\n").expect("stale lock");
+        #[cfg(unix)]
+        {
+            let acquired = DestinationLock::acquire(&destination).expect("stale lock recovery");
+            drop(acquired);
+            assert!(!lock.exists());
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = fs::remove_file(&lock);
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -25,6 +25,9 @@ impl TempDir {
     }
     fn write(&self, name: &str, contents: &str) -> PathBuf {
         let path = self.path.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("fixture parent");
+        }
         fs::write(&path, contents).expect("fixture");
         path
     }
@@ -959,5 +962,58 @@ fn native_header_paths_are_platform_aware_and_reproducible() {
             .expect("translate quoted header");
         assert!(!rejected.status.success());
         assert!(String::from_utf8_lossy(&rejected.stderr).contains("cannot be represented"));
+    }
+}
+
+#[test]
+fn separate_native_headers_use_native_include_directories() {
+    if !require_native() {
+        return;
+    }
+    let temp = TempDir::new("native-include");
+    temp.write(
+        "include/dependency.h",
+        "#include <stdint.h>\nint32_t dependency_add(int32_t value);\n",
+    );
+    temp.write(
+        "native.h",
+        "#include <stdint.h>\n#include \"dependency.h\"\nint32_t with_dependency(int32_t value);\n",
+    );
+    temp.write(
+        "native.c",
+        "#include \"native.h\"\nint32_t dependency_add(int32_t value) { return value + 1; }\nint32_t with_dependency(int32_t value) { return dependency_add(value) * 2; }\n",
+    );
+    temp.write(
+        "main.e",
+        "@lang en;\nextern \"C\" { function integer with_dependency(integer value); }\nfunction main() { display with_dependency(20); return 0; }\n",
+    );
+    for args in [vec![], vec!["--release"]] {
+        let executable = temp.path.join(format!(
+            "program{}{}",
+            args.len(),
+            if cfg!(windows) { ".exe" } else { "" }
+        ));
+        let mut command = temp.command();
+        command
+            .arg("build")
+            .arg("main.e")
+            .arg("--c-source")
+            .arg("native.c")
+            .arg("--native-header")
+            .arg("native.h")
+            .arg("--native-include")
+            .arg("include")
+            .args(&args)
+            .arg("-o")
+            .arg(&executable)
+            .env("EC_SEPARATE_COMPILATION", "1");
+        let output = command.output().expect("separate native include build");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let run = Command::new(&executable).output().expect("run");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
     }
 }

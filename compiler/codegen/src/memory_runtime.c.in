@@ -30,6 +30,8 @@ typedef struct {
     unsigned char state;
 } ec_memory_slot;
 
+/* EC_RUNTIME_TYPES_END */
+
 static ec_memory_slot *ec_memory_slots = NULL;
 static size_t ec_memory_capacity = 0;
 static size_t ec_memory_length = 0;

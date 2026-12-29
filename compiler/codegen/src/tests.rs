@@ -32,6 +32,11 @@ fn generate_named_source(source: &str, name: &str) -> Result<GeneratedC, crate::
     })
 }
 
+fn private_name(name: &str) -> String {
+    let digest = crate::sha256_hex(b"local:main");
+    format!("ec_m_{}_{}_p", &digest[..12], name)
+}
+
 fn generated(source: &str) -> GeneratedC {
     generate_source(source).expect("generation")
 }
@@ -228,11 +233,11 @@ fn evaluation_order_is_materialized_left_to_right() {
     );
     let first = output
         .c_source
-        .find("ec_t_0 = ec_fn_first_")
+        .find(&format!("ec_t_0 = {}", private_name("first")))
         .expect("first temp");
     let second = output
         .c_source
-        .find("ec_t_1 = ec_fn_second_")
+        .find(&format!("ec_t_1 = {}", private_name("second")))
         .expect("second temp");
     assert!(first < second, "{}", output.c_source);
 }
@@ -332,7 +337,7 @@ fn short_circuit_right_operand_is_lowered_inside_a_guard() {
         .find("if (ec_t_")
         .expect("short-circuit guard");
     let boom_call = output.c_source[false_guard..]
-        .find("ec_fn_boom_")
+        .find(&private_name("boom"))
         .expect("right operand call");
     assert!(boom_call > 0, "right operand was lowered before the guard");
     assert!(output.c_source.contains("if (!ec_t_"));
@@ -378,14 +383,14 @@ function main() {
 "#,
     );
     let c = output.c_source;
-    assert!(c.contains("typedef struct ec_struct_0_Point"));
-    assert!(c.contains("ec_array_"));
-    assert!(c.contains("ec_struct_0_Point"));
+    assert!(c.contains("typedef struct ec_m_struct_Point"));
+    assert!(c.contains("ec_m_array_"));
+    assert!(c.contains("ec_m_struct_Point"));
     assert!(c.contains("int32_t ec_v_"));
-    assert!(c.contains("ec_array_"));
-    assert!(c.contains("_Static_assert(sizeof(ec_array_"));
-    assert!(c.contains("_Static_assert(_Alignof(ec_array_"));
-    assert!(c.contains("_Static_assert(offsetof(ec_array_"));
+    assert!(c.contains("ec_m_array_"));
+    assert!(c.contains("_Static_assert(sizeof(ec_m_array_"));
+    assert!(c.contains("_Static_assert(_Alignof(ec_m_array_"));
+    assert!(c.contains("_Static_assert(offsetof(ec_m_array_"));
     assert!(c.contains("= {0};"));
     assert!(c.contains("ec_check_index("));
     assert!(c.contains(".ec_f_2_marks)"));
@@ -397,8 +402,10 @@ fn aggregate_parameters_and_returns_lower_by_value() {
     let output = generated(
         "@lang en;\nstruct Point { integer x; }\nfunction Point copy(Point value) { return value; }\nfunction main() { define Point p = {1}; define Point q = copy(p); display q.x; return 0; }\n",
     );
-    assert!(output.c_source.contains("ec_struct_0_Point ec_fn_copy_"));
-    assert!(output.c_source.contains("ec_struct_0_Point ec_v_"));
+    assert!(output
+        .c_source
+        .contains(&format!("ec_m_struct_Point {}", private_name("copy"))));
+    assert!(output.c_source.contains("ec_m_struct_Point ec_v_"));
 }
 
 #[test]
@@ -437,11 +444,11 @@ fn aggregate_layout_size_accounts_for_padding() {
         "@lang en;\nstruct Mixed { byte first; integer second; short third; }\nfunction main() { display 1; return 0; }\n",
     );
     let c = output.c_source;
-    assert!(c.contains("_Static_assert(sizeof(ec_struct_0_Mixed) == 12"));
-    assert!(c.contains("_Static_assert(_Alignof(ec_struct_0_Mixed) == 4"));
-    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_0_first) == 0"));
-    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_1_second) == 4"));
-    assert!(c.contains("offsetof(ec_struct_0_Mixed, ec_f_2_third) == 8"));
+    assert!(c.contains("_Static_assert(sizeof(ec_m_struct_Mixed) == 12"));
+    assert!(c.contains("_Static_assert(_Alignof(ec_m_struct_Mixed) == 4"));
+    assert!(c.contains("offsetof(ec_m_struct_Mixed, ec_f_0_first) == 0"));
+    assert!(c.contains("offsetof(ec_m_struct_Mixed, ec_f_1_second) == 4"));
+    assert!(c.contains("offsetof(ec_m_struct_Mixed, ec_f_2_third) == 8"));
 }
 
 #[test]
@@ -464,7 +471,7 @@ function main() {
         .next()
         .expect("main");
     let check = main.find("ec_check_index").expect("bounds check");
-    let rhs = main.find("ec_fn_second_").expect("rhs call");
+    let rhs = main.find(&private_name("second")).expect("rhs call");
     assert!(check < rhs, "bounds check must precede RHS evaluation");
 }
 
@@ -487,8 +494,8 @@ function main() {
         .rsplit("int main(void)")
         .next()
         .expect("main");
-    let first = main.find("ec_fn_first_").expect("first");
-    let second = main.find("ec_fn_second_").expect("second");
+    let first = main.find(&private_name("first")).expect("first");
+    let second = main.find(&private_name("second")).expect("second");
     assert!(first < second);
     assert!(!main.contains("= { ec_fn_first_"));
     assert!(main.contains("ec_v_") && main.contains("= {0};"));
@@ -513,10 +520,10 @@ function main() {
 "#,
     );
     let c = output.c_source;
-    assert!(c.contains("typedef struct {\n    int32_t data[3];\n} ec_array_"));
-    assert!(c.contains("ec_array_"));
-    assert!(c.contains(" ec_fn_make_"));
-    assert!(c.contains(" ec_fn_first_"));
+    assert!(c.contains("typedef struct {\n    int32_t data[3];\n} ec_m_array_"));
+    assert!(c.contains("ec_m_array_"));
+    assert!(c.contains(&format!(" {}", private_name("make"))));
+    assert!(c.contains(&format!(" {}", private_name("first"))));
     assert!(c.contains(".data["));
 }
 
@@ -637,7 +644,9 @@ function main() { PointerValue(getNull()) = sideEffect(); return 0; }
     let c = output.c_source;
     let main = c.rsplit("int main(void)").next().expect("main");
     let check = main.find("ec_null_check((void*)").expect("null check");
-    let side = main.find("ec_fn_sideEffect_").expect("side effect call");
+    let side = main
+        .find(&private_name("sideEffect"))
+        .expect("side effect call");
     assert!(check < side, "null check must precede RHS:\n{main}");
 }
 
@@ -757,18 +766,18 @@ function main() {
     );
     assert!(output
         .c_source
-        .contains("typedef struct ec_struct_0_Node ec_struct_0_Node;"));
-    assert!(output.c_source.contains("struct ec_struct_0_Node {"));
-    assert!(output.c_source.contains("ec_struct_0_Node* ec_f_1_next;"));
+        .contains("typedef struct ec_m_struct_Node ec_m_struct_Node;"));
+    assert!(output.c_source.contains("struct ec_m_struct_Node {"));
+    assert!(output.c_source.contains("ec_m_struct_Node* ec_f_1_next;"));
     assert!(output
         .c_source
-        .contains("_Static_assert(sizeof(ec_struct_0_Node) == 16"));
+        .contains("_Static_assert(sizeof(ec_m_struct_Node) == 16"));
     assert!(output
         .c_source
-        .contains("_Static_assert(offsetof(ec_struct_0_Node, ec_f_1_next) == 8"));
+        .contains("_Static_assert(offsetof(ec_m_struct_Node, ec_f_1_next) == 8"));
     assert!(output
         .c_source
-        .contains("_Static_assert(sizeof(ec_struct_1_Tree) == 24"));
+        .contains("_Static_assert(sizeof(ec_m_struct_Tree) == 24"));
 }
 
 #[test]
@@ -814,10 +823,35 @@ function main() {
 "#,
     );
     assert!(output.c_source.contains("int32_t* data[3];"));
-    assert!(output.c_source.contains("} ec_array_"));
-    assert!(output.c_source.contains("_Static_assert(sizeof(ec_array_"));
+    assert!(output.c_source.contains("} ec_m_array_"));
     assert!(output
         .c_source
-        .contains("_Static_assert(_Alignof(ec_array_"));
+        .contains("_Static_assert(sizeof(ec_m_array_"));
+    assert!(output
+        .c_source
+        .contains("_Static_assert(_Alignof(ec_m_array_"));
     assert!(!output.c_source.contains("ec_memory_index("));
+}
+
+#[test]
+fn module_identity_normalization_rejects_escape_and_absolute_paths() {
+    assert_eq!(
+        crate::normalize_module_identity("local:dir\\calc").expect("normalized"),
+        "local:dir/calc"
+    );
+    assert_eq!(
+        crate::normalize_module_identity("local:./dir//calc").expect("normalized"),
+        "local:dir/calc"
+    );
+    for escaped in [
+        "/absolute/calc",
+        "C:/absolute/calc",
+        "../calc",
+        "local:../calc",
+    ] {
+        assert!(
+            crate::normalize_module_identity(escaped).is_err(),
+            "{escaped}"
+        );
+    }
 }

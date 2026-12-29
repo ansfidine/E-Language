@@ -165,6 +165,25 @@ run_success tests/native/modular/main.e \
 '10
 40
 ' sanitizer-modular
+
+# Real separate-compilation execution under ASan/UBSan. The wrapper injects the
+# sanitizer runtime into both object compilation and final linking.
+cat > "$TMP/cc-asan" <<EOF
+#!/bin/sh
+case "\${1:-}" in
+    --version|/nologo|/Bv) exec "$CC_BIN" "\$@" ;;
+esac
+exec "$CC_BIN" -fsanitize=address,undefined -fno-omit-frame-pointer "\$@"
+EOF
+chmod +x "$TMP/cc-asan"
+EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+    "$EC" build tests/native/modular/main.e -o "$TMP/sanitizer-modular-separate"
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+    "$TMP/sanitizer-modular-separate" >"$TMP/sanitizer-modular-separate.out" 2>"$TMP/sanitizer-modular-separate.err"
+printf '%s' '10
+40
+' >"$TMP/sanitizer-modular-separate.expected"
+diff -u "$TMP/sanitizer-modular-separate.expected" "$TMP/sanitizer-modular-separate.out"
 run_runtime_error tests/native/modular/index_oob.e E-R0010 sanitizer-modular-index-oob
 run_success tests/native/sanitizer_collection.e \
 '20

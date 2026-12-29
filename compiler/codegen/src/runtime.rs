@@ -175,6 +175,8 @@ _Static_assert(_Alignof(ec_string) == 8, "EC string ABI requires 8-byte alignmen
 _Static_assert(offsetof(ec_string, length) == 8,
                "EC string ABI requires an 8-byte length offset");
 
+/* EC_RUNTIME_TYPES_END */
+
 EC_RUNTIME_FN void ec_init_runtime(void) {
 #if defined(_WIN32)
     /* Exact byte output: prevent CRLF translation for strings and embedded NUL. */
@@ -669,6 +671,8 @@ _Static_assert(_Alignof(ec_dynarray) == 8, "EC dynamic-array descriptor alignmen
 _Static_assert(offsetof(ec_dynarray, length) == 8, "EC dynamic-array length offset mismatch");
 _Static_assert(offsetof(ec_dynarray, capacity) == 16, "EC dynamic-array capacity offset mismatch");
 
+/* EC_RUNTIME_TYPES_END */
+
 EC_RUNTIME_FN ec_dynarray ec_dyn_create(void) {
     ec_dynarray array = {0};
     return array;
@@ -791,6 +795,8 @@ EC_RUNTIME_FN void *ec_dyn_index(ec_dynarray *array, int64_t index,
 pub(crate) fn extended_memory_runtime() -> &'static str {
     r#"
 /* --- EC runtime: extended typed memory operations --- */
+
+/* EC_RUNTIME_TYPES_END */
 
 EC_RUNTIME_FN const ec_memory_record *ec_memory_checked_record(
     void *base, uint64_t type_identity, size_t element_size, size_t alignment,
@@ -1000,6 +1006,8 @@ typedef struct {
     size_t read_length;
     size_t read_capacity;
 } ec_file_slot;
+
+/* EC_RUNTIME_TYPES_END */
 
 static ec_file_slot *ec_file_slots = NULL;
 static size_t ec_file_capacity = 0;
@@ -2216,6 +2224,8 @@ typedef struct {
     uintptr_t owner;
 } ec_string_record;
 
+/* EC_RUNTIME_TYPES_END */
+
 static ec_string_record *ec_string_records = NULL;
 static size_t ec_string_record_capacity = 0;
 static size_t ec_string_record_count = 0;
@@ -2712,6 +2722,8 @@ pub(crate) fn input_runtime() -> &'static str {
 #define EC_INPUT_MAX_LINE (INT64_C(1024) * INT64_C(1024))
 #define EC_INPUT_BYTE_BUFFER_SIZE 4096
 
+/* EC_RUNTIME_TYPES_END */
+
 static unsigned char *ec_input_line_data = NULL;
 static size_t ec_input_line_length = 0;
 static size_t ec_input_line_capacity = 0;
@@ -3114,6 +3126,8 @@ enum {
     EC_MATH_STATUS_INVALID = 4
 };
 
+/* EC_RUNTIME_TYPES_END */
+
 EC_RUNTIME_FN void ec_math_beginner_fail(ec_math_status status,
                                           const char *file, int line) {
     switch (status) {
@@ -3185,6 +3199,8 @@ EC_RUNTIME_FN ec_math_status ec_math_try_abs_i64(int64_t value, int64_t *out,
 pub(crate) fn math_decimal_runtime() -> &'static str {
     r#"/* --- EC runtime: approved decimal mathematical operations --- */
 #include <math.h>
+
+/* EC_RUNTIME_TYPES_END */
 
 EC_RUNTIME_FN float ec_math_abs_f32(float value, const char *file, int line) {
     if (!isfinite(value)) ec_runtime_fail(EC_R_MATH_INVALID, file, line);

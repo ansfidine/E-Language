@@ -227,6 +227,7 @@ struct FunctionHeader<'a> {
     symbol: SymbolId,
     param_types: Vec<TypeId>,
     return_type: TypeId,
+    is_public: bool,
 }
 
 struct Analyzer {
@@ -1488,6 +1489,7 @@ impl Analyzer {
             symbol: info.symbol,
             param_types: info.signature.params.clone(),
             return_type: info.signature.return_type,
+            is_public: info.public,
         };
         let hir = self.analyze_function_body(header);
         self.functions.push(hir);
@@ -2078,6 +2080,7 @@ impl Analyzer {
             module: self.current_module.clone(),
             source_index: self.current_source,
             is_entry_point: header.function.is_entry_point,
+            is_public: header.is_public,
             name_span: header.function.name_span,
             params,
             return_type: header.return_type,

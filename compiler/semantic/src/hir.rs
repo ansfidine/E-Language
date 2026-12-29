@@ -67,6 +67,8 @@ pub struct HirFunction {
     /// Index into the project source map.
     pub source_index: usize,
     pub is_entry_point: bool,
+    /// Whether the function is declared through the module's public header.
+    pub is_public: bool,
     pub name_span: Span,
     pub params: Vec<HirParam>,
     pub return_type: TypeId,

@@ -436,16 +436,45 @@ impl<'a> Generator<'a> {
     }
 
     fn build_name_maps(&mut self) -> Result<(), BackendError> {
+        let mut module_hashes: HashMap<String, String> = HashMap::new();
+        let mut generated_names: HashMap<String, SymbolId> = HashMap::new();
         for function in &self.input.program.functions {
             let name = if function.is_entry_point {
                 "main".to_string()
             } else {
+                let identity = normalize_module_identity(&function.module)?;
+                let digest = sha256_hex(identity.as_bytes());
+                let short = digest[..12].to_string();
+                if let Some(existing) = module_hashes.get(&short) {
+                    if existing != &identity {
+                        return Err(BackendError::new(
+                            "E-C0012",
+                            format!(
+                                "module identity hash collision between `{existing}` and `{identity}`"
+                            ),
+                        ));
+                    }
+                } else {
+                    module_hashes.insert(short.clone(), identity);
+                }
+                let kind = if function.is_public { "f" } else { "p" };
                 format!(
-                    "ec_fn_{}_{}",
-                    sanitize_identifier(&function.name),
-                    function.symbol.index()
+                    "ec_m_{short}_{}_{kind}",
+                    sanitize_identifier(&function.name)
                 )
             };
+            if !function.is_entry_point {
+                if let Some(existing) = generated_names.get(&name) {
+                    if existing != &function.symbol {
+                        return Err(BackendError::new(
+                            "E-C0013",
+                            format!("generated symbol collision for `{name}`"),
+                        ));
+                    }
+                } else {
+                    generated_names.insert(name.clone(), function.symbol);
+                }
+            }
             self.user_functions.insert(function.symbol, name);
         }
 
@@ -522,11 +551,8 @@ impl<'a> Generator<'a> {
         let mut function_text = String::new();
         for block in blocks {
             let (types, functions) = split_runtime_block(&block);
-            for line in types.lines() {
-                if line.starts_with("static ") {
-                    continue;
-                }
-                type_parts.push_str(line);
+            type_parts.push_str(&types);
+            if !types.ends_with('\n') {
                 type_parts.push('\n');
             }
             function_text.push_str(&functions);
@@ -593,7 +619,7 @@ impl<'a> Generator<'a> {
             )?;
         }
         for function in &self.input.program.functions {
-            if function.is_entry_point {
+            if function.is_entry_point || !function.is_public {
                 continue;
             }
             let name = self
@@ -632,7 +658,7 @@ impl<'a> Generator<'a> {
         let mut grouped: BTreeMap<String, Vec<&HirFunction>> = BTreeMap::new();
         for function in &self.input.program.functions {
             grouped
-                .entry(function.module.clone())
+                .entry(normalize_module_identity(&function.module)?)
                 .or_default()
                 .push(function);
         }
@@ -640,6 +666,19 @@ impl<'a> Generator<'a> {
         for (identity, functions) in grouped {
             let mut module = BoundedText::new(self.limits.generated_c_bytes);
             module.push_str("#include \"ec_program.h\"\n\n")?;
+            for function in &functions {
+                if function.is_entry_point || function.is_public {
+                    continue;
+                }
+                let name = self.user_functions[&function.symbol].clone();
+                self.prototype(
+                    &mut module,
+                    function,
+                    &name,
+                    self.input.symbols,
+                    self.input.types,
+                )?;
+            }
             for function in functions {
                 let name = self.user_functions[&function.symbol].clone();
                 self.definition(
@@ -980,12 +1019,19 @@ impl<'a> Generator<'a> {
     fn render_structures(&self, out: &mut BoundedText) -> Result<(), BackendError> {
         // Forward typedefs make self-references and mutually recursive pointer
         // fields visible before complete definitions are emitted.
+        let mut structure_names: HashMap<String, u32> = HashMap::new();
         for structure in self.input.types.structures() {
-            let name = format!(
-                "ec_struct_{}_{}",
-                structure.id.index(),
-                sanitize_identifier(&structure.name)
-            );
+            let name = structure_c_name(&structure.name);
+            if let Some(existing) =
+                structure_names.insert(name.clone(), structure.id.index() as u32)
+            {
+                if existing != structure.id.index() as u32 {
+                    return Err(BackendError::new(
+                        "E-C0014",
+                        format!("generated structure name collision for `{name}`"),
+                    ));
+                }
+            }
             out.push_fmt(format_args!("typedef struct {name} {name};\n"))?;
         }
         out.push_str("\n")?;
@@ -1045,25 +1091,22 @@ impl<'a> Generator<'a> {
                         ),
                     )
                 })?;
+                let array_name = array_c_name(self.input.types, ty)?;
                 out.push_fmt(format_args!(
-                    "typedef struct {{\n    {} data[{}];\n}} ec_array_{};\n\n",
+                    "typedef struct {{\n    {} data[{}];\n}} {array_name};\n\n",
                     self.c_type(self.input.types, element)?,
-                    length,
-                    ty.index()
+                    length
                 ))?;
                 out.push_fmt(format_args!(
-                    "_Static_assert(sizeof(ec_array_{}) == {}, \"EC array size mismatch\");\n",
-                    ty.index(),
+                    "_Static_assert(sizeof({array_name}) == {}, \"EC array size mismatch\");\n",
                     layout.size
                 ))?;
                 out.push_fmt(format_args!(
-                    "_Static_assert(_Alignof(ec_array_{}) == {}, \"EC array alignment mismatch\");\n",
-                    ty.index(),
+                    "_Static_assert(_Alignof({array_name}) == {}, \"EC array alignment mismatch\");\n",
                     layout.alignment
                 ))?;
                 out.push_fmt(format_args!(
-                    "_Static_assert(offsetof(ec_array_{}, data) == 0, \"EC array data offset mismatch\");\n\n",
-                    ty.index()
+                    "_Static_assert(offsetof({array_name}, data) == 0, \"EC array data offset mismatch\");\n\n"
                 ))?;
             }
             TypeKind::Struct(struct_id) => {
@@ -1073,11 +1116,7 @@ impl<'a> Generator<'a> {
                 for field in &structure.fields {
                     self.emit_aggregate_type(out, field.ty, emitted, visiting)?;
                 }
-                let c_name = format!(
-                    "ec_struct_{}_{}",
-                    structure.id.index(),
-                    sanitize_identifier(&structure.name)
-                );
+                let c_name = structure_c_name(&structure.name);
                 out.push_fmt(format_args!("struct {c_name} {{\n"))?;
                 for (index, field) in structure.fields.iter().enumerate() {
                     out.push_str("    ")?;
@@ -1166,17 +1205,13 @@ impl<'a> Generator<'a> {
             Some(TypeKind::DynamicString) => "ec_dynamic_string".to_string(),
             Some(TypeKind::Void) => "void".to_string(),
             Some(TypeKind::Pointer(target)) => format!("{}*", self.c_type(types, target)?),
-            Some(TypeKind::Array(_, _)) => format!("ec_array_{}", ty.index()),
+            Some(TypeKind::Array(_, _)) => array_c_name(types, ty)?,
             Some(TypeKind::DynamicArray(_)) => "ec_dynarray".to_string(),
             Some(TypeKind::Struct(id)) => {
                 let structure = types.structure_info(id).ok_or_else(|| {
                     BackendError::new("E-C0005", "structure definition is missing")
                 })?;
-                format!(
-                    "ec_struct_{}_{}",
-                    id.index(),
-                    sanitize_identifier(&structure.name)
-                )
+                structure_c_name(&structure.name)
             }
             Some(TypeKind::Error) | None => {
                 return Err(BackendError::new(
@@ -2989,11 +3024,14 @@ fn c_field_name(index: usize, name: &str) -> String {
 }
 
 fn split_runtime_block(block: &str) -> (String, String) {
-    let marker = "\nEC_RUNTIME_FN ";
-    match block.find(marker) {
+    const MARKER: &str = "/* EC_RUNTIME_TYPES_END */";
+    match block.find(MARKER) {
         Some(index) => {
-            let split = index + 1;
-            (block[..split].to_string(), block[split..].to_string())
+            let implementation = index + MARKER.len();
+            (
+                block[..index].to_string(),
+                block[implementation..].to_string(),
+            )
         }
         None => (block.to_string(), String::new()),
     }
@@ -3003,8 +3041,23 @@ fn runtime_prototypes(function_text: &str) -> String {
     let mut out = String::new();
     let mut pending: Option<String> = None;
     let mut macro_continuation = false;
+    let mut guards: Vec<Option<String>> = Vec::new();
     for line in function_text.lines() {
         let trimmed = line.trim_start();
+        if trimmed.starts_with("#if") {
+            guards.push(Some(trimmed.to_string()));
+            continue;
+        }
+        if trimmed.starts_with("#else") || trimmed.starts_with("#elif") {
+            if let Some(last) = guards.last_mut() {
+                *last = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("#endif") {
+            guards.pop();
+            continue;
+        }
         if macro_continuation {
             macro_continuation = line.trim_end().ends_with('\\');
             continue;
@@ -3017,8 +3070,9 @@ fn runtime_prototypes(function_text: &str) -> String {
             signature.push(' ');
             signature.push_str(line.trim());
             if let Some(brace) = signature.find('{') {
-                out.push_str(signature[..brace].trim_end());
-                out.push_str(";\n");
+                emit_prototype(&mut out, &signature[..brace], &guards);
+            } else if let Some(semicolon) = signature.find(';') {
+                emit_prototype(&mut out, &signature[..=semicolon], &guards);
             } else {
                 pending = Some(signature);
             }
@@ -3028,13 +3082,34 @@ fn runtime_prototypes(function_text: &str) -> String {
             continue;
         };
         if let Some(brace) = rest.find('{') {
-            out.push_str(rest[..brace].trim_end());
-            out.push_str(";\n");
+            emit_prototype(&mut out, &rest[..brace], &guards);
+        } else if let Some(semicolon) = rest.find(';') {
+            emit_prototype(&mut out, &rest[..=semicolon], &guards);
         } else {
             pending = Some(rest.to_string());
         }
     }
     out
+}
+
+fn emit_prototype(out: &mut String, signature: &str, guards: &[Option<String>]) {
+    let guarded = guards.iter().all(Option::is_some);
+    if guarded {
+        for guard in guards {
+            out.push_str(guard.as_deref().unwrap_or_default());
+            out.push('\n');
+        }
+    }
+    out.push_str(signature.trim_end());
+    if !signature.trim_end().ends_with(';') {
+        out.push(';');
+    }
+    out.push('\n');
+    if guarded {
+        for _ in guards {
+            out.push_str("#endif\n");
+        }
+    }
 }
 
 fn macro_runtime_prototypes(function_text: &str) -> String {
@@ -3103,6 +3178,93 @@ fn macro_runtime_prototypes(function_text: &str) -> String {
         }
     }
     out
+}
+
+fn normalize_module_identity(module: &str) -> Result<String, BackendError> {
+    let normalized = module.replace('\\', "/");
+    if normalized.is_empty()
+        || normalized.starts_with('/')
+        || normalized
+            .as_bytes()
+            .get(1)
+            .is_some_and(|byte| *byte == b':')
+    {
+        return Err(BackendError::new(
+            "E-C0012",
+            format!("module identity `{module}` is absolute or empty"),
+        ));
+    }
+    let (prefix, rest) = match normalized.strip_prefix("local:") {
+        Some(rest) => ("local:", rest.to_string()),
+        None => ("", normalized),
+    };
+    let mut parts = Vec::new();
+    for part in rest.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." => {
+                return Err(BackendError::new(
+                    "E-C0012",
+                    format!("module identity `{module}` escapes the project root"),
+                ))
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        return Err(BackendError::new(
+            "E-C0012",
+            format!("module identity `{module}` has no path components"),
+        ));
+    }
+    Ok(format!("{prefix}{}", parts.join("/")))
+}
+
+fn structure_c_name(name: &str) -> String {
+    format!("ec_m_struct_{}", sanitize_identifier(name))
+}
+
+fn array_c_name(types: &TypeTable, ty: TypeId) -> Result<String, BackendError> {
+    let key = type_identity_key(types, ty)?;
+    let digest = sha256_hex(key.as_bytes());
+    Ok(format!("ec_m_array_{}", &digest[..12]))
+}
+
+fn type_identity_key(types: &TypeTable, ty: TypeId) -> Result<String, BackendError> {
+    let kind = types
+        .kind(ty)
+        .ok_or_else(|| BackendError::new("E-C0005", "missing type identity"))?;
+    Ok(match kind {
+        TypeKind::Byte => "byte".to_string(),
+        TypeKind::Short => "short".to_string(),
+        TypeKind::Integer => "integer".to_string(),
+        TypeKind::Long => "long".to_string(),
+        TypeKind::Character => "character".to_string(),
+        TypeKind::Decimal => "decimal".to_string(),
+        TypeKind::Double => "double".to_string(),
+        TypeKind::Boolean => "boolean".to_string(),
+        TypeKind::String => "string".to_string(),
+        TypeKind::Void => "void".to_string(),
+        TypeKind::File => "file".to_string(),
+        TypeKind::FileMode => "file-mode".to_string(),
+        TypeKind::FileStatus => "file-status".to_string(),
+        TypeKind::MathStatus => "math-status".to_string(),
+        TypeKind::DynamicString => "dynamic-string".to_string(),
+        TypeKind::Pointer(target) => format!("ptr<{}>", type_identity_key(types, target)?),
+        TypeKind::Array(element, length) => {
+            format!("array<{};{length}>", type_identity_key(types, element)?)
+        }
+        TypeKind::DynamicArray(element) => {
+            format!("dynarray<{}>", type_identity_key(types, element)?)
+        }
+        TypeKind::Struct(id) => {
+            let structure = types
+                .structure_info(id)
+                .ok_or_else(|| BackendError::new("E-C0005", "missing structure identity"))?;
+            format!("struct<{}>", structure.name)
+        }
+        TypeKind::Error => "error".to_string(),
+    })
 }
 
 fn sanitize_identifier(name: &str) -> String {
