@@ -408,39 +408,46 @@ int64_t fixture_int_bits(int32_t value) {
 "#,
     )
     .expect("native fixture");
-    let output = Command::new(env!("CARGO_BIN_EXE_ec"))
-        .arg("run")
-        .arg("main.e")
-        .arg("--c-source")
-        .arg("fixture.c")
-        .current_dir(&temp.path)
-        .output()
-        .expect("run fixture program");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let lines: Vec<&str> = stdout.lines().collect();
     let executable: Vec<&Fixture> = fixtures
         .iter()
         .filter(|fixture| fixture.comparison != "runtime")
         .collect();
-    assert_eq!(
-        lines.len(),
-        executable.len() * 2,
-        "unexpected output: {stdout}"
-    );
-    for (index, fixture) in executable.iter().enumerate() {
-        let bits_text = lines[index * 2];
-        let status_text = lines[index * 2 + 1];
-        let actual: u32 = bits_text
-            .parse()
-            .unwrap_or_else(|_| panic!("bad bits `{bits_text}`"));
-        let status_ok = status_text == "true";
-        verify_row(fixture, actual, status_ok)
-            .unwrap_or_else(|error| panic!("fixture execution failed: {error}"));
+    for separate in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ec"));
+        command
+            .arg("run")
+            .arg("main.e")
+            .arg("--c-source")
+            .arg("fixture.c")
+            .current_dir(&temp.path)
+            .env_remove("EC_SEPARATE_COMPILATION");
+        if separate {
+            command.env("EC_SEPARATE_COMPILATION", "1");
+        }
+        let output = command.output().expect("run fixture program");
+        assert!(
+            output.status.success(),
+            "separate={separate}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(
+            lines.len(),
+            executable.len() * 2,
+            "unexpected output: {stdout}"
+        );
+        for (index, fixture) in executable.iter().enumerate() {
+            let bits_text = lines[index * 2];
+            let status_text = lines[index * 2 + 1];
+            let actual: u32 = bits_text
+                .parse()
+                .unwrap_or_else(|_| panic!("bad bits `{bits_text}`"));
+            let status_ok = status_text == "true";
+            verify_row(fixture, actual, status_ok).unwrap_or_else(|error| {
+                panic!("fixture execution failed (separate={separate}): {error}")
+            });
+        }
     }
 }
 

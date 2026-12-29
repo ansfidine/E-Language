@@ -4,7 +4,10 @@
 //! after the compiler exits successfully and the staged executable has been
 //! verified. Existing destinations are kept if compilation fails.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
+#[cfg(feature = "test-support")]
+use std::fs::OpenOptions;
+#[cfg(feature = "test-support")]
 use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -71,6 +74,8 @@ pub struct Checked {
     pub source: SourceFile,
     pub sources: Vec<SourceFile>,
     pub semantic: SemanticOutput,
+    /// Resolved module identity to its project source paths.
+    pub module_sources: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -128,6 +133,11 @@ pub fn analyze_path(path: &str, diagnostic_locale: Locale) -> Result<Checked, Fa
         source,
         sources: project.sources,
         semantic,
+        module_sources: project
+            .modules
+            .iter()
+            .map(|module| (module.id.clone(), module.source_paths.clone()))
+            .collect(),
     })
 }
 
@@ -214,14 +224,22 @@ pub fn build(
     Ok(ExitCode::SUCCESS)
 }
 
+#[cfg(feature = "test-support")]
 fn trace_build(line: &str) {
     let Ok(path) = std::env::var("EC_BUILD_TRACE") else {
         return;
     };
+    let path = Path::new(&path);
+    if !path.is_absolute() || path.parent().map(|parent| !parent.is_dir()).unwrap_or(true) {
+        return;
+    }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
     }
 }
+
+#[cfg(not(feature = "test-support"))]
+fn trace_build(_line: &str) {}
 
 fn separate_enabled() -> bool {
     matches!(
@@ -243,50 +261,46 @@ fn normalized_source_name(name: &str) -> String {
 }
 
 fn module_source_records(checked: &Checked, identity: &str) -> (String, String) {
-    let relative = identity.strip_prefix("local:").unwrap_or(identity);
-    let suffix = format!("/{relative}");
     let mut implementation = "unavailable".to_string();
     let mut header = "-".to_string();
-    for source in &checked.sources {
-        let name = normalized_source_name(source.name());
-        let matches = name == relative
-            || name.ends_with(&suffix)
-            || name.ends_with(&format!("{relative}.e"))
-            || name.ends_with(&format!("{relative}.eh"));
-        if !matches {
+    let Some((_, paths)) = checked
+        .module_sources
+        .iter()
+        .find(|(module, _)| module == identity)
+    else {
+        return (implementation, header);
+    };
+    for name in paths {
+        let path = Path::new(name);
+        if !path.is_file() {
             continue;
         }
-        if name.ends_with(".eh") {
-            if let Some(hash) = file_content_sha256(Path::new(source.name())) {
-                header = format!("{name}#{hash}");
-            }
-        } else if name.ends_with(".e") {
-            if let Some(hash) = file_content_sha256(Path::new(source.name())) {
-                implementation = format!("{name}#{hash}");
-            }
+        let Some(hash) = file_content_sha256(path) else {
+            continue;
+        };
+        let normalized = normalized_source_name(name);
+        if normalized.ends_with(".eh") {
+            header = format!("{normalized}#{hash}");
+        } else if normalized.ends_with(".e") {
+            implementation = format!("{normalized}#{hash}");
         }
     }
     (implementation, header)
 }
 
 fn module_interface_digest(checked: &Checked, identity: &str) -> String {
-    let mut declarations: Vec<String> = checked
-        .semantic
-        .program
-        .functions
-        .iter()
-        .filter(|function| function.module == identity && function.is_public)
-        .map(|function| {
-            format!(
-                "{}:{}:{}",
-                function.name,
-                function.params.len(),
-                function.return_type.index()
-            )
-        })
-        .collect();
-    declarations.sort();
-    sha256_hex(declarations.join("\n").as_bytes())
+    match ec_codegen::canonical_module_abi(
+        &checked.semantic.program,
+        &checked.semantic.types,
+        identity,
+    ) {
+        Ok(abi) => sha256_hex(abi.as_bytes()),
+        Err(error) => {
+            // The build fails later if the module cannot be generated. Record a
+            // clearly invalid digest rather than a misleading stable value.
+            format!("error:{}", error.code)
+        }
+    }
 }
 
 fn toolchain_version(compiler: &toolchain::NativeCompiler) -> String {
@@ -312,6 +326,45 @@ fn toolchain_version(compiler: &toolchain::NativeCompiler) -> String {
                 .to_string()
         })
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn native_library_record(name: &str, directories: &[PathBuf]) -> String {
+    let mut candidates = Vec::new();
+    if Path::new(name).extension().is_some() {
+        let path = PathBuf::from(name);
+        if path.is_file() {
+            candidates.push(path);
+        }
+    } else {
+        for directory in directories {
+            for file_name in [
+                format!("{name}.lib"),
+                format!("lib{name}.a"),
+                format!("lib{name}.so"),
+                format!("lib{name}.dylib"),
+            ] {
+                let candidate = directory.join(file_name);
+                if candidate.is_file() {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+    candidates.sort();
+    candidates.dedup();
+    if candidates.len() != 1 {
+        return format!("{name}#unresolved");
+    }
+    let path = &candidates[0];
+    match file_content_sha256(path) {
+        Some(hash) => format!(
+            "{}#{}#{}",
+            name,
+            normalized_source_name(&path.display().to_string()),
+            hash
+        ),
+        None => format!("{name}#unresolved"),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -453,7 +506,10 @@ fn write_build_manifest(
         text.push_str(&format!("math_library={library}\n"));
     }
     for library in &native.libraries {
-        text.push_str(&format!("native_library={library}\n"));
+        text.push_str(&format!(
+            "native_library={}\n",
+            native_library_record(library, &native.library_dirs)
+        ));
     }
     fs::write(path, text).map_err(|error| {
         Failure::usage(format!(
@@ -567,7 +623,9 @@ fn validate_build_manifest(
                 if !valid_manifest_hash(value) {
                     return Err(Failure::usage("invalid content digest in build manifest"));
                 }
-                scalars.insert(key, value);
+                if scalars.insert(key, value).is_some() {
+                    return Err(Failure::usage("duplicate build manifest scalar field"));
+                }
             }
             "compiler"
             | "runtime_abi"
@@ -581,7 +639,15 @@ fn validate_build_manifest(
             | "capabilities"
             | "math_library"
             | "native_library" => {
-                scalars.insert(key, value);
+                if value.trim().is_empty() && !matches!(key, "native_sources" | "native_headers") {
+                    return Err(Failure::usage("empty build manifest field"));
+                }
+                if matches!(key, "math_library" | "native_library") {
+                    // Ordered list fields may repeat.
+                    scalars.insert(key, value);
+                } else if scalars.insert(key, value).is_some() {
+                    return Err(Failure::usage("duplicate build manifest scalar field"));
+                }
             }
             _ => return Err(Failure::usage("unknown build manifest key")),
         }
@@ -711,6 +777,28 @@ fn compile_include_dirs(staging: &Path, native: &NativeOptions) -> Vec<PathBuf> 
     directories
 }
 
+fn verify_source_snapshot(checked: &Checked) -> Result<(), Failure> {
+    for source in &checked.sources {
+        let path = Path::new(source.name());
+        if !path.is_file() {
+            continue;
+        }
+        let bytes = fs::read(path).map_err(|error| {
+            Failure::usage(format!(
+                "cannot re-read source `{}` before publication: {error}",
+                source.name()
+            ))
+        })?;
+        if bytes != source.text().as_bytes() {
+            return Err(Failure::usage(format!(
+                "source `{}` changed after semantic analysis; refusing stale build",
+                source.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn build_separate_artifact(
     checked: &Checked,
     executable: &Path,
@@ -727,6 +815,7 @@ fn build_separate_artifact(
         .iter()
         .map(|header| native_header_include(header))
         .collect::<Result<_, _>>()?;
+    verify_source_snapshot(checked)?;
     let generated = generate_separate(CodegenInput {
         program: &checked.semantic.program,
         symbols: &checked.semantic.symbols,
@@ -746,21 +835,33 @@ fn build_separate_artifact(
 
     let mut layout = BuildLayout::new(executable, None)?;
     let staging = layout.staging.path().to_path_buf();
-    fs::write(staging.join("ec_program.h"), &generated.header_source).map_err(|error| {
-        Failure::usage(format!("cannot write generated module header: {error}"))
-    })?;
+    fs::write(staging.join("ec_types.h"), &generated.types_header_source)
+        .map_err(|error| Failure::usage(format!("cannot write generated types header: {error}")))?;
+    fs::write(
+        staging.join("ec_runtime.h"),
+        &generated.runtime_header_source,
+    )
+    .map_err(|error| Failure::usage(format!("cannot write generated runtime header: {error}")))?;
     fs::write(staging.join("ec_runtime.c"), &generated.runtime_source)
         .map_err(|error| Failure::usage(format!("cannot write generated runtime unit: {error}")))?;
+    fs::write(staging.join("ec_entry.c"), &generated.entry_source)
+        .map_err(|error| Failure::usage(format!("cannot write generated entry unit: {error}")))?;
     let object_directory = staging.join("objects");
     fs::create_dir_all(&object_directory)
         .map_err(|error| Failure::usage(format!("cannot create object directory: {error}")))?;
     let extension = if cfg!(windows) { "obj" } else { "o" };
     let mut units: Vec<(String, PathBuf)> =
-        vec![("ec_runtime.c".to_string(), staging.join("ec_runtime.c"))];
+        vec![("ec_entry.c".to_string(), staging.join("ec_entry.c"))];
     let mut module_objects: Vec<(String, String)> = Vec::new();
     for module in &generated.modules {
         let digest = sha256_hex(module.identity.as_bytes());
         let short = &digest[..12];
+        let header_name = &module.header_name;
+        fs::write(staging.join(header_name), &module.header_source).map_err(|error| {
+            Failure::usage(format!(
+                "cannot write generated module header `{header_name}`: {error}"
+            ))
+        })?;
         let file_name = format!("ec_module_{short}.c");
         if units.iter().any(|(existing, _)| existing == &file_name) {
             return Err(Failure::usage(format!(
@@ -781,12 +882,15 @@ fn build_separate_artifact(
         ));
         units.push((file_name, path));
     }
+    units.push(("ec_runtime.c".to_string(), staging.join("ec_runtime.c")));
 
     let compiler = toolchain::detect().map_err(toolchain_failure)?;
     let mut objects = Vec::with_capacity(units.len());
     let mut object_names = Vec::with_capacity(units.len());
     for (index, (name, path)) in units.iter().enumerate() {
         let object_name = if index == 0 {
+            format!("ec_entry.{extension}")
+        } else if index == units.len() - 1 {
             format!("ec_runtime.{extension}")
         } else {
             module_objects[index - 1].1.clone()
@@ -794,6 +898,7 @@ fn build_separate_artifact(
         object_names.push(object_name.clone());
         let object = object_directory.join(&object_name);
         trace_build(&format!("unit={name}"));
+        #[cfg(feature = "test-support")]
         if std::env::var("EC_TEST_FAIL_SEPARATE_UNIT").as_deref() == Ok(name.as_str()) {
             return Err(Failure::source());
         }
@@ -810,6 +915,37 @@ fn build_separate_artifact(
                 diagnostics: error.diagnostics,
             })
         })?;
+        objects.push(object);
+    }
+    for source in &native.sources {
+        let digest = sha256_hex(normalized_source_name(&source.display().to_string()).as_bytes());
+        let object_name = format!("native_{}.{extension}", &digest[..12]);
+        if object_names.iter().any(|existing| existing == &object_name) {
+            return Err(Failure::usage(format!(
+                "native object identity collision for `{}`",
+                source.display()
+            )));
+        }
+        let object = object_directory.join(&object_name);
+        trace_build(&format!("unit=native:{}", source.display()));
+        toolchain::compile_object(
+            &compiler,
+            source,
+            &object,
+            profile.is_debug(),
+            &native.include_dirs,
+        )
+        .map_err(|error| {
+            native_failure(toolchain::ToolchainError {
+                message: format!(
+                    "while compiling native source `{}`: {}",
+                    source.display(),
+                    error.message
+                ),
+                diagnostics: error.diagnostics,
+            })
+        })?;
+        object_names.push(object_name);
         objects.push(object);
     }
     let manifest_path = staging.join("ec_manifest");
@@ -836,17 +972,25 @@ fn build_separate_artifact(
             "release"
         },
     )?;
+    #[cfg(feature = "test-support")]
     if std::env::var_os("EC_TEST_FAIL_SEPARATE_MANIFEST").is_some() {
         return Err(Failure::source());
     }
+    #[cfg(feature = "test-support")]
     if std::env::var_os("EC_TEST_FAIL_SEPARATE_LINK").is_some() {
         return Err(Failure::source());
     }
-    trace_build(&format!("link={}", objects.len()));
+    trace_build(&format!("link={}", object_names.join(",")));
+    let link_inputs = toolchain::NativeLinkInputs {
+        sources: &[],
+        include_dirs: &native.include_dirs,
+        libraries: &native.libraries,
+        library_dirs: &native.library_dirs,
+    };
     toolchain::link_objects(
         &compiler,
         &objects,
-        &native_link_inputs(native),
+        &link_inputs,
         &layout.executable_path,
         &generated.link_libraries,
         profile.is_debug(),
@@ -855,6 +999,7 @@ fn build_separate_artifact(
     .map_err(native_failure)?;
     verify_native_artifact(&layout.executable_path)?;
     layout.publish()?;
+    #[cfg(feature = "test-support")]
     if std::env::var_os("EC_KEEP_SEPARATE_ARTIFACTS").is_some() {
         trace_build(&format!("staging={}", layout.staging.path().display()));
         layout.staging.preserve();
@@ -1390,95 +1535,77 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
 
 #[derive(Debug)]
 struct DestinationLock {
-    path: PathBuf,
+    _lock: ec_fslock::FileLock,
+    _path: PathBuf,
 }
 
 impl DestinationLock {
     fn acquire(destination: &Path) -> Result<Self, Failure> {
-        let parent = parent_directory(destination)?;
-        let parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-        let name = checked_file_name(destination)?
+        let target = canonical_lock_target(destination)?;
+        let parent = target.parent().ok_or_else(|| {
+            Failure::usage(format!(
+                "destination `{}` has no parent",
+                destination.display()
+            ))
+        })?;
+        let name = target
+            .file_name()
+            .ok_or_else(|| {
+                Failure::usage(format!(
+                    "destination `{}` has no file name",
+                    destination.display()
+                ))
+            })?
             .to_string_lossy()
             .into_owned();
         let lock_path = parent.join(format!(".{name}.ec-lock"));
-        for attempt in 0..2 {
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-            {
-                Ok(mut file) => {
-                    let _ = writeln!(file, "pid={}", std::process::id());
-                    return Ok(Self { path: lock_path });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempt == 0 => {
-                    if stale_lock(&lock_path) {
-                        let _ = fs::remove_file(&lock_path);
-                        continue;
-                    }
-                    let owner = fs::read_to_string(&lock_path)
-                        .ok()
-                        .and_then(|text| {
-                            text.lines()
-                                .find_map(|line| line.strip_prefix("pid=").map(str::to_string))
-                        })
-                        .unwrap_or_else(|| "unknown".to_string());
-                    return Err(Failure::usage(format!(
-                        "destination `{}` is locked by another build (pid {owner}); lock `{}` is retained for safety",
-                        destination.display(),
-                        lock_path.display()
-                    )));
-                }
-                Err(error) => {
-                    return Err(Failure::usage(format!(
-                        "cannot lock destination `{}`: {error}",
-                        destination.display()
-                    )))
-                }
+        match fs::symlink_metadata(&lock_path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(Failure::usage(format!(
+                    "destination lock `{}` is a symbolic link; refusing unsafe lock",
+                    lock_path.display()
+                )))
             }
+            Ok(metadata) if metadata.is_dir() => {
+                return Err(Failure::usage(format!(
+                    "destination lock `{}` is a directory; refusing unsafe lock",
+                    lock_path.display()
+                )))
+            }
+            _ => {}
         }
-        Err(Failure::usage(format!(
-            "cannot acquire destination lock for `{}`",
-            destination.display()
-        )))
+        let lock = ec_fslock::FileLock::acquire(&lock_path).map_err(|error| {
+            Failure::usage(format!(
+                "destination `{}` is locked by another build ({error}); lock `{}` is not removed or stolen",
+                destination.display(),
+                lock_path.display()
+            ))
+        })?;
+        Ok(Self {
+            _lock: lock,
+            _path: lock_path,
+        })
     }
 }
 
-impl Drop for DestinationLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-fn stale_lock(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        let owner = fs::read_to_string(path).ok().and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("pid=")?.parse::<u32>().ok())
+fn canonical_lock_target(destination: &Path) -> Result<PathBuf, Failure> {
+    if destination.exists() {
+        return fs::canonicalize(destination).map_err(|error| {
+            Failure::usage(format!(
+                "cannot canonicalize destination `{}`: {error}",
+                destination.display()
+            ))
         });
-        if let Some(pid) = owner {
-            if pid == std::process::id() {
-                return false;
-            }
-            return !Command::new("kill")
-                .arg("-0")
-                .arg(pid.to_string())
-                .status()
-                .map(|status| status.success())
-                .unwrap_or(false);
-        }
-        false
     }
-    #[cfg(not(unix))]
-    {
-        fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .map(|age| age.as_secs() > 3600)
-            .unwrap_or(false)
-    }
+    let parent = parent_directory(destination)?;
+    let parent = fs::canonicalize(parent).map_err(|error| {
+        Failure::usage(format!(
+            "cannot canonicalize destination parent for `{}`: {error}",
+            destination.display()
+        ))
+    })?;
+    let name = checked_file_name(destination)?;
+    Ok(parent.join(name))
 }
 
 struct BuildLayout {
@@ -1501,6 +1628,8 @@ impl BuildLayout {
         if let Some(c_path) = &c_destination {
             lock_targets.push(c_path.clone());
         }
+        lock_targets.sort_by(|left, right| left.to_string_lossy().cmp(&right.to_string_lossy()));
+        lock_targets.dedup();
         let mut locks = Vec::new();
         for target in lock_targets {
             locks.push(DestinationLock::acquire(&target)?);
@@ -2137,7 +2266,7 @@ link=ec_module_aaaaaaaaaaaa.o\n";
         )
         .expect("valid manifest");
 
-        for mutation in [
+        for (mutation_index, mutation) in [
             valid.replace("object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n", ""),
             valid.replace(
                 "object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n",
@@ -2151,7 +2280,15 @@ link=ec_module_aaaaaaaaaaaa.o\n";
             valid.replace("profile=debug", "profile=release"),
             valid.replace("dependencies_complete=false", "dependencies_complete=true"),
             valid.replace("sources_sha256=aaaaaaaa", "sources_sha256=zzzzzzzz"),
-        ] {
+            valid.replace(
+                "compiler=ec-0.0.1\n",
+                "compiler=ec-0.0.1\ncompiler=ec-0.0.1\n",
+            ),
+            valid.replace("runtime_abi=1\n", "runtime_abi=1\nunknown_field=value\n"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             fs::write(&manifest, mutation).expect("mutated manifest");
             assert!(validate_build_manifest(
                 &manifest,
@@ -2161,7 +2298,7 @@ link=ec_module_aaaaaaaaaaaa.o\n";
                 "macos-aarch64",
                 "debug",
             )
-            .is_err());
+            .is_err(), "mutation {mutation_index}");
         }
         fs::write(objects.join("ec_runtime.o"), b"").expect("empty object");
         fs::write(&manifest, valid).expect("restore valid");
@@ -2194,29 +2331,24 @@ link=ec_module_aaaaaaaaaaaa.o\n";
         let second = DestinationLock::acquire(&destination).expect_err("second lock");
         assert!(second.message.contains("locked by another build"));
         drop(first);
+        assert!(
+            root.join(".program.ec-lock").exists(),
+            "the inert OS lock sidecar is intentionally persistent"
+        );
         let third = DestinationLock::acquire(&destination).expect("lock after drop");
         drop(third);
-        assert!(!root.join(".program.ec-lock").exists());
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn stale_destination_locks_are_recovered_on_supported_platforms() {
-        let root = workspace("stale-lock");
+    fn inert_lock_metadata_is_never_used_to_steal_a_lock() {
+        let root = workspace("inert-lock");
         let destination = root.join("program");
-        let _ = &destination;
         let lock = root.join(".program.ec-lock");
-        fs::write(&lock, "pid=999999999\n").expect("stale lock");
-        #[cfg(unix)]
-        {
-            let acquired = DestinationLock::acquire(&destination).expect("stale lock recovery");
-            drop(acquired);
-            assert!(!lock.exists());
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = fs::remove_file(&lock);
-        }
+        fs::write(&lock, "pid=999999999\n").expect("inert metadata");
+        let acquired = DestinationLock::acquire(&destination).expect("OS lock acquisition");
+        drop(acquired);
+        assert!(lock.exists());
         let _ = fs::remove_dir_all(&root);
     }
 

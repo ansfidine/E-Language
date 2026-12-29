@@ -34,8 +34,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
+      - name: Test (ordinary builds, instrumentation isolated)
         run: cargo test --workspace
+      - name: Test (controlled test-support configuration)
+        run: cargo test --workspace --features ec-cli/test-support
       - name: Build
         run: cargo build --workspace
       - name: Sanitizers (ASan/UBSan)

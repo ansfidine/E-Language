@@ -9,6 +9,7 @@ members = [
     "compiler/semantic",
     "compiler/codegen",
     "compiler/cli",
+    "compiler/fslock",
 ]
 
 [workspace.package]

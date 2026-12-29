@@ -54,6 +54,7 @@ fn run_with(separate: bool, source: &Path, cwd: &Path, extra: &[&str]) -> Output
     command.output().expect("ec run")
 }
 
+#[cfg(feature = "test-support")]
 fn run_with_trace(
     separate: bool,
     source: &Path,
@@ -75,13 +76,16 @@ fn run_with_trace(
     command.output().expect("ec run")
 }
 
+#[cfg(feature = "test-support")]
 fn assert_separate_trace(trace: &str) {
     assert!(trace.contains("backend=separate"), "{trace}");
+    assert!(trace.contains("unit=ec_entry.c"), "{trace}");
     assert!(trace.contains("unit=ec_runtime.c"), "{trace}");
     assert!(trace.contains("unit=ec_module_"), "{trace}");
     assert!(trace.contains("link="), "{trace}");
 }
 
+#[cfg(feature = "test-support")]
 fn assert_single_trace(trace: &str) {
     assert!(trace.contains("backend=single"), "{trace}");
     assert!(!trace.contains("unit=ec_module_"), "{trace}");
@@ -182,12 +186,18 @@ fn separate_backend_links_native_scalar_calls() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn run_and_build_honor_the_separate_selector_in_both_profiles() {
     let temp = TempDir::new("selector");
+    temp.write("helper.eh", "@lang en;\nfunction integer answer();\n");
+    temp.write(
+        "helper.e",
+        "@lang en;\n#include \"helper.eh\"\nfunction integer answer() { return 42; }\n",
+    );
     temp.write(
         "main.e",
-        "@lang en;\nfunction main() { display 42; return 0; }\n",
+        "@lang en;\n#include \"helper.eh\"\nfunction main() { display answer(); return 0; }\n",
     );
     for profile in [Vec::new(), vec!["--release"]] {
         let label = if profile.is_empty() {
@@ -252,6 +262,7 @@ fn run_and_build_honor_the_separate_selector_in_both_profiles() {
     }
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn backend_trace_detects_a_bypassed_selector() {
     // Mutation test: the trace verifier must reject the single-unit trace.
@@ -292,7 +303,7 @@ fn competing_builds_are_locked_out_without_replacing_the_previous_output() {
     } else {
         ".program.ec-lock"
     });
-    fs::write(&lock, format!("pid={}\n", std::process::id())).expect("held lock");
+    let held = ec_fslock::FileLock::acquire(&lock).expect("test-held OS lock");
     let blocked = Command::new(env!("CARGO_BIN_EXE_ec"))
         .arg("build")
         .arg("main.e")
@@ -306,7 +317,7 @@ fn competing_builds_are_locked_out_without_replacing_the_previous_output() {
     assert!(String::from_utf8_lossy(&blocked.stderr).contains("locked by another build"));
     assert_eq!(fs::read(&executable).expect("preserved executable"), before);
 
-    fs::remove_file(&lock).expect("release lock");
+    drop(held);
     let rebuilt = Command::new(env!("CARGO_BIN_EXE_ec"))
         .arg("build")
         .arg("main.e")
@@ -325,6 +336,7 @@ fn competing_builds_are_locked_out_without_replacing_the_previous_output() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
 }
 
+#[cfg(feature = "test-support")]
 fn module_symbols(source: &str) -> Vec<String> {
     let bytes = source.as_bytes();
     let mut symbols = Vec::new();
@@ -346,6 +358,7 @@ fn module_symbols(source: &str) -> Vec<String> {
     symbols
 }
 
+#[cfg(feature = "test-support")]
 fn preserved_staging(temp: &TempDir, source: &str, trace: &Path) -> PathBuf {
     let output = temp.path.join("program-preserved");
     let result = Command::new(env!("CARGO_BIN_EXE_ec"))
@@ -372,6 +385,7 @@ fn preserved_staging(temp: &TempDir, source: &str, trace: &Path) -> PathBuf {
     PathBuf::from(staging)
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn module_symbols_are_stable_across_relocation_order_and_unrelated_insertion() {
     let temp = TempDir::new("identity");
@@ -481,6 +495,7 @@ fn separate_runtime_registry_is_authoritative_across_modules() {
     assert_eq!(single.stdout, separate.stdout);
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn failed_separate_manifest_or_link_preserves_the_previous_executable() {
     let temp = TempDir::new("publication-fault");
@@ -530,6 +545,7 @@ fn failed_separate_manifest_or_link_preserves_the_previous_executable() {
     );
 }
 
+#[cfg(feature = "test-support")]
 fn manifest_module_line(staging: &Path) -> String {
     fs::read_to_string(staging.join("ec_manifest"))
         .expect("manifest")
@@ -539,6 +555,7 @@ fn manifest_module_line(staging: &Path) -> String {
         .to_string()
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn manifest_content_and_interface_fingerprints_distinguish_change_classes() {
     let temp = TempDir::new("manifest-fingerprints");
@@ -606,6 +623,7 @@ fn manifest_content_and_interface_fingerprints_distinguish_change_classes() {
     );
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn separate_runtime_interface_keeps_private_registries_in_one_runtime_unit() {
     let temp = TempDir::new("runtime-interface");
@@ -617,9 +635,11 @@ fn separate_runtime_interface_keeps_private_registries_in_one_runtime_unit() {
     let staging = preserved_staging(&temp, "main.e", &trace);
     let trace_text = fs::read_to_string(&trace).expect("trace");
     assert_eq!(trace_text.matches("unit=ec_runtime.c").count(), 1);
-    let header = fs::read_to_string(staging.join("ec_program.h")).expect("header");
+    let header = fs::read_to_string(staging.join("ec_runtime.h")).expect("runtime header");
+    let types = fs::read_to_string(staging.join("ec_types.h")).expect("types header");
     let runtime = fs::read_to_string(staging.join("ec_runtime.c")).expect("runtime");
     assert!(!header.contains("static ec_memory_slot"));
+    assert!(!types.contains("static ec_memory_slot"));
     assert!(!header.contains("static ec_file_slots"));
     assert!(runtime.contains("static ec_memory_slot"));
     assert!(runtime.contains("ec_memory_slots"));
@@ -631,11 +651,237 @@ fn separate_runtime_interface_keeps_private_registries_in_one_runtime_unit() {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .map(|name| name.starts_with("ec_module_") && name.ends_with(".c"))
+                .map(|name| name.starts_with("ec_module_") && name.ends_with(".h"))
                 .unwrap_or(false)
         })
         .collect();
-    assert_eq!(modules.len(), 1);
-    let module = fs::read_to_string(&modules[0]).expect("module");
-    assert!(!module.contains("static ec_memory_slot"));
+    for module in &modules {
+        let text = fs::read_to_string(module).expect("module header");
+        assert!(!text.contains("static ec_memory_slot"));
+    }
+    assert!(staging.join("ec_entry.c").is_file());
+}
+
+#[cfg(not(feature = "test-support"))]
+#[test]
+fn ordinary_binary_ignores_legacy_test_environment() {
+    let temp = TempDir::new("ordinary-isolation");
+    temp.write(
+        "main.e",
+        "@lang en;\nfunction main() { display 42; return 0; }\n",
+    );
+    let protected = temp.path.join("protected.txt");
+    fs::write(&protected, b"UNCHANGED\n").expect("protected");
+    let executable = temp.path.join(if cfg!(windows) {
+        "program.exe"
+    } else {
+        "program"
+    });
+    let output = Command::new(env!("CARGO_BIN_EXE_ec"))
+        .arg("build")
+        .arg("main.e")
+        .arg("-o")
+        .arg(&executable)
+        .current_dir(&temp.path)
+        .env("EC_SEPARATE_COMPILATION", "1")
+        .env("EC_BUILD_TRACE", &protected)
+        .env("EC_TEST_FAIL_SEPARATE_UNIT", "ec_runtime.c")
+        .env("EC_TEST_FAIL_SEPARATE_MANIFEST", "1")
+        .env("EC_TEST_FAIL_SEPARATE_LINK", "1")
+        .env("EC_KEEP_SEPARATE_ARTIFACTS", "1")
+        .output()
+        .expect("ordinary build");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read(&protected).expect("protected after"),
+        b"UNCHANGED\n"
+    );
+    let run = Command::new(&executable).output().expect("run");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn separate_module_headers_are_public_only_and_entry_is_dedicated() {
+    let temp = TempDir::new("module-interface");
+    temp.write(
+        "calc.eh",
+        "@lang en;\nfunction integer add(integer left, integer right);\n",
+    );
+    temp.write(
+        "calc.e",
+        "@lang en;\n#include \"calc.eh\"\nfunction integer helper(integer value) { return value + 1; }\nfunction integer add(integer left, integer right) { return helper(left) + right; }\n",
+    );
+    temp.write(
+        "main.e",
+        "@lang en;\n#include \"calc.eh\"\nfunction main() { display add(20, 21); return 0; }\n",
+    );
+    let trace = temp.path.join("trace");
+    let staging = preserved_staging(&temp, "main.e", &trace);
+    let trace_text = fs::read_to_string(&trace).expect("trace");
+    let link = trace_text
+        .lines()
+        .find_map(|line| line.strip_prefix("link="))
+        .expect("link trace");
+    assert!(link.starts_with("ec_entry."), "{link}");
+    assert!(
+        link.ends_with("ec_runtime.o") || link.ends_with("ec_runtime.obj"),
+        "{link}"
+    );
+    let module_headers: Vec<PathBuf> = fs::read_dir(&staging)
+        .expect("staging")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with("ec_module_") && name.ends_with(".h"))
+                .unwrap_or(false)
+        })
+        .collect();
+    let calc_header = module_headers
+        .iter()
+        .find_map(|path| {
+            let text = fs::read_to_string(path).ok()?;
+            text.contains("_add_f").then_some(text)
+        })
+        .expect("public calc header");
+    assert!(calc_header.contains("_add_f"));
+    assert!(!calc_header.contains("_helper_p"));
+    let calc_module = module_headers
+        .iter()
+        .filter_map(|path| {
+            let source = path.with_extension("c");
+            fs::read_to_string(source).ok()
+        })
+        .find(|text| text.contains("_helper_p"))
+        .expect("private helper definition");
+    assert!(calc_module.contains("_add_f"));
+    let entry = fs::read_to_string(staging.join("ec_entry.c")).expect("entry unit");
+    assert!(entry.contains("int main(void)"));
+    assert_eq!(trace_text.matches("unit=ec_runtime.c").count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_lock_holder_releases_the_destination_for_restart() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let temp = TempDir::new("killed-holder");
+    temp.write(
+        "main.e",
+        "@lang en;\nfunction main() { display 42; return 0; }\n",
+    );
+    let executable = temp.path.join("program");
+    let lock = temp.path.join(".program.ec-lock");
+    let mut holder = Command::new("python3")
+        .arg("-c")
+        .arg("import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.flock(f,fcntl.LOCK_EX); print('locked',flush=True); time.sleep(60)")
+        .arg(&lock)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("lock holder");
+    let mut line = String::new();
+    BufReader::new(holder.stdout.take().expect("holder stdout"))
+        .read_line(&mut line)
+        .expect("holder readiness");
+    assert_eq!(line.trim(), "locked");
+    let blocked = Command::new(env!("CARGO_BIN_EXE_ec"))
+        .arg("build")
+        .arg("main.e")
+        .arg("-o")
+        .arg(&executable)
+        .current_dir(&temp.path)
+        .env("EC_SEPARATE_COMPILATION", "1")
+        .output()
+        .expect("blocked build");
+    assert!(!blocked.status.success());
+    holder.kill().expect("kill holder");
+    holder.wait().expect("reap holder");
+    let rebuilt = Command::new(env!("CARGO_BIN_EXE_ec"))
+        .arg("build")
+        .arg("main.e")
+        .arg("-o")
+        .arg(&executable)
+        .current_dir(&temp.path)
+        .env("EC_SEPARATE_COMPILATION", "1")
+        .output()
+        .expect("restart build");
+    assert!(
+        rebuilt.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rebuilt.stderr)
+    );
+    let run = Command::new(&executable).output().expect("run");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+#[test]
+fn separate_backend_preserves_negative_runtime_contracts() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (source, code) in [
+        ("tests/native/sanitizer_index_oob.e", "E-R0010"),
+        ("tests/native/sanitizer_overflow.e", "E-R0001"),
+        ("tests/native/sanitizer_null_deref.e", "E-R0012"),
+    ] {
+        let single = run_with(false, Path::new(source), &root, &[]);
+        let separate = run_with(true, Path::new(source), &root, &[]);
+        assert!(
+            !single.status.success(),
+            "{source} single unexpectedly succeeded"
+        );
+        assert!(
+            !separate.status.success(),
+            "{source} separate unexpectedly succeeded"
+        );
+        assert_eq!(single.status.code(), separate.status.code(), "{source}");
+        let single_err = String::from_utf8_lossy(&single.stderr);
+        let separate_err = String::from_utf8_lossy(&separate.stderr);
+        assert!(single_err.contains(code), "{source} single: {single_err}");
+        assert!(
+            separate_err.contains(code),
+            "{source} separate: {separate_err}"
+        );
+    }
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn manifest_binds_exact_module_sources_for_shared_basenames() {
+    let temp = TempDir::new("source-identity");
+    for (directory, name) in [("a", "left"), ("b", "right")] {
+        temp.write(
+            &format!("{directory}/report.eh"),
+            &format!("@lang en;\nfunction integer {name}();\n"),
+        );
+        temp.write(
+            &format!("{directory}/report.e"),
+            &format!(
+                "@lang en;\n#include \"report.eh\"\nfunction integer {name}() {{ return 1; }}\n"
+            ),
+        );
+    }
+    temp.write(
+        "main.e",
+        "@lang en;\n#include \"a/report.eh\"\n#include \"b/report.eh\"\nfunction main() { display left() + right(); return 0; }\n",
+    );
+    let trace = temp.path.join("trace");
+    let staging = preserved_staging(&temp, "main.e", &trace);
+    let manifest = fs::read_to_string(staging.join("ec_manifest")).expect("manifest");
+    let left = manifest
+        .lines()
+        .find(|line| line.starts_with("module=local:a/report"))
+        .expect("left module");
+    let right = manifest
+        .lines()
+        .find(|line| line.starts_with("module=local:b/report"))
+        .expect("right module");
+    assert!(left.contains("a/report.e#"), "{left}");
+    assert!(right.contains("b/report.e#"), "{right}");
+    assert!(!left.contains("b/report.e#"), "{left}");
+    assert!(!right.contains("a/report.e#"), "{right}");
 }

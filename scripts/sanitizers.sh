@@ -54,7 +54,7 @@ run_success() {
     compile "$TMP/$name.c" "$TMP/$name"
     ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
         "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
-    printf '%s' "$expected" >"$TMP/$name.expected"
+    printf '%b' "$expected" >"$TMP/$name.expected"
     diff -u "$TMP/$name.expected" "$TMP/$name.out"
 }
 
@@ -176,6 +176,40 @@ esac
 exec "$CC_BIN" -fsanitize=address,undefined -fno-omit-frame-pointer "\$@"
 EOF
 chmod +x "$TMP/cc-asan"
+
+run_success_separate() {
+    source=$1
+    expected=$2
+    name=$3
+    EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+        "$EC" build "$source" -o "$TMP/$name"
+    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+    printf '%s' "$expected" >"$TMP/$name.expected"
+    diff -u "$TMP/$name.expected" "$TMP/$name.out"
+}
+
+run_runtime_error_separate() {
+    source=$1
+    code=$2
+    name=$3
+    EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+        "$EC" build "$source" -o "$TMP/$name"
+    set +e
+    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+    status=$?
+    set -e
+    if [ "$status" -eq 0 ]; then
+        echo "sanitizers: separate $name unexpectedly succeeded" >&2
+        exit 1
+    fi
+    if ! grep -q "$code" "$TMP/$name.err"; then
+        echo "sanitizers: separate $name did not report $code" >&2
+        cat "$TMP/$name.err" >&2
+        exit 1
+    fi
+}
 EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
     "$EC" build tests/native/modular/main.e -o "$TMP/sanitizer-modular-separate"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
@@ -184,6 +218,31 @@ printf '%s' '10
 40
 ' >"$TMP/sanitizer-modular-separate.expected"
 diff -u "$TMP/sanitizer-modular-separate.expected" "$TMP/sanitizer-modular-separate.out"
+
+run_success_separate tests/native/sanitizer_memory.e \
+'25
+25
+7
+0
+' sanitizer-memory-separate
+run_success_separate tests/native/sanitizer_collection.e \
+'20
+32
+500
+25
+7
+3
+2
+0
+' sanitizer-collection-separate
+run_success_separate tests/native/sanitizer_math.e \
+'12
+256
+3
+-0
+true
+' sanitizer-math-separate
+run_runtime_error_separate tests/native/sanitizer_memory_invalid_realloc.e E-R0014 sanitizer-memory-invalid-realloc-separate
 run_runtime_error tests/native/modular/index_oob.e E-R0010 sanitizer-modular-index-oob
 run_success tests/native/sanitizer_collection.e \
 '20

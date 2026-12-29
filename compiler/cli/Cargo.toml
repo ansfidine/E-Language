@@ -16,9 +16,13 @@ path = "src/main.rs"
 ec-ast = { path = "../ast" }
 ec-codegen = { path = "../codegen" }
 ec-diagnostics = { path = "../diagnostics" }
+ec-fslock = { path = "../fslock" }
 ec-lexer = { path = "../lexer" }
 ec-parser = { path = "../parser" }
 ec-semantic = { path = "../semantic" }
 
 [lints]
 workspace = true
+
+[features]
+test-support = []

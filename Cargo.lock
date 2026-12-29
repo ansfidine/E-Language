@@ -17,6 +17,7 @@ dependencies = [
  "ec-ast",
  "ec-codegen",
  "ec-diagnostics",
+ "ec-fslock",
  "ec-lexer",
  "ec-parser",
  "ec-semantic",
@@ -36,6 +37,10 @@ dependencies = [
 
 [[package]]
 name = "ec-diagnostics"
+version = "0.0.1"
+
+[[package]]
+name = "ec-fslock"
 version = "0.0.1"
 
 [[package]]

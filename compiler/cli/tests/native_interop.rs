@@ -1017,3 +1017,55 @@ fn separate_native_headers_use_native_include_directories() {
         assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
     }
 }
+
+#[test]
+fn separate_native_sources_compile_into_contained_objects() {
+    if !require_native() {
+        return;
+    }
+    let temp = TempDir::new("native-objects");
+    temp.write("one/lib.c", "int addone(int value) { return value + 1; }\n");
+    temp.write("two/lib.c", "int twice(int value) { return value * 2; }\n");
+    temp.write(
+        "main.e",
+        "@lang en;\nextern \"C\" { function integer addone(integer value); function integer twice(integer value); }\nfunction main() { display addone(20) + twice(11); return 0; }\n",
+    );
+    for profile in [vec![], vec!["--release"]] {
+        let executable = temp.path.join(format!(
+            "program-native-objects{}{}",
+            profile.len(),
+            if cfg!(windows) { ".exe" } else { "" }
+        ));
+        let output = temp
+            .command()
+            .arg("build")
+            .arg("main.e")
+            .arg("--c-source")
+            .arg("one/lib.c")
+            .arg("--c-source")
+            .arg("two/lib.c")
+            .args(&profile)
+            .arg("-o")
+            .arg(&executable)
+            .env("EC_SEPARATE_COMPILATION", "1")
+            .output()
+            .expect("native object build");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let run = Command::new(&executable).output().expect("run");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "43\n");
+        for directory in ["one", "two"] {
+            for extension in ["o", "obj", "pdb"] {
+                let leaked = temp.path.join(directory).join(format!("lib.{extension}"));
+                assert!(
+                    !leaked.exists(),
+                    "native artifact escaped staging: {}",
+                    leaked.display()
+                );
+            }
+        }
+    }
+}
