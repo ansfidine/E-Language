@@ -253,6 +253,17 @@ unit. Documentation entries: 63; C17 reference programs: 33.
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
 
+### DO025.2 — Final safety and architecture closure (in review, 2026-12-29)
+
+- Closed R01–R06: OS-backed destination locks, canonical ABI/manifest
+  fingerprints, test-support isolation, native object compilation, approved
+  per-module/entry/runtime layout and expanded selected-backend verification.
+- 699 ordinary tests and 707 controlled test-support tests pass; separate
+  multi-unit ASan/UBSan passes.
+- Exact-commit CI `52444825469` at `14307c9` green on Ubuntu, macOS and Windows.
+- Cache reuse and public object/library formats remain deferred; report prepared
+  for independent acceptance.
+
 ### DO025.1 — Separate-compilation correction (in review, 2026-12-29)
 
 - Corrected eight independent findings: real `ec run` routing, explicit

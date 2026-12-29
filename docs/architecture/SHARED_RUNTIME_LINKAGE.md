@@ -17,3 +17,10 @@ Cross-module allocation and release continue under existing ownership rules. A
 value created in one module is validated by the same registry in another module;
 ownership restrictions are not weakened. Runtime ABI version and capability
 identity participate in manifest/cache invalidation.
+
+
+## DO025.2 link order
+
+Dedicated entry object first, module objects sorted by canonical module identity,
+then the single runtime object, then native objects and libraries. The runtime
+header is `ec_runtime.h`; module interfaces include only public declarations.

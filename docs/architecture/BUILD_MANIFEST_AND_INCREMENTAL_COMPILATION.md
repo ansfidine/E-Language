@@ -28,3 +28,12 @@ path escape, stale metadata, target/profile contamination, unexpected object
 replacement and corrupted entries are rejected or rebuilt. Native objects are
 treated as executable inputs; a filename match never authorizes reuse. No
 global, remote or network cache is introduced.
+
+
+## DO025.2 strict manifest
+
+`ec-manifest-v1` binds canonical ABI fingerprints, exact resolved module source
+identities and content hashes, native source/header/library identities, object
+size and SHA-256, and ordered link inputs. Duplicate singleton/unknown fields,
+unsafe paths, mismatched target/profile and tampered artifacts are rejected. No
+cache is read; every build is clean.

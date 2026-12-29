@@ -30,3 +30,12 @@ compatibility proof.
 
 Existing `.eh` public/private semantics are unchanged. No new visibility keyword
 is introduced. Private definitions remain in their owning module object.
+
+
+## DO025.2 canonical ABI fingerprint
+
+Public ABI fingerprints encode module identity, ordered parameter types, return
+type, structure/array layouts (size, alignment, fields, offsets and referenced
+type structure), calling convention and visibility. Incidental `SymbolId` or
+`TypeId` indices and absolute paths are excluded. Recursive references are
+rendered by stable reference names with bounded recursion.

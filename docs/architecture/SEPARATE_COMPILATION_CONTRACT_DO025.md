@@ -296,3 +296,12 @@ loading, automatic memory management and remote caches.
 
 **Approval record:** the owner approved all 23 items on 2026-12-18. Stage D–I
 implementation proceeded under this contract; no public CLI or format was frozen.
+
+
+## Implementation note — DO025.2
+
+The approved internal layout is implemented: `ec_types.h`, `ec_runtime.h`,
+`ec_module_<hash>.h/.c`, `ec_entry.c` and one `ec_runtime.c`. Link order is
+entry, modules sorted by canonical identity, runtime, native objects, native
+libraries and platform libraries. Headers/objects are internal and not public
+contracts. See `DO0252_CONTRACT_TRACEABILITY.md`.

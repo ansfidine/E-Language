@@ -9,8 +9,8 @@
 | E | Incremental manifests/cache | Stage C approval | Content-hash manifest implemented/validated; cache reuse deferred |
 | F | Canonical examples/documentation | Stage C approval | Implemented |
 | G | Verification/performance | Stage C approval | Verified (DO025.1) |
-| H | Integrated quality gate | Approved architecture only | CI `52414531535` green |
-| I | Final report | Independent review | DO025.1 report prepared |
+| H | Integrated quality gate | Approved architecture only | CI `52444825469` green (DO025.2) |
+| I | Final report | Independent review | DO025.2 report prepared |
 
 Stage A corrections: deterministic native library resolution, protected build
 inputs, platform-aware header paths, native symbol validation, executable math

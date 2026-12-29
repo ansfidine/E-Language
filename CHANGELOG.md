@@ -7,6 +7,15 @@ and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
 ## [Unreleased]
+### Fixed — DO025.2 safety and architecture closure
+
+- OS-backed destination locks with persistent inert sidecars; no PID/age stealing or unlink racing.
+- Canonical ABI fingerprints (ordered parameter types, layouts/offsets), exact module source identities, strict content/object/native manifest validation.
+- Test trace/fault hooks gated behind non-default `test-support`; ordinary binaries proven isolated.
+- Native C sources compiled to hash-named staging objects before link; PDB/object containment.
+- Approved per-module `ec_types.h`/`ec_runtime.h`/`ec_module_<hash>.h/.c`/`ec_entry.c` layout, entry-first ordered linking; legacy single-unit naming restored.
+- Expanded selected-backend differential, negative, math, fault, concurrency and separate ASan/UBSan evidence; 699 ordinary/707 controlled tests.
+
 ### Fixed — DO025.1 separate-compilation corrections
 
 - `ec run` now selects the real separate backend; traces prove object compilation/linking in debug and release.

@@ -180,4 +180,4 @@ inheritance, polymorphism, interfaces, abstract blueprints, generics.
 4. Prepare/publish `v0.1.0-alpha.1` only after owner authorization.
 5. Keep general user generics, package metadata, cross-module forward
    declarations and separate `.eo` compilation deferred.
-| DO025 / 025.1 | Separate compilation correction and validation | **DO025.1 Gates A–H green (CI `52414531535`); report for independent acceptance**; 701 tests |
+| DO025.2 | Final safety, ABI, isolation, native-object and per-module interface closure | **DO025.2 Gates A–H green (CI `52444825469`); report for independent acceptance**; 699 ordinary / 707 controlled tests |
