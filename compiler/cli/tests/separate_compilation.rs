@@ -885,3 +885,50 @@ fn manifest_binds_exact_module_sources_for_shared_basenames() {
     assert!(!left.contains("b/report.e#"), "{left}");
     assert!(!right.contains("a/report.e#"), "{right}");
 }
+
+#[cfg(feature = "test-support")]
+#[test]
+fn manifest_interface_fingerprint_covers_ordered_parameter_types() {
+    let temp = TempDir::new("abi-parameters");
+    temp.write(
+        "probe.eh",
+        "@lang en;\nfunction integer probe(integer value);\n",
+    );
+    temp.write(
+        "probe.e",
+        "@lang en;\n#include \"probe.eh\"\nfunction integer probe(integer value) { return value; }\n",
+    );
+    temp.write(
+        "main.e",
+        "@lang en;\n#include \"probe.eh\"\nfunction main() { display 42; return 0; }\n",
+    );
+    let first_trace = temp.path.join("first.trace");
+    let first = preserved_staging(&temp, "main.e", &first_trace);
+    let first_line = fs::read_to_string(first.join("ec_manifest"))
+        .expect("manifest")
+        .lines()
+        .find(|line| line.starts_with("module=local:probe"))
+        .expect("probe module row")
+        .to_string();
+    temp.write(
+        "probe.eh",
+        "@lang en;\nfunction integer probe(long value);\n",
+    );
+    temp.write(
+        "probe.e",
+        "@lang en;\n#include \"probe.eh\"\nfunction integer probe(long value) { return 1; }\n",
+    );
+    let second_trace = temp.path.join("second.trace");
+    let second = preserved_staging(&temp, "main.e", &second_trace);
+    let second_line = fs::read_to_string(second.join("ec_manifest"))
+        .expect("manifest")
+        .lines()
+        .find(|line| line.starts_with("module=local:probe"))
+        .expect("probe module row")
+        .to_string();
+    assert_ne!(
+        first_line.rsplit('\t').next(),
+        second_line.rsplit('\t').next(),
+        "same-arity parameter type change must alter the ABI fingerprint"
+    );
+}
