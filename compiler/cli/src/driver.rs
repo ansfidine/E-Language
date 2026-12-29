@@ -2204,6 +2204,7 @@ link=ec_module_aaaaaaaaaaaa.o\n";
     fn stale_destination_locks_are_recovered_on_supported_platforms() {
         let root = workspace("stale-lock");
         let destination = root.join("program");
+        let _ = &destination;
         let lock = root.join(".program.ec-lock");
         fs::write(&lock, "pid=999999999\n").expect("stale lock");
         #[cfg(unix)]
