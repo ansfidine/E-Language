@@ -253,6 +253,17 @@ unit. Documentation entries: 63; C17 reference programs: 33.
   `48939040350`; report head green at `907ec73` run `48940907217`; final
   evidence head green at `31e14fb` run `48941104572`.
 
+### DO025.1 — Separate-compilation correction (in review, 2026-12-29)
+
+- Corrected eight independent findings: real `ec run` routing, explicit
+  runtime boundaries/one registry, stable module symbols and visibility,
+  content-hash manifest integrity, toolchain parity, destination locks,
+  selected-backend/sanitizer/fault evidence and repeated benchmarks.
+- 701 tests pass; ASan/UBSan includes actual separate multi-unit execution.
+- Exact-commit CI `52414531535` at `7176972` green on Ubuntu, macOS and Windows.
+- Cache reuse, public object/library formats and public `--separate` remain
+  deferred; report prepared for independent acceptance.
+
 ### DO025 — Separate compilation and native objects (in review, 2026-12-18)
 
 - Resolved eight DO024 audit findings: deterministic native library resolution,

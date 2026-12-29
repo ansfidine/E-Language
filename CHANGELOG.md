@@ -7,6 +7,15 @@ and the project follows [Semantic Versioning](https://semver.org/) for releases.
 Milestone numbers refer to the Master Development Specification v1.0.
 
 ## [Unreleased]
+### Fixed — DO025.1 separate-compilation corrections
+
+- `ec run` now selects the real separate backend; traces prove object compilation/linking in debug and release.
+- Explicit runtime type/implementation boundaries preserve one private registry instance and balanced conditionals.
+- Stable `ec_m_<module-hash>_<name>_<f|p>` symbols, public-only shared interfaces and private module prototypes.
+- Content-hash `ec-manifest-v1`, object digests, exact module/object/link validation.
+- Native include dirs/strict flags/MSVC PDB isolation; destination-scoped publication locks.
+- Real separate multi-unit ASan/UBSan, fault, concurrency and differential tests; 701 tests.
+
 ### Added — DO025 separate compilation (internal)
 
 - Approved scalar separate-compilation backend selected only by
