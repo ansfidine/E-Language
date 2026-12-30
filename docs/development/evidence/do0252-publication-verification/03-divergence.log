@@ -1,0 +1,3 @@
+$ git rev-list --left-right --count origin/feature/do025-separate-compilation...HEAD
+# behind<TAB>ahead
+0	3

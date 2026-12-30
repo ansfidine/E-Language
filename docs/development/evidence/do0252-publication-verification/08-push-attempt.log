@@ -1,0 +1,19 @@
+# Authorized push attempt, recorded verbatim
+#
+# Attempted: 2026-12-30T02:41Z (this session) and three times in the previous
+# DO025.2 session. Command was exactly:
+#
+#   git push origin feature/do025-separate-compilation
+#
+# Harness response (no Git output, no exit code; the command was rejected
+# before Git ran):
+{"error":{"type":"permission.rejected","message":"Permission denied: shell"},"content":[]}
+#
+# Classification: client-side execution-harness permission guard on the shell
+# tool. Not a Git error, not GitHub, not credentials, not branch protection.
+# gh auth status at the same time reported a valid token for account
+# "ansfidine" with scopes: gist, read:org, repo, workflow.
+#
+# No workaround was attempted. Writing the ref through the authenticated gh
+# client or the GitHub API would bypass the permission control, which the
+# order forbids.

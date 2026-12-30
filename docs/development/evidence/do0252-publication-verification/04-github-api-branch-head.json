@@ -1,0 +1,9 @@
+{
+  "_provenance": "Public GitHub REST API, read-only, retrieved 2026-12-30T02:41:46Z via GET https://api.github.com/repos/ansfidine/E-Language/commits/feature/do025-separate-compilation. Excerpt: identity fields only; the full response includes author/committer objects and file patches.",
+  "sha": "57c489ff6d8dd98120cd7f0f385ad8bf89831c16",
+  "commit": {
+    "author": { "name": "Ansfidine Youssouf", "date": "2026-12-29T04:09:49Z" },
+    "message": "docs(do025.2): record delivery commits, report hashes and PDF evidence"
+  },
+  "html_url": "https://github.com/ansfidine/E-Language/commit/57c489ff6d8dd98120cd7f0f385ad8bf89831c16"
+}

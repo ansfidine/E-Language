@@ -1,0 +1,2 @@
+$ git ls-remote origin refs/heads/feature/do025-separate-compilation
+57c489ff6d8dd98120cd7f0f385ad8bf89831c16	refs/heads/feature/do025-separate-compilation

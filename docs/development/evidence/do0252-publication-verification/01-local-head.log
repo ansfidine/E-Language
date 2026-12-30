@@ -1,0 +1,10 @@
+$ git rev-parse HEAD
+bfe4020c3af2d5a48429f5088363c66904cf2f10
+
+$ git rev-parse --abbrev-ref HEAD
+feature/do025-separate-compilation
+
+$ git log --format="%H %ci %s" 57c489f..HEAD
+bfe4020c3af2d5a48429f5088363c66904cf2f10 2026-12-30 10:29:54 +0800 docs(do025.2): record delivery report and PDF checksums
+d205555ceaea856d9da3437244ef992de84ea35d 2026-12-30 10:29:43 +0800 docs(do025.2): commit closure evidence, AC01-AC28 matrix and delivery verification
+3d65cb7b033c6181773ed9e0e0698d859ceb0da2 2026-12-30 10:28:40 +0800 fix(do025.2): finalize publication safety, manifest integrity and runtime verification
