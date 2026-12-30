@@ -41,8 +41,8 @@ or build file.
 
 | Artefact | Bytes | SHA-256 |
 |---|---:|---|
-| `docs/development/DO0252_DELIVERY_AND_CI_REPORT.md` | see `SHA256SUMS` | see `SHA256SUMS` |
-| `E Language Report/E-Language-Technical-Report-DO025.2-Delivery-and-CI.pdf` | 636,692 | `a36bfcb86aee307d33b0824421d63ad1601962055fde4f039f263d9f3ded1e43` |
+| `docs/development/DO0252_DELIVERY_AND_CI_REPORT.md` | 31,941 | `f76baa3ec89102ed2ef1d3e3a8897a5aa7db7afaba6eaad2e54dd57d7dbddc0c` |
+| `E Language Report/E-Language-Technical-Report-DO025.2-Delivery-and-CI.pdf` | 638,257 | `07087821b799047ae04311faa03e21aea207cfa88b3270906550cc68ee08b9d5` |
 
 The PDF is generated from the Markdown with
 `python3 scripts/render_report_pdf.py <source.md> <output.pdf>`. It is a generated
