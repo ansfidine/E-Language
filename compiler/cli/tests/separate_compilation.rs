@@ -672,6 +672,8 @@ fn ordinary_binary_ignores_legacy_test_environment() {
     );
     let protected = temp.path.join("protected.txt");
     fs::write(&protected, b"UNCHANGED\n").expect("protected");
+    let publish_marker = temp.path.join("publish.marker");
+    let install_marker = temp.path.join("install.marker");
     let executable = temp.path.join(if cfg!(windows) {
         "program.exe"
     } else {
@@ -689,6 +691,9 @@ fn ordinary_binary_ignores_legacy_test_environment() {
         .env("EC_TEST_FAIL_SEPARATE_MANIFEST", "1")
         .env("EC_TEST_FAIL_SEPARATE_LINK", "1")
         .env("EC_KEEP_SEPARATE_ARTIFACTS", "1")
+        .env("EC_TEST_PAUSE_BEFORE_PUBLISH", &publish_marker)
+        .env("EC_TEST_PAUSE_BEFORE_INSTALL", &install_marker)
+        .env("EC_TEST_CORRUPT_MANIFEST", "runtime_abi=1>>runtime_abi=2")
         .output()
         .expect("ordinary build");
     assert!(
@@ -699,6 +704,10 @@ fn ordinary_binary_ignores_legacy_test_environment() {
     assert_eq!(
         fs::read(&protected).expect("protected after"),
         b"UNCHANGED\n"
+    );
+    assert!(
+        !publish_marker.exists() && !install_marker.exists(),
+        "publication pause instrumentation must not exist in an ordinary build"
     );
     let run = Command::new(&executable).output().expect("run");
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
@@ -847,6 +856,186 @@ fn separate_backend_preserves_negative_runtime_contracts() {
             "{source} separate: {separate_err}"
         );
     }
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn manifest_interface_fingerprint_covers_return_types_and_structure_layouts() {
+    let temp = TempDir::new("abi-shapes");
+    temp.write(
+        "shapes.eh",
+        "@lang en;\nstruct Pair { integer left; integer right; }\nfunction integer measure(Pair value);\n",
+    );
+    temp.write(
+        "shapes.e",
+        "@lang en;\n#include \"shapes.eh\"\nfunction integer measure(Pair value) { return value.left + value.right; }\n",
+    );
+    temp.write(
+        "main.e",
+        "@lang en;\n#include \"shapes.eh\"\nfunction main() { display 42; return 0; }\n",
+    );
+    let interface_of = |staging: &Path| {
+        fs::read_to_string(staging.join("ec_manifest"))
+            .expect("manifest")
+            .lines()
+            .find(|line| line.starts_with("module=local:shapes"))
+            .expect("shapes module row")
+            .rsplit('\t')
+            .next()
+            .expect("interface digest")
+            .to_string()
+    };
+    let first_trace = temp.path.join("first.trace");
+    let first_interface = interface_of(&preserved_staging(&temp, "main.e", &first_trace));
+
+    // Return type change: same parameter list, different ABI.
+    temp.write(
+        "shapes.eh",
+        "@lang en;\nstruct Pair { integer left; integer right; }\nfunction long measure(Pair value);\n",
+    );
+    temp.write(
+        "shapes.e",
+        "@lang en;\n#include \"shapes.eh\"\nfunction long measure(Pair value) { return value.left + value.right; }\n",
+    );
+    let second_trace = temp.path.join("second.trace");
+    let second_interface = interface_of(&preserved_staging(&temp, "main.e", &second_trace));
+    assert_ne!(
+        first_interface, second_interface,
+        "a return type change must alter the canonical interface fingerprint"
+    );
+
+    // Structure layout change with an unchanged function signature.
+    temp.write(
+        "shapes.eh",
+        "@lang en;\nstruct Pair { long left; integer right; }\nfunction long measure(Pair value);\n",
+    );
+    temp.write(
+        "shapes.e",
+        "@lang en;\n#include \"shapes.eh\"\nfunction long measure(Pair value) { return value.left + value.right; }\n",
+    );
+    let third_trace = temp.path.join("third.trace");
+    let third_interface = interface_of(&preserved_staging(&temp, "main.e", &third_trace));
+    assert_ne!(
+        second_interface, third_interface,
+        "a structure layout change must alter the canonical interface fingerprint"
+    );
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn manifest_binds_native_inputs_capabilities_and_relocated_identities() {
+    let temp = TempDir::new("native-binding");
+    let write_project = |root: &str, header_comment: &str| {
+        temp.write(
+            &format!("{root}/local.eh"),
+            "@lang en;\nfunction integer local_value();\n",
+        );
+        temp.write(
+            &format!("{root}/local.e"),
+            "@lang en;\n#include \"local.eh\"\nfunction integer local_value() { return 1; }\n",
+        );
+        temp.write(
+            &format!("{root}/main.e"),
+            "@lang en;\n#include<memory.eh>\n#include \"local.eh\"\nextern \"C\" { function integer answer(); }\nfunction main() { define Pointer<integer> value = MemoryAllocate<integer>(1); PointerValue(value) = answer() + local_value() - 1; display PointerValue(value); MemoryFree(value); value = null; return 0; }\n",
+        );
+        temp.write(
+            &format!("{root}/helper.h"),
+            &format!("#pragma once\n{header_comment}int answer(void);\n"),
+        );
+        temp.write(
+            &format!("{root}/helper.c"),
+            "#include \"helper.h\"\nint answer(void) { return 42; }\n",
+        );
+    };
+    write_project("first", "");
+    write_project("second", "");
+    let staging_of = |root: &str, label: &str| {
+        let trace = temp.path.join(format!("{label}.trace"));
+        // Native include directories must resolve for a native build, so the
+        // project directory is passed explicitly.
+        let output = temp.path.join(format!("{label}-program"));
+        let result = Command::new(env!("CARGO_BIN_EXE_ec"))
+            .arg("build")
+            .arg(format!("{root}/main.e"))
+            .args([
+                "--c-source",
+                &format!("{root}/helper.c"),
+                "--native-header",
+                &format!("{root}/helper.h"),
+                "--native-include",
+                &temp.path.join(root).display().to_string(),
+            ])
+            .arg("-o")
+            .arg(&output)
+            .current_dir(&temp.path)
+            .env("EC_SEPARATE_COMPILATION", "1")
+            .env("EC_KEEP_SEPARATE_ARTIFACTS", "1")
+            .env("EC_BUILD_TRACE", &trace)
+            .output()
+            .expect("native separate build");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let text = fs::read_to_string(&trace).expect("trace");
+        let staging = text
+            .lines()
+            .find_map(|line| line.strip_prefix("staging="))
+            .expect("staging trace");
+        PathBuf::from(staging)
+    };
+    let first = staging_of("first", "first");
+    let first_manifest = fs::read_to_string(first.join("ec_manifest")).expect("manifest");
+    let record = |text: &str, prefix: &str| {
+        text.lines()
+            .find(|line| line.starts_with(prefix))
+            .unwrap_or_else(|| panic!("missing {prefix}"))
+            .to_string()
+    };
+    assert!(record(&first_manifest, "native_sources=").contains("helper.c\t"));
+    assert!(record(&first_manifest, "native_headers=").contains("helper.h\t"));
+    assert!(
+        record(&first_manifest, "capabilities=").contains("memory=true"),
+        "{}",
+        record(&first_manifest, "capabilities=")
+    );
+    let first_interfaces: Vec<String> = first_manifest
+        .lines()
+        .filter(|line| line.starts_with("module="))
+        .map(|line| line.rsplit('\t').next().expect("interface").to_string())
+        .collect();
+    assert!(!first_interfaces.is_empty());
+
+    // Relocated project: module identities and interface fingerprints are stable
+    // even though every path differs.
+    let second = staging_of("second", "second");
+    let second_manifest = fs::read_to_string(second.join("ec_manifest")).expect("manifest");
+    let second_interfaces: Vec<String> = second_manifest
+        .lines()
+        .filter(|line| line.starts_with("module="))
+        .map(|line| line.rsplit('\t').next().expect("interface").to_string())
+        .collect();
+    assert_eq!(first_interfaces, second_interfaces);
+    assert_eq!(
+        record(&first_manifest, "native_headers=")
+            .rsplit('\t')
+            .next(),
+        record(&second_manifest, "native_headers=")
+            .rsplit('\t')
+            .next(),
+        "identical native headers must produce identical digests across relocation"
+    );
+
+    // Native header content change is reflected in the recorded digest.
+    write_project("first", "/* changed */\n");
+    let third = staging_of("first", "third");
+    let third_manifest = fs::read_to_string(third.join("ec_manifest")).expect("manifest");
+    assert_ne!(
+        record(&first_manifest, "native_headers="),
+        record(&third_manifest, "native_headers="),
+        "a native header change must alter the recorded native input digest"
+    );
 }
 
 #[cfg(feature = "test-support")]
