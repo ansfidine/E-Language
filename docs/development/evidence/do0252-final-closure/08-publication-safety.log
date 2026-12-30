@@ -1,0 +1,22 @@
+$ cargo test -p ec-cli --features ec-cli/test-support --test publication_safety
+# started 2026-12-29T18:02:54Z
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/93e06f9ee43982c8/out/publication_safety-93e06f9ee43982c8)
+
+running 12 tests
+test failed_builds_preserve_the_previous_executable ... ok
+test separate_link_failure_preserves_the_previous_executable ... ok
+test compiler_refuses_to_publish_over_a_lock_resource ... ok
+test native_input_change_during_the_build_is_refused ... ok
+test process_killed_during_install_preserves_the_previous_executable ... ok
+test symlinked_destination_is_published_through_the_link ... ok
+test lock_resource_replacement_is_detected_before_publication ... ok
+test process_killed_while_holding_the_lock_allows_a_restart ... ok
+test paths_with_spaces_and_unicode_publish_atomically ... ok
+test source_change_during_the_build_is_refused ... ok
+test rejected_manifest_never_publishes_an_executable ... ok
+test competing_compiler_processes_cannot_publish_concurrently ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+# finished 2026-12-29T18:02:59Z duration=5s exit=0

@@ -1,0 +1,3 @@
+$ cargo fmt --all -- --check
+# started 2026-12-29T17:58:18Z
+# finished 2026-12-29T17:58:18Z duration=0s exit=0

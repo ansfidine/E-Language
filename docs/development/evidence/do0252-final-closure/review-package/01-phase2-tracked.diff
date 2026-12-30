@@ -1,0 +1,3255 @@
+diff --git a/compiler/cli/src/driver.rs b/compiler/cli/src/driver.rs
+index ad315a4254fe7cb467221fa88da006994fd4bfdb..3285020f332220e53ad37ce4f987c0b42eb25b2e 100644
+--- a/compiler/cli/src/driver.rs
++++ b/compiler/cli/src/driver.rs
+@@ -166,14 +166,18 @@ pub fn build(
+     let native = normalize_native_options(native);
+     validate_native_options(&native, true)?;
+     let checked = analyze_path(path, diagnostic_locale)?;
+-    let executable = normalize_executable(output.unwrap_or_else(|| default_output(path)));
++    let requested = normalize_executable(output.unwrap_or_else(|| default_output(path)));
++    // Publication and locking must name the same filesystem object. A symlinked
++    // destination is therefore resolved once, up front, instead of taking the
++    // lock for the link target and then replacing the link itself.
++    let executable = resolve_publish_target(&requested)?;
+     let source = Path::new(path);
+ 
+     validate_output_target(source, &executable, "executable")?;
+     let protected = protected_build_inputs(&checked, &native);
+     reject_protected_collision(&protected, &executable, "executable")?;
+     let c_destination = if keep_c {
+-        let c_path = generated_c_destination(&executable)?;
++        let c_path = resolve_publish_target(&generated_c_destination(&executable)?)?;
+         validate_output_target(source, &c_path, "generated C file")?;
+         reject_protected_collision(&protected, &c_path, "generated C file")?;
+         if paths_refer_to_same_file(&executable, &c_path)? {
+@@ -187,6 +191,11 @@ pub fn build(
+         None
+     };
+ 
++    // The manifest binds the analysed snapshot; the single-unit backend has no
++    // manifest, so it pins the same inputs directly before publication.
++    verify_source_snapshot(&checked)?;
++    let input_fingerprint = native_input_fingerprint(&native)?;
++
+     if separate_enabled() {
+         trace_build("backend=separate");
+         return build_separate(&checked, &executable, profile, keep_c, &native);
+@@ -215,9 +224,11 @@ pub fn build(
+     )
+     .map_err(native_failure)?;
+     verify_native_artifact(&layout.executable_path)?;
++    test_pause("EC_TEST_PAUSE_BEFORE_PUBLISH")?;
++    verify_build_inputs(&checked, &native, &input_fingerprint)?;
+     layout.publish()?;
+ 
+-    println!("built `{}`", executable.display());
++    println!("built `{}`", requested.display());
+     if let Some(c_path) = c_destination {
+         eprintln!("kept generated C at `{}`", c_path.display());
+     }
+@@ -252,6 +263,11 @@ fn manifest_target() -> String {
+     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+ }
+ 
++const MANIFEST_FORMAT: &str = "ec-manifest-v1";
++/// Runtime ABI identity embedded in every manifest. Bump only through an
++/// approved runtime contract change.
++const RUNTIME_ABI_VERSION: &str = "1";
++
+ fn file_content_sha256(path: &Path) -> Option<String> {
+     fs::read(path).ok().map(|bytes| sha256_hex(&bytes))
+ }
+@@ -260,47 +276,370 @@ fn normalized_source_name(name: &str) -> String {
+     name.replace('\\', "/")
+ }
+ 
+-fn module_source_records(checked: &Checked, identity: &str) -> (String, String) {
+-    let mut implementation = "unavailable".to_string();
+-    let mut header = "-".to_string();
++/// One `module=` row: the module identity, its object, the exact source files
++/// it was built from, and its canonical public ABI fingerprint.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct ManifestModule {
++    identity: String,
++    object: String,
++    implementation: String,
++    header: String,
++    interface: String,
++}
++
++/// One `object=` row: name, size and SHA-256 of the compiled object.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct ManifestObject {
++    name: String,
++    size: u64,
++    digest: String,
++}
++
++/// Complete build manifest.
++///
++/// The same value type represents the authoritative expectation derived from the
++/// analysed program and the actual build configuration, and the manifest parsed
++/// back from disk. Validation compares the two values field by field and then
++/// re-checks the referenced object files, so no field is accepted merely because
++/// it is present, non-empty or well formatted.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct BuildManifest {
++    compiler: String,
++    runtime_abi: String,
++    target: String,
++    toolchain: String,
++    toolchain_version: String,
++    profile: String,
++    sources_sha256: String,
++    native_sources: String,
++    native_headers: String,
++    dependencies_sha256: String,
++    dependencies_complete: String,
++    capabilities: String,
++    modules: Vec<ManifestModule>,
++    objects: Vec<ManifestObject>,
++    links: Vec<String>,
++    math_libraries: Vec<String>,
++    native_libraries: Vec<String>,
++}
++
++impl BuildManifest {
++    fn render(&self) -> String {
++        let mut text = String::new();
++        text.push_str(&format!("format={MANIFEST_FORMAT}\n"));
++        text.push_str(&format!("compiler={}\n", self.compiler));
++        text.push_str(&format!("runtime_abi={}\n", self.runtime_abi));
++        text.push_str(&format!("target={}\n", self.target));
++        text.push_str(&format!("toolchain={}\n", self.toolchain));
++        text.push_str(&format!("toolchain_version={}\n", self.toolchain_version));
++        text.push_str(&format!("profile={}\n", self.profile));
++        text.push_str(&format!("sources_sha256={}\n", self.sources_sha256));
++        text.push_str(&format!("native_sources={}\n", self.native_sources));
++        text.push_str(&format!("native_headers={}\n", self.native_headers));
++        text.push_str(&format!(
++            "dependencies_sha256={}\n",
++            self.dependencies_sha256
++        ));
++        text.push_str(&format!(
++            "dependencies_complete={}\n",
++            self.dependencies_complete
++        ));
++        text.push_str(&format!("capabilities={}\n", self.capabilities));
++        for module in &self.modules {
++            text.push_str(&format!(
++                "module={}\t{}\t{}\t{}\t{}\n",
++                module.identity,
++                module.object,
++                module.implementation,
++                module.header,
++                module.interface
++            ));
++        }
++        for object in &self.objects {
++            text.push_str(&format!(
++                "object={}\t{}\t{}\n",
++                object.name, object.size, object.digest
++            ));
++        }
++        for link in &self.links {
++            text.push_str(&format!("link={link}\n"));
++        }
++        for library in &self.math_libraries {
++            text.push_str(&format!("math_library={library}\n"));
++        }
++        for library in &self.native_libraries {
++            text.push_str(&format!("native_library={library}\n"));
++        }
++        text
++    }
++
++    /// Parse a manifest strictly. Unknown keys, duplicate singleton fields,
++    /// malformed rows, unsafe names and non-digest values are rejected.
++    fn parse(text: &str) -> Result<Self, String> {
++        let mut lines = text.lines();
++        if lines.next() != Some("format=ec-manifest-v1") {
++            return Err("unsupported build manifest format".to_string());
++        }
++        let mut seen: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
++        let mut scalars: std::collections::BTreeMap<&'static str, String> =
++            std::collections::BTreeMap::new();
++        let mut modules: Vec<ManifestModule> = Vec::new();
++        let mut objects: Vec<ManifestObject> = Vec::new();
++        let mut links: Vec<String> = Vec::new();
++        let mut math_libraries: Vec<String> = Vec::new();
++        let mut native_libraries: Vec<String> = Vec::new();
++        for line in lines {
++            let Some((key, value)) = line.split_once('=') else {
++                return Err("malformed build manifest row".to_string());
++            };
++            match key {
++                "format" => return Err("duplicate build manifest format field".to_string()),
++                "module" => modules.push(parse_manifest_module(value)?),
++                "object" => {
++                    let object = parse_manifest_object(value)?;
++                    if objects.iter().any(|existing| existing.name == object.name) {
++                        return Err(format!("duplicate object `{}`", object.name));
++                    }
++                    objects.push(object);
++                }
++                "link" => links.push(parse_manifest_object_name(value)?),
++                "math_library" | "native_library" => {
++                    if value.trim().is_empty() {
++                        return Err(format!("empty `{key}` entry"));
++                    }
++                    if key == "math_library" {
++                        math_libraries.push(value.to_string());
++                    } else {
++                        native_libraries.push(value.to_string());
++                    }
++                }
++                "compiler"
++                | "runtime_abi"
++                | "target"
++                | "toolchain"
++                | "toolchain_version"
++                | "profile"
++                | "sources_sha256"
++                | "native_sources"
++                | "native_headers"
++                | "dependencies_sha256"
++                | "dependencies_complete"
++                | "capabilities" => {
++                    let key: &'static str = scalar_key(key)?;
++                    if !seen.insert(key) {
++                        return Err(format!("duplicate build manifest field `{key}`"));
++                    }
++                    match key {
++                        "sources_sha256" | "dependencies_sha256" => {
++                            if !is_sha256_hex(value) {
++                                return Err(format!("`{key}` is not a content digest"));
++                            }
++                        }
++                        "native_sources" | "native_headers" => {
++                            validate_input_records(value)?;
++                        }
++                        _ => {
++                            if value.trim().is_empty() {
++                                return Err(format!("empty build manifest field `{key}`"));
++                            }
++                        }
++                    }
++                    scalars.insert(key, value.to_string());
++                }
++                other => return Err(format!("unknown build manifest key `{other}`")),
++            }
++        }
++        let mut required = |key: &'static str| -> Result<String, String> {
++            scalars
++                .remove(key)
++                .ok_or_else(|| format!("build manifest missing `{key}`"))
++        };
++        let manifest = Self {
++            compiler: required("compiler")?,
++            runtime_abi: required("runtime_abi")?,
++            target: required("target")?,
++            toolchain: required("toolchain")?,
++            toolchain_version: required("toolchain_version")?,
++            profile: required("profile")?,
++            sources_sha256: required("sources_sha256")?,
++            native_sources: required("native_sources")?,
++            native_headers: required("native_headers")?,
++            dependencies_sha256: required("dependencies_sha256")?,
++            dependencies_complete: required("dependencies_complete")?,
++            capabilities: required("capabilities")?,
++            modules,
++            objects,
++            links,
++            math_libraries,
++            native_libraries,
++        };
++        Ok(manifest)
++    }
++}
++
++fn scalar_key(key: &str) -> Result<&'static str, String> {
++    Ok(match key {
++        "compiler" => "compiler",
++        "runtime_abi" => "runtime_abi",
++        "target" => "target",
++        "toolchain" => "toolchain",
++        "toolchain_version" => "toolchain_version",
++        "profile" => "profile",
++        "sources_sha256" => "sources_sha256",
++        "native_sources" => "native_sources",
++        "native_headers" => "native_headers",
++        "dependencies_sha256" => "dependencies_sha256",
++        "dependencies_complete" => "dependencies_complete",
++        "capabilities" => "capabilities",
++        other => return Err(format!("unknown build manifest key `{other}`")),
++    })
++}
++
++fn is_sha256_hex(value: &str) -> bool {
++    value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
++}
++
++fn parse_manifest_object_name(value: &str) -> Result<String, String> {
++    if value.is_empty() || value.contains('/') || value.contains('\\') || value.contains("..") {
++        return Err(format!("unsafe object name `{value}` in build manifest"));
++    }
++    Ok(value.to_string())
++}
++
++fn parse_manifest_module(value: &str) -> Result<ManifestModule, String> {
++    let fields: Vec<&str> = value.split('\t').collect();
++    if fields.len() != 5 {
++        return Err("malformed build manifest module row".to_string());
++    }
++    if fields[0].is_empty()
++        || fields[0].contains("..")
++        || fields[0].starts_with('/')
++        || fields[0].contains('\\')
++    {
++        return Err("unsafe module identity in build manifest".to_string());
++    }
++    let object = parse_manifest_object_name(fields[1])?;
++    let implementation = parse_source_record(fields[2], "module source")?;
++    let header = if fields[3] == "-" {
++        "-".to_string()
++    } else {
++        parse_source_record(fields[3], "module header")?
++    };
++    if !is_sha256_hex(fields[4]) {
++        return Err(format!(
++            "module `{}` has no canonical interface digest",
++            fields[0]
++        ));
++    }
++    Ok(ManifestModule {
++        identity: fields[0].to_string(),
++        object,
++        implementation,
++        header,
++        interface: fields[4].to_string(),
++    })
++}
++
++fn parse_source_record(value: &str, label: &str) -> Result<String, String> {
++    let Some((name, digest)) = value.rsplit_once('#') else {
++        return Err(format!("malformed {label} record `{value}`"));
++    };
++    if name.is_empty() {
++        return Err(format!("{label} record has an empty path"));
++    }
++    if !is_sha256_hex(digest) {
++        return Err(format!("{label} `{name}` has no content digest"));
++    }
++    Ok(value.to_string())
++}
++
++fn validate_input_records(value: &str) -> Result<(), String> {
++    if value.is_empty() {
++        return Ok(());
++    }
++    for record in value.split(',') {
++        let Some((name, digest)) = record.rsplit_once('\t') else {
++            return Err(format!("malformed native input record `{record}`"));
++        };
++        if name.is_empty() {
++            return Err("native input record has an empty path".to_string());
++        }
++        if !is_sha256_hex(digest) {
++            return Err(format!("native input `{name}` has no content digest"));
++        }
++    }
++    Ok(())
++}
++
++fn parse_manifest_object(value: &str) -> Result<ManifestObject, String> {
++    let fields: Vec<&str> = value.split('\t').collect();
++    if fields.len() != 3 {
++        return Err("malformed build manifest object row".to_string());
++    }
++    let name = parse_manifest_object_name(fields[0])?;
++    let size: u64 = fields[1]
++        .parse()
++        .map_err(|_| format!("invalid size for object `{name}`"))?;
++    if !is_sha256_hex(fields[2]) {
++        return Err(format!("object `{name}` has no content digest"));
++    }
++    Ok(ManifestObject {
++        name,
++        size,
++        digest: fields[2].to_string(),
++    })
++}
++
++/// Bind one module identity to the exact analysed source files.
++///
++/// A module that was analysed must have a recorded source file; `unavailable`
++/// is never accepted as evidence that a build input was consumed.
++fn module_source_records(checked: &Checked, identity: &str) -> Result<(String, String), Failure> {
+     let Some((_, paths)) = checked
+         .module_sources
+         .iter()
+         .find(|(module, _)| module == identity)
+     else {
+-        return (implementation, header);
++        return Err(Failure::usage(format!(
++            "cannot bind module `{identity}`: no analysed source file is recorded"
++        )));
+     };
++    let mut implementation = None;
++    let mut header = None;
+     for name in paths {
+-        let path = Path::new(name);
+-        if !path.is_file() {
+-            continue;
+-        }
+-        let Some(hash) = file_content_sha256(path) else {
+-            continue;
+-        };
+         let normalized = normalized_source_name(name);
++        let hash = file_content_sha256(Path::new(name)).ok_or_else(|| {
++            Failure::usage(format!(
++                "cannot hash module source `{name}` for `{identity}`; refusing to record unavailable evidence"
++            ))
++        })?;
+         if normalized.ends_with(".eh") {
+-            header = format!("{normalized}#{hash}");
++            header = Some(format!("{normalized}#{hash}"));
+         } else if normalized.ends_with(".e") {
+-            implementation = format!("{normalized}#{hash}");
++            implementation = Some(format!("{normalized}#{hash}"));
+         }
+     }
+-    (implementation, header)
++    let implementation = implementation.ok_or_else(|| {
++        Failure::usage(format!(
++            "module `{identity}` has no implementation source to bind"
++        ))
++    })?;
++    Ok((implementation, header.unwrap_or_else(|| "-".to_string())))
+ }
+ 
+-fn module_interface_digest(checked: &Checked, identity: &str) -> String {
+-    match ec_codegen::canonical_module_abi(
++fn module_interface_digest(checked: &Checked, identity: &str) -> Result<String, Failure> {
++    let abi = ec_codegen::canonical_module_abi(
+         &checked.semantic.program,
+         &checked.semantic.types,
+         identity,
+-    ) {
+-        Ok(abi) => sha256_hex(abi.as_bytes()),
+-        Err(error) => {
+-            // The build fails later if the module cannot be generated. Record a
+-            // clearly invalid digest rather than a misleading stable value.
+-            format!("error:{}", error.code)
+-        }
+-    }
++    )
++    .map_err(|error| {
++        Failure::usage(format!(
++            "cannot compute the canonical interface of module `{identity}`: {}",
++            error.message
++        ))
++    })?;
++    Ok(sha256_hex(abi.as_bytes()))
+ }
+ 
+ fn toolchain_version(compiler: &toolchain::NativeCompiler) -> String {
+@@ -328,7 +667,27 @@ fn toolchain_version(compiler: &toolchain::NativeCompiler) -> String {
+         .unwrap_or_else(|| "unknown".to_string())
+ }
+ 
+-fn native_library_record(name: &str, directories: &[PathBuf]) -> String {
++/// `path<TAB>hash` records for declared native inputs, joined by `,`.
++fn native_input_records(paths: &[String], label: &str) -> Result<String, Failure> {
++    let mut records = Vec::with_capacity(paths.len());
++    for path in paths {
++        let hash = file_content_sha256(Path::new(path)).ok_or_else(|| {
++            Failure::usage(format!(
++                "cannot hash {label} `{path}`; refusing to record unavailable evidence"
++            ))
++        })?;
++        records.push(format!("{}\t{hash}", normalized_source_name(path)));
++    }
++    Ok(records.join(","))
++}
++
++/// Resolve one native library to the exact file the linker will consume.
++///
++/// A name that is not found in any explicit search directory is only acceptable
++/// when no explicit directory was given, because the link then falls back to the
++/// toolchain's own default search path. That case is recorded explicitly as
++/// `default-search`, never as `unresolved`.
++fn native_library_record(name: &str, directories: &[PathBuf]) -> Result<String, Failure> {
+     let mut candidates = Vec::new();
+     if Path::new(name).extension().is_some() {
+         let path = PathBuf::from(name);
+@@ -352,74 +711,36 @@ fn native_library_record(name: &str, directories: &[PathBuf]) -> String {
+     }
+     candidates.sort();
+     candidates.dedup();
+-    if candidates.len() != 1 {
+-        return format!("{name}#unresolved");
+-    }
+-    let path = &candidates[0];
+-    match file_content_sha256(path) {
+-        Some(hash) => format!(
+-            "{}#{}#{}",
+-            name,
+-            normalized_source_name(&path.display().to_string()),
+-            hash
+-        ),
+-        None => format!("{name}#unresolved"),
++    match candidates.len() {
++        0 if directories.is_empty() && Path::new(name).extension().is_none() => {
++            Ok(format!("{name}#default-search"))
++        }
++        0 => Err(Failure::usage(format!(
++            "native library `{name}` was not found in the declared search directories"
++        ))),
++        1 => {
++            let path = &candidates[0];
++            let hash = file_content_sha256(path).ok_or_else(|| {
++                Failure::usage(format!(
++                    "cannot hash native library `{}`; refusing to record unavailable evidence",
++                    path.display()
++                ))
++            })?;
++            Ok(format!(
++                "{}#{}#{}",
++                name,
++                normalized_source_name(&path.display().to_string()),
++                hash
++            ))
++        }
++        _ => Err(Failure::usage(format!(
++            "native library `{name}` is ambiguous across the declared search directories"
++        ))),
+     }
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
+-fn write_build_manifest(
+-    path: &Path,
+-    checked: &Checked,
+-    native: &NativeOptions,
+-    profile: BuildProfile,
+-    compiler: &toolchain::NativeCompiler,
+-    modules: &[(String, String)],
+-    objects: &[String],
+-    object_directory: &Path,
+-    libraries: &[&str],
+-) -> Result<(), Failure> {
+-    let mut source_records: Vec<(String, String)> = Vec::new();
+-    for source in &checked.sources {
+-        if let Some(hash) = file_content_sha256(Path::new(source.name())) {
+-            source_records.push((normalized_source_name(source.name()), hash));
+-        }
+-    }
+-    source_records.sort();
+-    let sources_digest = sha256_hex(
+-        source_records
+-            .iter()
+-            .map(|(name, hash)| format!("{name}:{hash}"))
+-            .collect::<Vec<_>>()
+-            .join("\n")
+-            .as_bytes(),
+-    );
+-    let native_sources = native
+-        .sources
+-        .iter()
+-        .map(|path| {
+-            file_content_sha256(path)
+-                .map(|hash| {
+-                    format!(
+-                        "{}\t{hash}",
+-                        normalized_source_name(&path.display().to_string())
+-                    )
+-                })
+-                .unwrap_or_else(|| "unavailable".to_string())
+-        })
+-        .collect::<Vec<_>>()
+-        .join(",");
+-    let native_headers = native
+-        .headers
+-        .iter()
+-        .map(|header| {
+-            file_content_sha256(Path::new(header))
+-                .map(|hash| format!("{}\t{hash}", normalized_source_name(header)))
+-                .unwrap_or_else(|| "unavailable".to_string())
+-        })
+-        .collect::<Vec<_>>()
+-        .join(",");
+-    let capabilities = format!(
++fn capability_record(checked: &Checked) -> String {
++    format!(
+         "memory={},string={},input={},math_core={},math_decimal={},collection={},file={}",
+         checked
+             .semantic
+@@ -450,68 +771,114 @@ fn write_build_manifest(
+             .modules
+             .iter()
+             .any(|module| { module.canonical == ec_semantic::FILE_MODULE_CANONICAL }),
+-    );
+-    let dependency_digest = sha256_hex(
++    )
++}
++
++/// Digest of the analysed source set, taken from the in-memory snapshot rather
++/// than re-reading the filesystem, so the recorded value identifies the exact
++/// text that was analysed.
++fn analysed_sources_digest(checked: &Checked) -> String {
++    let mut records: Vec<(String, String)> = checked
++        .sources
++        .iter()
++        .map(|source| {
++            (
++                normalized_source_name(source.name()),
++                sha256_hex(source.text().as_bytes()),
++            )
++        })
++        .collect();
++    records.sort();
++    sha256_hex(
++        records
++            .iter()
++            .map(|(name, hash)| format!("{name}:{hash}"))
++            .collect::<Vec<_>>()
++            .join("\n")
++            .as_bytes(),
++    )
++}
++
++/// Compute the authoritative expectation for the manifest of this build.
++#[allow(clippy::too_many_arguments)]
++fn expected_manifest(
++    checked: &Checked,
++    native: &NativeOptions,
++    profile: BuildProfile,
++    compiler: &toolchain::NativeCompiler,
++    modules: &[(String, String)],
++    object_names: &[String],
++    object_directory: &Path,
++    libraries: &[&str],
++) -> Result<BuildManifest, Failure> {
++    let sources_sha256 = analysed_sources_digest(checked);
++    let native_source_paths: Vec<String> = native
++        .sources
++        .iter()
++        .map(|path| path.display().to_string())
++        .collect();
++    let native_sources = native_input_records(&native_source_paths, "native source")?;
++    let native_headers = native_input_records(&native.headers, "native header")?;
++    let dependencies_sha256 = sha256_hex(
+         format!(
+-            "{sources_digest}\n{native_headers}\n{}",
+-            native.libraries.to_vec().join(",")
++            "{sources_sha256}\n{native_sources}\n{native_headers}\n{}",
++            native.libraries.join(",")
+         )
+         .as_bytes(),
+     );
+-    let mut text = String::new();
+-    text.push_str("format=ec-manifest-v1\n");
+-    text.push_str(&format!("compiler=ec-{}\n", env!("CARGO_PKG_VERSION")));
+-    text.push_str("runtime_abi=1\n");
+-    text.push_str(&format!("target={}\n", manifest_target()));
+-    text.push_str(&format!("toolchain={}\n", compiler.program));
+-    text.push_str(&format!(
+-        "toolchain_version={}\n",
+-        toolchain_version(compiler)
+-    ));
+-    text.push_str(&format!(
+-        "profile={}\n",
+-        if profile.is_debug() {
+-            "debug"
+-        } else {
+-            "release"
+-        }
+-    ));
+-    text.push_str(&format!("sources_sha256={sources_digest}\n"));
+-    text.push_str(&format!("native_sources={native_sources}\n"));
+-    text.push_str(&format!("native_headers={native_headers}\n"));
+-    text.push_str(&format!("dependencies_sha256={dependency_digest}\n"));
+-    text.push_str("dependencies_complete=false\n");
+-    text.push_str(&format!("capabilities={capabilities}\n"));
++    let mut module_rows = Vec::with_capacity(modules.len());
+     for (identity, object) in modules {
+-        let (implementation, header) = module_source_records(checked, identity);
+-        let interface = module_interface_digest(checked, identity);
+-        text.push_str(&format!(
+-            "module={identity}\t{object}\t{implementation}\t{header}\t{interface}\n"
+-        ));
++        let (implementation, header) = module_source_records(checked, identity)?;
++        module_rows.push(ManifestModule {
++            identity: identity.clone(),
++            object: object.clone(),
++            implementation,
++            header,
++            interface: module_interface_digest(checked, identity)?,
++        });
+     }
+-    for object in objects {
+-        let bytes = fs::read(object_directory.join(object)).map_err(|error| {
+-            Failure::usage(format!("cannot read generated object `{object}`: {error}"))
++    let mut object_rows = Vec::with_capacity(object_names.len());
++    for name in object_names {
++        let bytes = fs::read(object_directory.join(name)).map_err(|error| {
++            Failure::usage(format!("cannot read generated object `{name}`: {error}"))
+         })?;
+-        text.push_str(&format!(
+-            "object={object}\t{}\t{}\n",
+-            bytes.len(),
+-            sha256_hex(&bytes)
+-        ));
+-    }
+-    for object in objects {
+-        text.push_str(&format!("link={object}\n"));
+-    }
+-    for library in libraries {
+-        text.push_str(&format!("math_library={library}\n"));
++        object_rows.push(ManifestObject {
++            name: name.clone(),
++            size: bytes.len() as u64,
++            digest: sha256_hex(&bytes),
++        });
+     }
++    let mut native_libraries = Vec::with_capacity(native.libraries.len());
+     for library in &native.libraries {
+-        text.push_str(&format!(
+-            "native_library={}\n",
+-            native_library_record(library, &native.library_dirs)
+-        ));
+-    }
+-    fs::write(path, text).map_err(|error| {
++        native_libraries.push(native_library_record(library, &native.library_dirs)?);
++    }
++    Ok(BuildManifest {
++        compiler: format!("ec-{}", env!("CARGO_PKG_VERSION")),
++        runtime_abi: RUNTIME_ABI_VERSION.to_string(),
++        target: manifest_target(),
++        toolchain: compiler.program.clone(),
++        toolchain_version: toolchain_version(compiler),
++        profile: if profile.is_debug() {
++            "debug".to_string()
++        } else {
++            "release".to_string()
++        },
++        sources_sha256,
++        native_sources,
++        native_headers,
++        dependencies_sha256,
++        dependencies_complete: "false".to_string(),
++        capabilities: capability_record(checked),
++        modules: module_rows,
++        objects: object_rows,
++        links: object_names.to_vec(),
++        math_libraries: libraries.iter().map(|name| name.to_string()).collect(),
++        native_libraries,
++    })
++}
++
++fn write_build_manifest(path: &Path, manifest: &BuildManifest) -> Result<(), Failure> {
++    fs::write(path, manifest.render()).map_err(|error| {
+         Failure::usage(format!(
+             "cannot write build manifest `{}`: {error}",
+             path.display()
+@@ -519,238 +886,249 @@ fn write_build_manifest(
+     })
+ }
+ 
+-fn valid_manifest_hash(value: &str) -> bool {
+-    value == "unavailable" || (value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
++fn manifest_mismatch(field: &str, detail: impl std::fmt::Display) -> Failure {
++    Failure::usage(format!(
++        "build manifest {field} does not match the authoritative build input: {detail}"
++    ))
+ }
+ 
+-fn validate_build_manifest(
+-    path: &Path,
+-    expected_modules: &[(String, String)],
+-    expected_objects: &[String],
+-    object_directory: &Path,
+-    expected_target: &str,
+-    expected_profile: &str,
+-) -> Result<(), Failure> {
+-    let text = fs::read_to_string(path).map_err(|error| {
+-        Failure::usage(format!(
+-            "cannot read build manifest `{}`: {error}",
+-            path.display()
+-        ))
+-    })?;
+-    let mut lines = text.lines();
+-    if lines.next() != Some("format=ec-manifest-v1") {
+-        return Err(Failure::usage("unsupported build manifest format"));
+-    }
+-    let mut scalars: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
+-    let mut modules: std::collections::BTreeMap<String, (String, String)> =
+-        std::collections::BTreeMap::new();
+-    let mut objects: Vec<String> = Vec::new();
+-    let mut object_digests: std::collections::BTreeMap<String, (u64, String)> =
+-        std::collections::BTreeMap::new();
+-    let mut links: Vec<String> = Vec::new();
+-    for line in lines {
+-        let Some((key, value)) = line.split_once('=') else {
+-            return Err(Failure::usage("malformed build manifest row"));
+-        };
+-        match key {
+-            "format" => {}
+-            "module" => {
+-                let fields: Vec<&str> = value.split('\t').collect();
+-                if fields.len() != 5 {
+-                    return Err(Failure::usage("malformed build manifest module row"));
+-                }
+-                if fields[0].contains("..")
+-                    || fields[0].starts_with('/')
+-                    || fields[0].contains('\\')
+-                {
+-                    return Err(Failure::usage("unsafe module identity in build manifest"));
+-                }
+-                if fields[1].contains('/') || fields[1].contains('\\') || fields[1].contains("..") {
+-                    return Err(Failure::usage("unsafe object name in build manifest"));
+-                }
+-                if !valid_manifest_hash(fields[4]) {
+-                    return Err(Failure::usage("invalid module interface digest"));
+-                }
+-                if fields[2] != "unavailable" {
+-                    let source_fields: Vec<&str> = fields[2].split('#').collect();
+-                    if source_fields.len() != 2 || !valid_manifest_hash(source_fields[1]) {
+-                        return Err(Failure::usage("invalid module source digest"));
+-                    }
+-                }
+-                if fields[3] != "-" {
+-                    let header_fields: Vec<&str> = fields[3].split('#').collect();
+-                    if header_fields.len() != 2 || !valid_manifest_hash(header_fields[1]) {
+-                        return Err(Failure::usage("invalid module header digest"));
+-                    }
+-                }
+-                if modules
+-                    .insert(
+-                        fields[0].to_string(),
+-                        (fields[1].to_string(), fields[4].to_string()),
+-                    )
+-                    .is_some()
+-                {
+-                    return Err(Failure::usage("duplicate module in build manifest"));
+-                }
+-            }
+-            "object" => {
+-                let fields: Vec<&str> = value.split('\t').collect();
+-                if fields.len() != 3 {
+-                    return Err(Failure::usage("malformed build manifest object row"));
+-                }
+-                let name = fields[0];
+-                if name.is_empty()
+-                    || name.contains('/')
+-                    || name.contains('\\')
+-                    || name.contains("..")
+-                {
+-                    return Err(Failure::usage("unsafe object name in build manifest"));
+-                }
+-                if objects.iter().any(|existing| existing == name) {
+-                    return Err(Failure::usage("duplicate object in build manifest"));
+-                }
+-                let size: u64 = fields[1]
+-                    .parse()
+-                    .map_err(|_| Failure::usage("invalid object size in build manifest"))?;
+-                if !valid_manifest_hash(fields[2]) {
+-                    return Err(Failure::usage("invalid object digest in build manifest"));
+-                }
+-                objects.push(name.to_string());
+-                object_digests.insert(name.to_string(), (size, fields[2].to_string()));
+-            }
+-            "link" => links.push(value.to_string()),
+-            "sources_sha256" | "dependencies_sha256" => {
+-                if !valid_manifest_hash(value) {
+-                    return Err(Failure::usage("invalid content digest in build manifest"));
+-                }
+-                if scalars.insert(key, value).is_some() {
+-                    return Err(Failure::usage("duplicate build manifest scalar field"));
+-                }
+-            }
+-            "compiler"
+-            | "runtime_abi"
+-            | "target"
+-            | "toolchain"
+-            | "toolchain_version"
+-            | "profile"
+-            | "native_sources"
+-            | "native_headers"
+-            | "dependencies_complete"
+-            | "capabilities"
+-            | "math_library"
+-            | "native_library" => {
+-                if value.trim().is_empty() && !matches!(key, "native_sources" | "native_headers") {
+-                    return Err(Failure::usage("empty build manifest field"));
+-                }
+-                if matches!(key, "math_library" | "native_library") {
+-                    // Ordered list fields may repeat.
+-                    scalars.insert(key, value);
+-                } else if scalars.insert(key, value).is_some() {
+-                    return Err(Failure::usage("duplicate build manifest scalar field"));
+-                }
+-            }
+-            _ => return Err(Failure::usage("unknown build manifest key")),
+-        }
+-    }
+-    for required in [
+-        "compiler",
+-        "runtime_abi",
+-        "target",
+-        "toolchain",
+-        "toolchain_version",
+-        "profile",
+-        "sources_sha256",
+-        "native_sources",
+-        "native_headers",
+-        "dependencies_sha256",
+-        "dependencies_complete",
+-        "capabilities",
+-    ] {
+-        if !scalars.contains_key(required) {
+-            return Err(Failure::usage(format!(
+-                "build manifest missing `{required}`"
+-            )));
+-        }
+-    }
+-    if scalars.get("target") != Some(&expected_target) {
+-        return Err(Failure::usage("build manifest target mismatch"));
+-    }
+-    if scalars.get("profile") != Some(&expected_profile) {
+-        return Err(Failure::usage("build manifest profile mismatch"));
++/// Compare a parsed manifest with the authoritative expectation.
++fn compare_build_manifest(parsed: &BuildManifest, expected: &BuildManifest) -> Result<(), Failure> {
++    let scalars: [(&str, &String, &String); 12] = [
++        ("compiler identity", &parsed.compiler, &expected.compiler),
++        (
++            "runtime ABI identity",
++            &parsed.runtime_abi,
++            &expected.runtime_abi,
++        ),
++        ("target", &parsed.target, &expected.target),
++        ("native toolchain", &parsed.toolchain, &expected.toolchain),
++        (
++            "native toolchain version",
++            &parsed.toolchain_version,
++            &expected.toolchain_version,
++        ),
++        ("build profile", &parsed.profile, &expected.profile),
++        (
++            "source content digest",
++            &parsed.sources_sha256,
++            &expected.sources_sha256,
++        ),
++        (
++            "native source set",
++            &parsed.native_sources,
++            &expected.native_sources,
++        ),
++        (
++            "native header set",
++            &parsed.native_headers,
++            &expected.native_headers,
++        ),
++        (
++            "dependency fingerprint",
++            &parsed.dependencies_sha256,
++            &expected.dependencies_sha256,
++        ),
++        (
++            "dependency completeness claim",
++            &parsed.dependencies_complete,
++            &expected.dependencies_complete,
++        ),
++        (
++            "runtime capability set",
++            &parsed.capabilities,
++            &expected.capabilities,
++        ),
++    ];
++    for (label, observed, authoritative) in scalars {
++        if observed != authoritative {
++            return Err(manifest_mismatch(label, "recorded value differs"));
++        }
++    }
++    if parsed.modules.len() != expected.modules.len() {
++        return Err(manifest_mismatch(
++            "module set",
++            format!(
++                "{} recorded module(s), {} expected",
++                parsed.modules.len(),
++                expected.modules.len()
++            ),
++        ));
+     }
+-    if scalars.get("dependencies_complete") != Some(&"false") {
+-        return Err(Failure::usage(
+-            "build manifest overclaims native dependency completeness",
++    for expected_module in &expected.modules {
++        let Some(observed) = parsed
++            .modules
++            .iter()
++            .find(|module| module.identity == expected_module.identity)
++        else {
++            return Err(manifest_mismatch(
++                "module set",
++                format!("module `{}` is missing", expected_module.identity),
++            ));
++        };
++        if observed.object != expected_module.object {
++            return Err(manifest_mismatch(
++                "module object",
++                format!("module `{}`", expected_module.identity),
++            ));
++        }
++        if observed.implementation != expected_module.implementation {
++            return Err(manifest_mismatch(
++                "module source digest",
++                format!("module `{}`", expected_module.identity),
++            ));
++        }
++        if observed.header != expected_module.header {
++            return Err(manifest_mismatch(
++                "module header digest",
++                format!("module `{}`", expected_module.identity),
++            ));
++        }
++        if observed.interface != expected_module.interface {
++            return Err(manifest_mismatch(
++                "canonical interface fingerprint",
++                format!("module `{}`", expected_module.identity),
++            ));
++        }
++    }
++    if parsed
++        .modules
++        .iter()
++        .map(|module| &module.identity)
++        .ne(expected.modules.iter().map(|module| &module.identity))
++    {
++        return Err(manifest_mismatch(
++            "module order",
++            "module rows are not in canonical order",
+         ));
+     }
+-    if modules.len() != expected_modules.len() {
+-        return Err(Failure::usage("build manifest module count mismatch"));
++    if parsed.objects != expected.objects {
++        return Err(manifest_mismatch(
++            "object set",
++            "recorded object names, sizes or digests differ",
++        ));
+     }
+-    for (identity, object) in expected_modules {
+-        let Some((recorded_object, _)) = modules.get(identity) else {
+-            return Err(Failure::usage(format!(
+-                "build manifest missing module `{identity}`"
+-            )));
+-        };
+-        if recorded_object != object {
+-            return Err(Failure::usage(format!(
+-                "build manifest object mismatch for module `{identity}`"
+-            )));
+-        }
++    if parsed.links != expected.links {
++        return Err(manifest_mismatch(
++            "link inputs",
++            "link inputs are missing, unexpected, duplicated or out of order",
++        ));
+     }
+-    if objects.len() != expected_objects.len() {
+-        return Err(Failure::usage("build manifest object count mismatch"));
++    if parsed.math_libraries != expected.math_libraries {
++        return Err(manifest_mismatch(
++            "mathematics libraries",
++            "link libraries differ from the generated units",
++        ));
+     }
+-    for (_, module_object) in expected_modules {
+-        if !objects.iter().any(|object| object == module_object) {
+-            return Err(Failure::usage(format!(
+-                "build manifest module object `{module_object}` is not listed"
+-            )));
+-        }
++    if parsed.native_libraries != expected.native_libraries {
++        return Err(manifest_mismatch(
++            "native libraries",
++            "recorded native library identities differ",
++        ));
+     }
+-    for expected in expected_objects {
+-        if !objects.iter().any(|object| object == expected) {
+-            return Err(Failure::usage(format!(
+-                "build manifest missing object `{expected}`"
+-            )));
+-        }
+-        let artifact = object_directory.join(expected);
++    Ok(())
++}
++
++/// Re-inspect every referenced object: presence, size and content digest.
++fn verify_manifest_objects(
++    expected: &BuildManifest,
++    object_directory: &Path,
++) -> Result<(), Failure> {
++    for object in &expected.objects {
++        let artifact = object_directory.join(&object.name);
+         if !artifact.is_file() {
+             return Err(Failure::usage(format!(
+-                "build manifest references missing object `{expected}`"
++                "build manifest references missing object `{}`",
++                object.name
+             )));
+         }
+         let metadata = fs::metadata(&artifact).map_err(|error| {
+-            Failure::usage(format!("cannot inspect object `{expected}`: {error}"))
++            Failure::usage(format!("cannot inspect object `{}`: {error}", object.name))
+         })?;
+         if metadata.len() == 0 {
+             return Err(Failure::usage(format!(
+-                "build manifest references empty object `{expected}`"
++                "build manifest references empty object `{}`",
++                object.name
+             )));
+         }
+-        let Some((recorded_size, recorded_hash)) = object_digests.get(expected) else {
++        if metadata.len() != object.size {
+             return Err(Failure::usage(format!(
+-                "build manifest has no digest for object `{expected}`"
+-            )));
+-        };
+-        if *recorded_size != metadata.len() {
+-            return Err(Failure::usage(format!(
+-                "build manifest size mismatch for object `{expected}`"
++                "build manifest size mismatch for object `{}`",
++                object.name
+             )));
+         }
+-        let bytes = fs::read(&artifact)
+-            .map_err(|error| Failure::usage(format!("cannot read object `{expected}`: {error}")))?;
+-        if sha256_hex(&bytes) != *recorded_hash {
++        let bytes = fs::read(&artifact).map_err(|error| {
++            Failure::usage(format!("cannot read object `{}`: {error}", object.name))
++        })?;
++        if sha256_hex(&bytes) != object.digest {
+             return Err(Failure::usage(format!(
+-                "build manifest digest mismatch for object `{expected}`"
++                "build manifest digest mismatch for object `{}`",
++                object.name
+             )));
+         }
+     }
+-    if links != expected_objects {
++    Ok(())
++}
++
++fn validate_build_manifest(
++    path: &Path,
++    expected: &BuildManifest,
++    object_directory: &Path,
++) -> Result<(), Failure> {
++    let text = fs::read_to_string(path).map_err(|error| {
++        Failure::usage(format!(
++            "cannot read build manifest `{}`: {error}",
++            path.display()
++        ))
++    })?;
++    let parsed = BuildManifest::parse(&text).map_err(|message| {
++        Failure::usage(format!(
++            "invalid build manifest `{}`: {message}",
++            path.display()
++        ))
++    })?;
++    compare_build_manifest(&parsed, expected)?;
++    verify_manifest_objects(expected, object_directory)
++}
++
++/// Test-only corruption hook: rewrite one substring of the manifest before
++/// validation so a real build can prove that a valid-looking but incorrect
++/// manifest is rejected and no executable is published.
++#[cfg(feature = "test-support")]
++fn corrupt_manifest_for_test(path: &Path) -> Result<(), Failure> {
++    let Some(spec) = std::env::var_os("EC_TEST_CORRUPT_MANIFEST") else {
++        return Ok(());
++    };
++    let spec = spec.to_string_lossy().into_owned();
++    let Some((from, to)) = spec.split_once(">>") else {
++        return Err(Failure::usage(
++            "EC_TEST_CORRUPT_MANIFEST must use the form <from>>>to>>",
++        ));
++    };
++    let unescape = |value: &str| value.replace("\\n", "\n").replace("\\t", "\t");
++    let (from, to) = (unescape(from), unescape(to));
++    let text = fs::read_to_string(path).map_err(|error| {
++        Failure::usage(format!(
++            "cannot read build manifest `{}`: {error}",
++            path.display()
++        ))
++    })?;
++    let mutated = text.replacen(&from, &to, 1);
++    if mutated == text {
+         return Err(Failure::usage(
+-            "build manifest link inputs are missing, duplicated or out of order",
++            "EC_TEST_CORRUPT_MANIFEST did not match the generated manifest",
+         ));
+     }
++    fs::write(path, mutated).map_err(|error| {
++        Failure::usage(format!(
++            "cannot write build manifest `{}`: {error}",
++            path.display()
++        ))
++    })
++}
++
++#[cfg(not(feature = "test-support"))]
++fn corrupt_manifest_for_test(_path: &Path) -> Result<(), Failure> {
+     Ok(())
+ }
+ 
+@@ -777,6 +1155,26 @@ fn compile_include_dirs(staging: &Path, native: &NativeOptions) -> Vec<PathBuf>
+     directories
+ }
+ 
++/// Digest of every declared non-E build input, used to prove that the inputs the
++/// executable was built from did not change while the build was running.
++///
++/// Consistency boundary (documented in the DO025.2 final closure report): the
++/// driver verifies these digests immediately before publication. A modification
++/// that happens after that final check and before the atomic rename is not
++/// detected; concurrent hostile filesystem mutation is not claimed to be
++/// prevented, only detected within the build window.
++fn native_input_fingerprint(native: &NativeOptions) -> Result<(String, String), Failure> {
++    let source_paths: Vec<String> = native
++        .sources
++        .iter()
++        .map(|path| path.display().to_string())
++        .collect();
++    Ok((
++        native_input_records(&source_paths, "native source")?,
++        native_input_records(&native.headers, "native header")?,
++    ))
++}
++
+ fn verify_source_snapshot(checked: &Checked) -> Result<(), Failure> {
+     for source in &checked.sources {
+         let path = Path::new(source.name());
+@@ -799,6 +1197,56 @@ fn verify_source_snapshot(checked: &Checked) -> Result<(), Failure> {
+     Ok(())
+ }
+ 
++/// Prove that the analysed sources and the declared native inputs still match
++/// what the build consumed, immediately before the executable is published.
++fn verify_build_inputs(
++    checked: &Checked,
++    native: &NativeOptions,
++    baseline: &(String, String),
++) -> Result<(), Failure> {
++    verify_source_snapshot(checked)?;
++    let current = native_input_fingerprint(native)?;
++    if &current != baseline {
++        return Err(Failure::usage(
++            "a native build input changed while the build was running; refusing to publish an executable that does not correspond to its recorded inputs"
++                .to_string(),
++        ));
++    }
++    Ok(())
++}
++
++/// Prove that the manifest still describes the sources and native inputs on
++/// disk at publication time. This closes the window between manifest generation
++/// and publication: a source edited during the build can no longer produce a
++/// validated manifest and a published executable.
++fn verify_manifest_against_inputs(
++    checked: &Checked,
++    native: &NativeOptions,
++    manifest: &BuildManifest,
++) -> Result<(), Failure> {
++    if analysed_sources_digest(checked) != manifest.sources_sha256 {
++        return Err(Failure::usage(
++            "the analysed source set changed during the build; refusing to publish",
++        ));
++    }
++    let current = native_input_fingerprint(native)?;
++    if current.0 != manifest.native_sources || current.1 != manifest.native_headers {
++        return Err(Failure::usage(
++            "a declared native input changed after the manifest was generated; refusing to publish",
++        ));
++    }
++    for module in &manifest.modules {
++        let (implementation, header) = module_source_records(checked, &module.identity)?;
++        if implementation != module.implementation || header != module.header {
++            return Err(Failure::usage(format!(
++                "module `{}` source files changed after the manifest was generated; refusing to publish",
++                module.identity
++            )));
++        }
++    }
++    Ok(())
++}
++
+ fn build_separate_artifact(
+     checked: &Checked,
+     executable: &Path,
+@@ -816,6 +1264,7 @@ fn build_separate_artifact(
+         .map(|header| native_header_include(header))
+         .collect::<Result<_, _>>()?;
+     verify_source_snapshot(checked)?;
++    let input_fingerprint = native_input_fingerprint(native)?;
+     let generated = generate_separate(CodegenInput {
+         program: &checked.semantic.program,
+         symbols: &checked.semantic.symbols,
+@@ -949,8 +1398,7 @@ fn build_separate_artifact(
+         objects.push(object);
+     }
+     let manifest_path = staging.join("ec_manifest");
+-    write_build_manifest(
+-        &manifest_path,
++    let manifest = expected_manifest(
+         checked,
+         native,
+         profile,
+@@ -960,18 +1408,9 @@ fn build_separate_artifact(
+         &object_directory,
+         &generated.link_libraries,
+     )?;
+-    validate_build_manifest(
+-        &manifest_path,
+-        &module_objects,
+-        &object_names,
+-        &object_directory,
+-        &manifest_target(),
+-        if profile.is_debug() {
+-            "debug"
+-        } else {
+-            "release"
+-        },
+-    )?;
++    write_build_manifest(&manifest_path, &manifest)?;
++    corrupt_manifest_for_test(&manifest_path)?;
++    validate_build_manifest(&manifest_path, &manifest, &object_directory)?;
+     #[cfg(feature = "test-support")]
+     if std::env::var_os("EC_TEST_FAIL_SEPARATE_MANIFEST").is_some() {
+         return Err(Failure::source());
+@@ -998,6 +1437,9 @@ fn build_separate_artifact(
+     )
+     .map_err(native_failure)?;
+     verify_native_artifact(&layout.executable_path)?;
++    test_pause("EC_TEST_PAUSE_BEFORE_PUBLISH")?;
++    verify_build_inputs(checked, native, &input_fingerprint)?;
++    verify_manifest_against_inputs(checked, native, &manifest)?;
+     layout.publish()?;
+     #[cfg(feature = "test-support")]
+     if std::env::var_os("EC_KEEP_SEPARATE_ARTIFACTS").is_some() {
+@@ -1093,8 +1535,9 @@ pub fn translate(
+     match output {
+         Some(destination) => {
+             let source = Path::new(path);
++            let destination = resolve_publish_target(&destination)?;
+             validate_output_target(source, &destination, "C output")?;
+-            let _lock = DestinationLock::acquire(&destination)?;
++            let lock = DestinationLock::acquire(&destination)?;
+             let mut protected: Vec<PathBuf> = checked
+                 .sources
+                 .iter()
+@@ -1118,6 +1561,8 @@ pub fn translate(
+                     staged.display()
+                 ))
+             })?;
++            test_pause("EC_TEST_PAUSE_BEFORE_PUBLISH")?;
++            lock.verify()?;
+             let published =
+                 publish_file(&staged, &destination, staging.path()).map_err(|error| {
+                     if let Some(recovery) = error.recovery {
+@@ -1438,6 +1883,12 @@ fn reject_protected_collision(
+ fn validate_output_target(source: &Path, candidate: &Path, label: &str) -> Result<(), Failure> {
+     parent_directory(candidate)?;
+     checked_file_name(candidate)?;
++    if is_reserved_lock_resource(candidate) {
++        return Err(Failure::usage(format!(
++            "refusing to publish `{}` as the {label}: the name is reserved for compiler lock resources",
++            candidate.display()
++        )));
++    }
+     if candidate.exists() {
+         let metadata = fs::symlink_metadata(candidate).map_err(|error| {
+             Failure::usage(format!(
+@@ -1480,6 +1931,52 @@ fn paths_refer_to_same_file(left: &Path, right: &Path) -> Result<bool, Failure>
+     Ok(same)
+ }
+ 
++/// Suffix of a compiler lock resource. A destination whose final path component
++/// matches this pattern is a lock resource, never a build output.
++const LOCK_RESOURCE_SUFFIX: &str = ".ec-lock";
++
++fn lock_resource_name(destination_name: &str) -> String {
++    format!(".{destination_name}{LOCK_RESOURCE_SUFFIX}")
++}
++
++/// True when `path` names a compiler lock resource.
++fn is_reserved_lock_resource(path: &Path) -> bool {
++    let Some(name) = path.file_name() else {
++        return false;
++    };
++    let name = name.to_string_lossy();
++    name.starts_with('.')
++        && name.ends_with(LOCK_RESOURCE_SUFFIX)
++        && name.len() > 1 + LOCK_RESOURCE_SUFFIX.len()
++}
++
++/// Resolve the filesystem object a publication will actually write.
++///
++/// A symlinked destination is followed to its final target so that the lock
++/// resource and the published entry describe the same object. Resolving the
++/// link instead of replacing it keeps `ec build -o link` consistent with the
++/// C compiler behaviour and removes the C01 aliasing defect.
++fn resolve_publish_target(destination: &Path) -> Result<PathBuf, Failure> {
++    match fs::symlink_metadata(destination) {
++        Ok(metadata) if metadata.file_type().is_symlink() => {
++            let target = fs::canonicalize(destination).map_err(|error| {
++                Failure::usage(format!(
++                    "destination `{}` is a symbolic link that does not resolve ({error}); refusing to publish",
++                    destination.display()
++                ))
++            })?;
++            if !target.is_absolute() {
++                return Err(Failure::usage(format!(
++                    "destination `{}` resolved to a relative path",
++                    destination.display()
++                )));
++            }
++            Ok(target)
++        }
++        _ => Ok(destination.to_path_buf()),
++    }
++}
++
+ fn canonical_identity(path: &Path) -> Result<PathBuf, Failure> {
+     match fs::canonicalize(path) {
+         Ok(path) => Ok(path),
+@@ -1533,14 +2030,26 @@ fn verify_native_artifact(path: &Path) -> Result<(), Failure> {
+     Ok(())
+ }
+ 
++/// Exclusive publisher for one destination.
++///
++/// The lock is bound to the object it actually opened. Publication re-verifies
++/// that binding immediately before installing a new artifact, so a lock resource
++/// that was unlinked, replaced or re-pointed by another process can never
++/// authorise a publication.
+ #[derive(Debug)]
+ struct DestinationLock {
+-    _lock: ec_fslock::FileLock,
+-    _path: PathBuf,
++    lock: ec_fslock::FileLock,
++    destination: PathBuf,
+ }
+ 
+ impl DestinationLock {
+     fn acquire(destination: &Path) -> Result<Self, Failure> {
++        if is_reserved_lock_resource(destination) {
++            return Err(Failure::usage(format!(
++                "refusing to lock `{}`: the name is reserved for compiler lock resources",
++                destination.display()
++            )));
++        }
+         let target = canonical_lock_target(destination)?;
+         let parent = target.parent().ok_or_else(|| {
+             Failure::usage(format!(
+@@ -1558,7 +2067,7 @@ impl DestinationLock {
+             })?
+             .to_string_lossy()
+             .into_owned();
+-        let lock_path = parent.join(format!(".{name}.ec-lock"));
++        let lock_path = parent.join(lock_resource_name(&name));
+         match fs::symlink_metadata(&lock_path) {
+             Ok(metadata) if metadata.file_type().is_symlink() => {
+                 return Err(Failure::usage(format!(
+@@ -1582,8 +2091,18 @@ impl DestinationLock {
+             ))
+         })?;
+         Ok(Self {
+-            _lock: lock,
+-            _path: lock_path,
++            lock,
++            destination: destination.to_path_buf(),
++        })
++    }
++
++    /// Re-check that the locked resource is still the object on disk.
++    fn verify(&self) -> Result<(), Failure> {
++        self.lock.verify().map_err(|error| {
++            Failure::usage(format!(
++                "destination `{}` is no longer protected by an authoritative lock ({error}); refusing to publish",
++                self.destination.display()
++            ))
+         })
+     }
+ }
+@@ -1614,7 +2133,7 @@ struct BuildLayout {
+     staging: TempDirectory,
+     c_path: PathBuf,
+     executable_path: PathBuf,
+-    _locks: Vec<DestinationLock>,
++    locks: Vec<DestinationLock>,
+ }
+ 
+ impl BuildLayout {
+@@ -1640,7 +2159,7 @@ impl BuildLayout {
+             staging,
+             c_path,
+             executable_path,
+-            _locks: locks,
++            locks,
+         })
+     }
+ 
+@@ -1653,7 +2172,17 @@ impl BuildLayout {
+         })
+     }
+ 
++    /// Confirm that every held lock still protects the destination it was taken
++    /// for, and release any test pause before touching the filesystem.
++    fn verify_locks(&self) -> Result<(), Failure> {
++        for lock in &self.locks {
++            lock.verify()?;
++        }
++        Ok(())
++    }
++
+     fn publish(&mut self) -> Result<(), Failure> {
++        self.verify_locks()?;
+         let mut published_c = None;
+         if let Some(c_destination) = &self.c_destination {
+             let c_staged = self.staging.path().join("ec-program.c");
+@@ -1751,11 +2280,13 @@ impl BuildLayout {
+     }
+ }
+ 
++#[derive(Debug)]
+ struct PublishError {
+     message: String,
+     recovery: Option<PathBuf>,
+ }
+ 
++#[derive(Debug)]
+ struct RecoveryError {
+     message: String,
+     recovery: PathBuf,
+@@ -1824,22 +2355,80 @@ impl PublishedFile {
+     }
+ }
+ 
+-/// Move a staged file into place, preserving the previous destination until the
+-/// new file is successfully installed.
++/// Deterministic, test-only pause at a named protocol step.
++///
++/// The compiler writes `<marker>` and then blocks until `<marker>.resume`
++/// exists. A regression test can therefore kill the publisher at an exact point
++/// or modify a build input while the build is provably paused, without relying on
++/// sleeps. Compiled only with the non-default `test-support` feature.
++#[cfg(feature = "test-support")]
++fn test_pause(variable: &str) -> Result<(), Failure> {
++    let Ok(marker) = std::env::var(variable) else {
++        return Ok(());
++    };
++    if marker.is_empty() {
++        return Ok(());
++    }
++    let marker = PathBuf::from(marker);
++    fs::write(&marker, b"ready\n").map_err(|error| {
++        Failure::usage(format!(
++            "cannot write test pause marker `{}`: {error}",
++            marker.display()
++        ))
++    })?;
++    let resume = PathBuf::from(format!("{}.resume", marker.display()));
++    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
++    while !resume.exists() {
++        if std::time::Instant::now() > deadline {
++            return Err(Failure::usage(format!(
++                "test pause at `{}` timed out",
++                marker.display()
++            )));
++        }
++        std::thread::sleep(std::time::Duration::from_millis(5));
++    }
++    Ok(())
++}
++
++#[cfg(not(feature = "test-support"))]
++fn test_pause(_variable: &str) -> Result<(), Failure> {
++    Ok(())
++}
++
++fn publish_error(message: String, recovery: Option<PathBuf>) -> PublishError {
++    PublishError { message, recovery }
++}
++
++/// Install a staged artifact at its destination.
++///
++/// The previous artifact is preserved with a hard link (or a byte copy when hard
++/// links are unavailable) while the destination entry stays in place, and the new
++/// artifact is then installed with a single rename. An interrupted publication
++/// therefore leaves either the previous or the new artifact at the destination,
++/// never neither.
+ fn publish_file(
+     staged: &Path,
+     destination: &Path,
+     staging: &Path,
+ ) -> Result<PublishedFile, PublishError> {
+-    let metadata = fs::metadata(staged).map_err(|error| PublishError {
+-        message: format!("staged artifact is missing: {error}"),
+-        recovery: None,
+-    })?;
++    let metadata = fs::metadata(staged)
++        .map_err(|error| publish_error(format!("staged artifact is missing: {error}"), None))?;
+     if !metadata.is_file() || metadata.len() == 0 {
+-        return Err(PublishError {
+-            message: "staged artifact is missing or empty".to_string(),
+-            recovery: None,
+-        });
++        return Err(publish_error(
++            "staged artifact is missing or empty".to_string(),
++            None,
++        ));
++    }
++    if let Ok(metadata) = fs::symlink_metadata(destination) {
++        if metadata.file_type().is_symlink() {
++            return Err(publish_error(
++                format!(
++                    "destination `{}` is a symbolic link installed during the build; refusing to replace it",
++                    destination.display()
++                ),
++                None,
++            ));
++        }
+     }
+     let backup = if destination.exists() {
+         let name = destination
+@@ -1848,18 +2437,27 @@ fn publish_file(
+             .unwrap_or_else(|| "artifact".to_string());
+         let backup = staging.join(format!("previous-{name}"));
+         if backup.exists() {
+-            fs::remove_file(&backup).map_err(|error| PublishError {
+-                message: format!("cannot remove stale backup `{}`: {error}", backup.display()),
+-                recovery: None,
++            fs::remove_file(&backup).map_err(|error| {
++                publish_error(
++                    format!("cannot remove stale backup `{}`: {error}", backup.display()),
++                    None,
++                )
++            })?;
++        }
++        if fs::hard_link(destination, &backup).is_err() {
++            // Documented fallback for filesystems without hard links: the
++            // destination entry still stays in place, so interruption safety is
++            // unchanged, but the previous artifact is a copy.
++            fs::copy(destination, &backup).map_err(|error| {
++                publish_error(
++                    format!(
++                        "cannot preserve the previous artifact `{}`: {error}",
++                        destination.display()
++                    ),
++                    None,
++                )
+             })?;
+         }
+-        fs::rename(destination, &backup).map_err(|error| PublishError {
+-            message: format!(
+-                "cannot stage existing destination `{}` for replacement: {error}",
+-                destination.display()
+-            ),
+-            recovery: None,
+-        })?;
+         Some(backup)
+     } else {
+         None
+@@ -1873,32 +2471,30 @@ fn publish_file(
+         if let Some(backup) = backup {
+             #[cfg(test)]
+             if std::env::var("EC_TEST_FAIL_RESTORE").is_ok() {
+-                return Err(PublishError {
+-                    message: "simulated publication failure".to_string(),
+-                    recovery: Some(backup),
+-                });
+-            }
+-            match fs::rename(&backup, destination) {
+-                Ok(()) => {
+-                    return Err(PublishError {
+-                        message: "simulated publication failure (destination restored)".to_string(),
+-                        recovery: None,
+-                    })
+-                }
+-                Err(error) => {
+-                    return Err(PublishError {
+-                        message: format!(
+-                            "simulated publication failure and restoration failure: {error}"
+-                        ),
+-                        recovery: Some(backup),
+-                    })
+-                }
++                return Err(publish_error(
++                    "simulated publication failure".to_string(),
++                    Some(backup),
++                ));
+             }
+-        }
+-        return Err(PublishError {
+-            message: "simulated publication failure".to_string(),
+-            recovery: None,
+-        });
++            return match fs::remove_file(&backup) {
++                Ok(()) => Err(publish_error(
++                    "simulated publication failure (previous destination untouched)".to_string(),
++                    None,
++                )),
++                Err(error) => Err(publish_error(
++                    format!("simulated publication failure and backup cleanup failure: {error}"),
++                    Some(backup),
++                )),
++            };
++        }
++        return Err(publish_error(
++            "simulated publication failure".to_string(),
++            None,
++        ));
++    }
++
++    if let Err(failure) = test_pause("EC_TEST_PAUSE_BEFORE_INSTALL") {
++        return Err(publish_error(failure.message, backup));
+     }
+ 
+     match fs::rename(staged, destination) {
+@@ -1907,35 +2503,22 @@ fn publish_file(
+             backup,
+         }),
+         Err(error) => {
+-            if let Some(backup) = backup {
+-                #[cfg(test)]
+-                if std::env::var("EC_TEST_FAIL_RESTORE").is_ok() {
+-                    return Err(PublishError {
+-                        message: format!("cannot install `{}`: {error}", destination.display()),
+-                        recovery: Some(backup),
+-                    });
+-                }
+-                match fs::rename(&backup, destination) {
+-                    Ok(()) => Err(PublishError {
+-                        message: format!(
+-                            "cannot install `{}`: {error} (previous destination restored)",
+-                            destination.display()
+-                        ),
+-                        recovery: None,
+-                    }),
+-                    Err(restore_error) => Err(PublishError {
+-                        message: format!(
+-                            "cannot install `{}`: {error}; cannot restore previous destination: {restore_error}",
+-                            destination.display()
++            let message = format!(
++                "cannot install `{}`: {error} (previous destination preserved)",
++                destination.display()
++            );
++            match backup {
++                Some(backup) => match fs::remove_file(&backup) {
++                    Ok(()) => Err(publish_error(message, None)),
++                    Err(cleanup) => Err(publish_error(
++                        format!(
++                            "{message}; cannot remove backup `{}`: {cleanup}",
++                            backup.display()
+                         ),
+-                        recovery: Some(backup),
+-                    }),
+-                }
+-            } else {
+-                Err(PublishError {
+-                    message: format!("cannot install `{}`: {error}", destination.display()),
+-                    recovery: None,
+-                })
++                        Some(backup),
++                    )),
++                },
++                None => Err(publish_error(message, None)),
+             }
+         }
+     }
+@@ -2031,8 +2614,10 @@ mod tests {
+     use std::time::{SystemTime, UNIX_EPOCH};
+ 
+     use super::{
+-        file_content_sha256, native_header_include, publish_file, read_source_bounded,
+-        validate_build_manifest, BuildLayout, DestinationLock, PublishedFile, MAX_SOURCE_BYTES,
++        file_content_sha256, is_reserved_lock_resource, lock_resource_name, native_header_include,
++        publish_file, read_source_bounded, resolve_publish_target, validate_build_manifest,
++        validate_output_target, BuildLayout, BuildManifest, DestinationLock, ManifestModule,
++        ManifestObject, PublishedFile, MAX_SOURCE_BYTES,
+     };
+ 
+     struct EnvGuard {
+@@ -2128,7 +2713,9 @@ mod tests {
+         assert_eq!(fs::read(&c_destination).expect("old c"), b"OLD-C");
+         let _ = fs::remove_dir_all(&root);
+ 
+-        // Restoration failure: backup remains and staging is preserved.
++        // Restoration failure: the previous executable is still installed (the
++        // destination entry is never removed before the new artifact exists) and
++        // the backup is preserved as a recovery artifact.
+         let root = workspace("publish-recovery");
+         let mut build = layout(&root);
+         let executable = build.destination.clone();
+@@ -2139,7 +2726,10 @@ mod tests {
+             let failure = build.publish().expect_err("restoration failure");
+             assert!(failure.message.contains("recovery artifact preserved"));
+         }
+-        assert!(!executable.exists());
++        assert_eq!(
++            fs::read(&executable).expect("previous executable preserved"),
++            b"OLD-EXE"
++        );
+         assert!(
+             staging_path.exists(),
+             "staging with recovery artifact removed"
+@@ -2221,96 +2811,231 @@ mod tests {
+         let _ = fs::remove_dir_all(&root);
+     }
+ 
++    fn manifest_digest(ch: char) -> String {
++        std::iter::repeat(ch).take(64).collect()
++    }
++
++    fn sample_expected_manifest() -> BuildManifest {
++        BuildManifest {
++            compiler: "ec-0.0.1".to_string(),
++            runtime_abi: "1".to_string(),
++            target: "macos-aarch64".to_string(),
++            toolchain: "cc".to_string(),
++            toolchain_version: "clang 1".to_string(),
++            profile: "debug".to_string(),
++            sources_sha256: manifest_digest('a'),
++            native_sources: String::new(),
++            native_headers: String::new(),
++            dependencies_sha256: manifest_digest('b'),
++            dependencies_complete: "false".to_string(),
++            capabilities:
++                "memory=false,string=false,input=false,math_core=false,math_decimal=false,collection=false,file=false"
++                    .to_string(),
++            modules: vec![ManifestModule {
++                identity: "local:main".to_string(),
++                object: "ec_module_aaaaaaaaaaaa.o".to_string(),
++                implementation: format!("main.e#{}", manifest_digest('c')),
++                header: "-".to_string(),
++                interface: manifest_digest('d'),
++            }],
++            objects: vec![
++                ManifestObject {
++                    name: "ec_runtime.o".to_string(),
++                    size: 7,
++                    digest: "d92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23"
++                        .to_string(),
++                },
++                ManifestObject {
++                    name: "ec_module_aaaaaaaaaaaa.o".to_string(),
++                    size: 6,
++                    digest: "120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9"
++                        .to_string(),
++                },
++            ],
++            links: vec![
++                "ec_runtime.o".to_string(),
++                "ec_module_aaaaaaaaaaaa.o".to_string(),
++            ],
++            math_libraries: Vec::new(),
++            native_libraries: Vec::new(),
++        }
++    }
++
+     #[test]
+-    fn build_manifest_validation_rejects_incomplete_duplicate_and_tampered_data() {
++    fn build_manifest_round_trips_and_rejects_valid_looking_but_incorrect_metadata() {
+         let root = workspace("manifest-validation");
+         let objects = root.join("objects");
+         fs::create_dir_all(&objects).expect("objects");
+         fs::write(objects.join("ec_runtime.o"), b"runtime").expect("runtime object");
+         fs::write(objects.join("ec_module_aaaaaaaaaaaa.o"), b"module").expect("module object");
+         let manifest = root.join("ec_manifest");
+-        let valid = "format=ec-manifest-v1\n\
+-compiler=ec-0.0.1\n\
+-runtime_abi=1\n\
+-target=macos-aarch64\n\
+-toolchain=cc\n\
+-toolchain_version=clang 1\n\
+-profile=debug\n\
+-sources_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\
+-native_sources=\n\
+-native_headers=\n\
+-dependencies_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\
+-dependencies_complete=false\n\
+-capabilities=memory=false,string=false,input=false,math_core=false,math_decimal=false,collection=false,file=false\n\
+-module=local:main\tec_module_aaaaaaaaaaaa.o\tmain.e#cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\t-\tdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n\
+-object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n\
+-object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n\
+-link=ec_runtime.o\n\
+-link=ec_module_aaaaaaaaaaaa.o\n";
+-        fs::write(&manifest, valid).expect("valid manifest");
+-        let modules = vec![(
+-            "local:main".to_string(),
+-            "ec_module_aaaaaaaaaaaa.o".to_string(),
+-        )];
+-        let expected_objects = vec![
+-            "ec_runtime.o".to_string(),
+-            "ec_module_aaaaaaaaaaaa.o".to_string(),
+-        ];
+-        validate_build_manifest(
+-            &manifest,
+-            &modules,
+-            &expected_objects,
+-            &objects,
+-            "macos-aarch64",
+-            "debug",
+-        )
+-        .expect("valid manifest");
+-
+-        for (mutation_index, mutation) in [
+-            valid.replace("object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n", ""),
+-            valid.replace(
+-                "object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n",
+-                "object=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\nobject=ec_module_aaaaaaaaaaaa.o\t6\t120970d812836f19888625587a4606a5ad23cef31c8684e601771552548fc6b9\n",
++        let expected = sample_expected_manifest();
++        let valid = expected.render();
++        fs::write(&manifest, &valid).expect("valid manifest");
++
++        // Round trip: the authoritative expectation survives serialization.
++        assert_eq!(
++            BuildManifest::parse(&valid).expect("parse"),
++            expected,
++            "manifest must round-trip without loss"
++        );
++        validate_build_manifest(&manifest, &expected, &objects).expect("valid manifest");
++
++        let mutated = |from: &str, to: &str| valid.replacen(from, to, 1);
++        let cases: Vec<(&str, String)> = vec![
++            (
++                "missing object row",
++                mutated(
++                    "object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n",
++                    "",
++                ),
+             ),
+-            valid.replace(
+-                "link=ec_runtime.o\nlink=ec_module_aaaaaaaaaaaa.o",
+-                "link=ec_module_aaaaaaaaaaaa.o\nlink=ec_runtime.o",
++            (
++                "duplicate object row",
++                valid.replace(
++                    "object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n",
++                    "object=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\nobject=ec_runtime.o\t7\td92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23\n",
++                ),
+             ),
+-            valid.replace("module=local:main", "module=../escape"),
+-            valid.replace("profile=debug", "profile=release"),
+-            valid.replace("dependencies_complete=false", "dependencies_complete=true"),
+-            valid.replace("sources_sha256=aaaaaaaa", "sources_sha256=zzzzzzzz"),
+-            valid.replace(
+-                "compiler=ec-0.0.1\n",
+-                "compiler=ec-0.0.1\ncompiler=ec-0.0.1\n",
++            (
++                "reordered link inputs",
++                mutated(
++                    "link=ec_runtime.o\nlink=ec_module_aaaaaaaaaaaa.o",
++                    "link=ec_module_aaaaaaaaaaaa.o\nlink=ec_runtime.o",
++                ),
+             ),
+-            valid.replace("runtime_abi=1\n", "runtime_abi=1\nunknown_field=value\n"),
+-        ]
+-        .into_iter()
+-        .enumerate()
+-        {
++            (
++                "unexpected link input",
++                mutated(
++                    "link=ec_module_aaaaaaaaaaaa.o",
++                    "link=ec_module_aaaaaaaaaaaa.o\nlink=intruder.o",
++                ),
++            ),
++            ("unsafe module identity", mutated("module=local:main", "module=../escape")),
++            ("profile mismatch", mutated("profile=debug", "profile=release")),
++            (
++                "dependency completeness overclaim",
++                mutated("dependencies_complete=false", "dependencies_complete=true"),
++            ),
++            (
++                "non-digest source fingerprint",
++                mutated("sources_sha256=aaaaaaaa", "sources_sha256=zzzzzzzz"),
++            ),
++            (
++                "unavailable source evidence",
++                mutated(&format!("sources_sha256={}", manifest_digest('a')), "sources_sha256=unavailable"),
++            ),
++            (
++                "duplicate scalar field",
++                mutated("compiler=ec-0.0.1\n", "compiler=ec-0.0.1\ncompiler=ec-0.0.1\n"),
++            ),
++            (
++                "unknown key",
++                mutated("runtime_abi=1\n", "runtime_abi=1\nunknown_field=value\n"),
++            ),
++            (
++                "compiler identity mismatch",
++                mutated("compiler=ec-0.0.1", "compiler=ec-9.9.9"),
++            ),
++            ("runtime ABI mismatch", mutated("runtime_abi=1", "runtime_abi=2")),
++            (
++                "toolchain version mismatch",
++                mutated("toolchain_version=clang 1", "toolchain_version=clang 2"),
++            ),
++            ("toolchain identity mismatch", mutated("toolchain=cc", "toolchain=gcc")),
++            (
++                "valid-looking but incorrect source digest",
++                mutated(
++                    &format!("sources_sha256={}", manifest_digest('a')),
++                    &format!("sources_sha256={}", manifest_digest('e')),
++                ),
++            ),
++            (
++                "valid-looking but incorrect dependency fingerprint",
++                mutated(
++                    &format!("dependencies_sha256={}", manifest_digest('b')),
++                    &format!("dependencies_sha256={}", manifest_digest('f')),
++                ),
++            ),
++            (
++                "valid-looking but incorrect module source digest",
++                mutated(
++                    &format!("main.e#{}", manifest_digest('c')),
++                    &format!("main.e#{}", manifest_digest('9')),
++                ),
++            ),
++            (
++                "valid-looking but incorrect ABI fingerprint",
++                mutated(
++                    &format!("\t{}\n", manifest_digest('d')),
++                    &format!("\t{}\n", manifest_digest('8')),
++                ),
++            ),
++            (
++                "capability mismatch",
++                mutated("memory=false,string=false", "memory=true,string=false"),
++            ),
++            ("unexpected math library", mutated("link=ec_runtime.o", "math_library=m\nlink=ec_runtime.o")),
++            (
++                "unresolved native library record",
++                mutated("capabilities=", "native_library=doubler#unresolved\ncapabilities="),
++            ),
++            ("unsupported manifest version", mutated("format=ec-manifest-v1", "format=ec-manifest-v2")),
++            ("missing required field", mutated("runtime_abi=1\n", "")),
++            (
++                "malformed native input record",
++                mutated("native_sources=\n", "native_sources=helper.c\n"),
++            ),
++            (
++                "object size mismatch",
++                mutated("object=ec_runtime.o\t7\t", "object=ec_runtime.o\t8\t"),
++            ),
++            (
++                "valid-looking but incorrect object digest",
++                mutated(
++                    "object=ec_runtime.o\t7\td92c",
++                    &format!("object=ec_runtime.o\t7\t{}", &manifest_digest('7')[..4]),
++                ),
++            ),
++        ];
++        for (label, mutation) in cases {
++            assert_ne!(mutation, valid, "{label}: mutation did not apply");
+             fs::write(&manifest, mutation).expect("mutated manifest");
+-            assert!(validate_build_manifest(
+-                &manifest,
+-                &modules,
+-                &expected_objects,
+-                &objects,
+-                "macos-aarch64",
+-                "debug",
+-            )
+-            .is_err(), "mutation {mutation_index}");
++            assert!(
++                validate_build_manifest(&manifest, &expected, &objects).is_err(),
++                "{label} was accepted"
++            );
+         }
++
++        // Corruption on disk is detected even when the manifest is authentic.
++        fs::write(&manifest, &valid).expect("restore valid");
+         fs::write(objects.join("ec_runtime.o"), b"").expect("empty object");
+-        fs::write(&manifest, valid).expect("restore valid");
+-        assert!(validate_build_manifest(
+-            &manifest,
+-            &modules,
+-            &expected_objects,
+-            &objects,
+-            "macos-aarch64",
+-            "debug",
+-        )
+-        .is_err());
++        assert!(validate_build_manifest(&manifest, &expected, &objects).is_err());
++        fs::write(objects.join("ec_runtime.o"), b"runtime").expect("restore runtime");
++        fs::write(objects.join("ec_runtime.o"), b"runtimf").expect("corrupted object");
++        assert!(validate_build_manifest(&manifest, &expected, &objects).is_err());
++        fs::write(objects.join("ec_runtime.o"), b"runtime").expect("restore runtime");
++        fs::remove_file(objects.join("ec_runtime.o")).expect("remove object");
++        assert!(validate_build_manifest(&manifest, &expected, &objects).is_err());
++
++        // Native library records bind a resolved path and digest, and an
++        // unresolved record can never be validated.
++        fs::write(objects.join("ec_runtime.o"), b"runtime").expect("restore runtime object");
++        let mut with_library = sample_expected_manifest();
++        with_library.native_libraries = vec![format!(
++            "doubler#{}/libdoubler.a#{}",
++            root.display(),
++            manifest_digest('1')
++        )];
++        let library_manifest = root.join("ec_manifest_library");
++        fs::write(&library_manifest, with_library.render()).expect("library manifest");
++        validate_build_manifest(&library_manifest, &with_library, &objects)
++            .expect("resolved native library record");
++        let tampered = with_library
++            .render()
++            .replace("doubler#", "doubler#unresolved#doubler#");
++        fs::write(&library_manifest, tampered).expect("tampered library record");
++        assert!(validate_build_manifest(&library_manifest, &with_library, &objects).is_err());
+ 
+         let first = root.join("same-name.txt");
+         fs::write(&first, b"one").expect("first");
+@@ -2323,6 +3048,101 @@ link=ec_module_aaaaaaaaaaaa.o\n";
+         let _ = fs::remove_dir_all(&root);
+     }
+ 
++    #[test]
++    fn reserved_lock_resources_are_never_publish_destinations() {
++        let root = workspace("reserved-lock");
++        let source = root.join("main.e");
++        fs::write(&source, b"source").expect("source");
++        let reserved = root.join(lock_resource_name("program"));
++        assert!(is_reserved_lock_resource(&reserved));
++        assert!(!is_reserved_lock_resource(&root.join("program")));
++        assert!(!is_reserved_lock_resource(&root.join(".ec-lock")));
++        let error = validate_output_target(&source, &reserved, "executable")
++            .expect_err("reserved lock resource must be rejected");
++        assert!(
++            error
++                .message
++                .contains("reserved for compiler lock resources"),
++            "{}",
++            error.message
++        );
++        let error = DestinationLock::acquire(&reserved).expect_err("reserved lock");
++        assert!(error
++            .message
++            .contains("reserved for compiler lock resources"));
++        let _ = fs::remove_dir_all(&root);
++    }
++
++    #[test]
++    fn lock_identity_replacement_is_detected_before_publication() {
++        let root = workspace("lock-identity");
++        let destination = root.join("program");
++        let lock = DestinationLock::acquire(&destination).expect("lock");
++        lock.verify().expect("fresh lock is authoritative");
++        // Replace the lock resource behind the holder's back.
++        let lock_path = root.join(".program.ec-lock");
++        fs::remove_file(&lock_path).expect("unlink lock resource");
++        fs::write(&lock_path, b"").expect("replacement lock resource");
++        let error = lock.verify().expect_err("replacement must be detected");
++        assert!(
++            error
++                .message
++                .contains("no longer protected by an authoritative lock"),
++            "{}",
++            error.message
++        );
++        let _ = fs::remove_dir_all(&root);
++    }
++
++    #[test]
++    fn interrupted_install_keeps_the_previous_artifact_at_the_destination() {
++        let root = workspace("atomic-install");
++        let staging = root.join("staging");
++        fs::create_dir_all(&staging).expect("staging");
++        let destination = root.join("program");
++        fs::write(&destination, b"OLD-EXE").expect("previous artifact");
++        let staged = staging.join("program.new");
++        fs::write(&staged, b"NEW-EXE").expect("staged artifact");
++
++        // The backup is a hard link, so the previous artifact stays installed
++        // while the new one is being renamed into place.
++        let published = publish_file(&staged, &destination, &staging).expect("publish");
++        assert_eq!(fs::read(&destination).expect("new artifact"), b"NEW-EXE");
++        let backup = published.backup.clone().expect("backup");
++        assert_eq!(fs::read(&backup).expect("previous artifact"), b"OLD-EXE");
++        published.rollback().expect("rollback");
++        assert_eq!(fs::read(&destination).expect("restored"), b"OLD-EXE");
++        let _ = fs::remove_dir_all(&root);
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn symlinked_destination_resolves_to_the_locked_object() {
++        let root = workspace("symlink-target");
++        let real = root.join("real.bin");
++        fs::write(&real, b"old").expect("real target");
++        let link = root.join("alias");
++        std::os::unix::fs::symlink(&real, &link).expect("symlink");
++        let resolved = resolve_publish_target(&link).expect("resolved");
++        assert_eq!(resolved, fs::canonicalize(&real).expect("canonical real"));
++        let staging = root.join("staging");
++        fs::create_dir_all(&staging).expect("staging");
++        let staged = staging.join("new.bin");
++        fs::write(&staged, b"new").expect("staged");
++        publish_file(&staged, &resolved, &staging)
++            .expect("publish")
++            .commit()
++            .expect("commit");
++        assert!(
++            fs::symlink_metadata(&link)
++                .expect("link metadata")
++                .file_type()
++                .is_symlink(),
++            "the symbolic link must be preserved"
++        );
++        assert_eq!(fs::read(&real).expect("target content"), b"new");
++        let _ = fs::remove_dir_all(&root);
++    }
+     #[test]
+     fn destination_locks_serialize_the_same_output_and_clean_up() {
+         let root = workspace("destination-lock");
+diff --git a/compiler/cli/tests/separate_compilation.rs b/compiler/cli/tests/separate_compilation.rs
+index 55e805af5b8d1f4860c05c67005a46e0adbddc9a..703044457b2ca183836c1170d924f2a6f583f6d0 100644
+--- a/compiler/cli/tests/separate_compilation.rs
++++ b/compiler/cli/tests/separate_compilation.rs
+@@ -672,6 +672,8 @@ fn ordinary_binary_ignores_legacy_test_environment() {
+     );
+     let protected = temp.path.join("protected.txt");
+     fs::write(&protected, b"UNCHANGED\n").expect("protected");
++    let publish_marker = temp.path.join("publish.marker");
++    let install_marker = temp.path.join("install.marker");
+     let executable = temp.path.join(if cfg!(windows) {
+         "program.exe"
+     } else {
+@@ -689,6 +691,9 @@ fn ordinary_binary_ignores_legacy_test_environment() {
+         .env("EC_TEST_FAIL_SEPARATE_MANIFEST", "1")
+         .env("EC_TEST_FAIL_SEPARATE_LINK", "1")
+         .env("EC_KEEP_SEPARATE_ARTIFACTS", "1")
++        .env("EC_TEST_PAUSE_BEFORE_PUBLISH", &publish_marker)
++        .env("EC_TEST_PAUSE_BEFORE_INSTALL", &install_marker)
++        .env("EC_TEST_CORRUPT_MANIFEST", "runtime_abi=1>>runtime_abi=2")
+         .output()
+         .expect("ordinary build");
+     assert!(
+@@ -700,6 +705,10 @@ fn ordinary_binary_ignores_legacy_test_environment() {
+         fs::read(&protected).expect("protected after"),
+         b"UNCHANGED\n"
+     );
++    assert!(
++        !publish_marker.exists() && !install_marker.exists(),
++        "publication pause instrumentation must not exist in an ordinary build"
++    );
+     let run = Command::new(&executable).output().expect("run");
+     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+ }
+@@ -849,6 +858,186 @@ fn separate_backend_preserves_negative_runtime_contracts() {
+     }
+ }
+ 
++#[cfg(feature = "test-support")]
++#[test]
++fn manifest_interface_fingerprint_covers_return_types_and_structure_layouts() {
++    let temp = TempDir::new("abi-shapes");
++    temp.write(
++        "shapes.eh",
++        "@lang en;\nstruct Pair { integer left; integer right; }\nfunction integer measure(Pair value);\n",
++    );
++    temp.write(
++        "shapes.e",
++        "@lang en;\n#include \"shapes.eh\"\nfunction integer measure(Pair value) { return value.left + value.right; }\n",
++    );
++    temp.write(
++        "main.e",
++        "@lang en;\n#include \"shapes.eh\"\nfunction main() { display 42; return 0; }\n",
++    );
++    let interface_of = |staging: &Path| {
++        fs::read_to_string(staging.join("ec_manifest"))
++            .expect("manifest")
++            .lines()
++            .find(|line| line.starts_with("module=local:shapes"))
++            .expect("shapes module row")
++            .rsplit('\t')
++            .next()
++            .expect("interface digest")
++            .to_string()
++    };
++    let first_trace = temp.path.join("first.trace");
++    let first_interface = interface_of(&preserved_staging(&temp, "main.e", &first_trace));
++
++    // Return type change: same parameter list, different ABI.
++    temp.write(
++        "shapes.eh",
++        "@lang en;\nstruct Pair { integer left; integer right; }\nfunction long measure(Pair value);\n",
++    );
++    temp.write(
++        "shapes.e",
++        "@lang en;\n#include \"shapes.eh\"\nfunction long measure(Pair value) { return value.left + value.right; }\n",
++    );
++    let second_trace = temp.path.join("second.trace");
++    let second_interface = interface_of(&preserved_staging(&temp, "main.e", &second_trace));
++    assert_ne!(
++        first_interface, second_interface,
++        "a return type change must alter the canonical interface fingerprint"
++    );
++
++    // Structure layout change with an unchanged function signature.
++    temp.write(
++        "shapes.eh",
++        "@lang en;\nstruct Pair { long left; integer right; }\nfunction long measure(Pair value);\n",
++    );
++    temp.write(
++        "shapes.e",
++        "@lang en;\n#include \"shapes.eh\"\nfunction long measure(Pair value) { return value.left + value.right; }\n",
++    );
++    let third_trace = temp.path.join("third.trace");
++    let third_interface = interface_of(&preserved_staging(&temp, "main.e", &third_trace));
++    assert_ne!(
++        second_interface, third_interface,
++        "a structure layout change must alter the canonical interface fingerprint"
++    );
++}
++
++#[cfg(feature = "test-support")]
++#[test]
++fn manifest_binds_native_inputs_capabilities_and_relocated_identities() {
++    let temp = TempDir::new("native-binding");
++    let write_project = |root: &str, header_comment: &str| {
++        temp.write(
++            &format!("{root}/local.eh"),
++            "@lang en;\nfunction integer local_value();\n",
++        );
++        temp.write(
++            &format!("{root}/local.e"),
++            "@lang en;\n#include \"local.eh\"\nfunction integer local_value() { return 1; }\n",
++        );
++        temp.write(
++            &format!("{root}/main.e"),
++            "@lang en;\n#include<memory.eh>\n#include \"local.eh\"\nextern \"C\" { function integer answer(); }\nfunction main() { define Pointer<integer> value = MemoryAllocate<integer>(1); PointerValue(value) = answer() + local_value() - 1; display PointerValue(value); MemoryFree(value); value = null; return 0; }\n",
++        );
++        temp.write(
++            &format!("{root}/helper.h"),
++            &format!("#pragma once\n{header_comment}int answer(void);\n"),
++        );
++        temp.write(
++            &format!("{root}/helper.c"),
++            "#include \"helper.h\"\nint answer(void) { return 42; }\n",
++        );
++    };
++    write_project("first", "");
++    write_project("second", "");
++    let staging_of = |root: &str, label: &str| {
++        let trace = temp.path.join(format!("{label}.trace"));
++        // Native include directories must resolve for a native build, so the
++        // project directory is passed explicitly.
++        let output = temp.path.join(format!("{label}-program"));
++        let result = Command::new(env!("CARGO_BIN_EXE_ec"))
++            .arg("build")
++            .arg(format!("{root}/main.e"))
++            .args([
++                "--c-source",
++                &format!("{root}/helper.c"),
++                "--native-header",
++                &format!("{root}/helper.h"),
++                "--native-include",
++                &temp.path.join(root).display().to_string(),
++            ])
++            .arg("-o")
++            .arg(&output)
++            .current_dir(&temp.path)
++            .env("EC_SEPARATE_COMPILATION", "1")
++            .env("EC_KEEP_SEPARATE_ARTIFACTS", "1")
++            .env("EC_BUILD_TRACE", &trace)
++            .output()
++            .expect("native separate build");
++        assert!(
++            result.status.success(),
++            "{}",
++            String::from_utf8_lossy(&result.stderr)
++        );
++        let text = fs::read_to_string(&trace).expect("trace");
++        let staging = text
++            .lines()
++            .find_map(|line| line.strip_prefix("staging="))
++            .expect("staging trace");
++        PathBuf::from(staging)
++    };
++    let first = staging_of("first", "first");
++    let first_manifest = fs::read_to_string(first.join("ec_manifest")).expect("manifest");
++    let record = |text: &str, prefix: &str| {
++        text.lines()
++            .find(|line| line.starts_with(prefix))
++            .unwrap_or_else(|| panic!("missing {prefix}"))
++            .to_string()
++    };
++    assert!(record(&first_manifest, "native_sources=").contains("helper.c\t"));
++    assert!(record(&first_manifest, "native_headers=").contains("helper.h\t"));
++    assert!(
++        record(&first_manifest, "capabilities=").contains("memory=true"),
++        "{}",
++        record(&first_manifest, "capabilities=")
++    );
++    let first_interfaces: Vec<String> = first_manifest
++        .lines()
++        .filter(|line| line.starts_with("module="))
++        .map(|line| line.rsplit('\t').next().expect("interface").to_string())
++        .collect();
++    assert!(!first_interfaces.is_empty());
++
++    // Relocated project: module identities and interface fingerprints are stable
++    // even though every path differs.
++    let second = staging_of("second", "second");
++    let second_manifest = fs::read_to_string(second.join("ec_manifest")).expect("manifest");
++    let second_interfaces: Vec<String> = second_manifest
++        .lines()
++        .filter(|line| line.starts_with("module="))
++        .map(|line| line.rsplit('\t').next().expect("interface").to_string())
++        .collect();
++    assert_eq!(first_interfaces, second_interfaces);
++    assert_eq!(
++        record(&first_manifest, "native_headers=")
++            .rsplit('\t')
++            .next(),
++        record(&second_manifest, "native_headers=")
++            .rsplit('\t')
++            .next(),
++        "identical native headers must produce identical digests across relocation"
++    );
++
++    // Native header content change is reflected in the recorded digest.
++    write_project("first", "/* changed */\n");
++    let third = staging_of("first", "third");
++    let third_manifest = fs::read_to_string(third.join("ec_manifest")).expect("manifest");
++    assert_ne!(
++        record(&first_manifest, "native_headers="),
++        record(&third_manifest, "native_headers="),
++        "a native header change must alter the recorded native input digest"
++    );
++}
++
+ #[cfg(feature = "test-support")]
+ #[test]
+ fn manifest_binds_exact_module_sources_for_shared_basenames() {
+diff --git a/compiler/fslock/src/lib.rs b/compiler/fslock/src/lib.rs
+index 9b2e5591f1fbbcef587650c40616c5f04a577ad4..680d4a507c0e471bed572fc09b7b421abdf9d34d 100644
+--- a/compiler/fslock/src/lib.rs
++++ b/compiler/fslock/src/lib.rs
+@@ -1,43 +1,159 @@
+ //! OS-backed exclusive file lock used for compiler publication.
+ //!
+-//! The lock is held by an open file handle for the lifetime of `FileLock`.
+-//! The operating system releases it on normal drop or process termination.
+-//! Lock files are intentionally not unlinked: unlinking a lock path while
+-//! another contender may have opened it creates a race. An empty/inert sidecar
+-//! is the stable lock resource.
++//! # Lock-resource identity policy
++//!
++//! A destination `D` is protected by the sidecar resource `.<name>.ec-lock`
++//! created next to the canonical destination path. The lock is held by an open
++//! file handle for the lifetime of [`FileLock`]; the operating system releases
++//! it on normal drop or on process termination. File age, modification time and
++//! recorded process identifiers are therefore never used to decide ownership.
++//!
++//! The resource is never unlinked and never truncated by this crate. Unlinking a
++//! lock path that another contender may already have opened creates a second
++//! inode for the same name, and two processes can then hold "the" lock at the
++//! same time.
++//!
++//! Acquisition binds the lock to the filesystem object it actually opened
++//! ([`LockIdentity`]). Callers re-verify that binding immediately before they
++//! publish: if the pathname no longer refers to the locked object, the lock is
++//! no longer authoritative and publication must be refused.
++//!
++//! On Unix `flock` is advisory, so replacement or deletion of the lock path by
++//! an unrelated process can be detected but not prevented. On Windows the
++//! handle is opened without `FILE_SHARE_DELETE`, so the operating system refuses
++//! deletion, rename and re-pointing of the resource while the lock is held.
+ 
+-use std::fs::{File, OpenOptions};
++use std::fs::{self, File, OpenOptions};
+ use std::io;
+ use std::path::{Path, PathBuf};
+ 
++/// Stable identity of one filesystem object (device/inode on Unix, volume/file
++/// index on Windows). Two paths that report the same identity are the same
++/// resource, whatever their spelling.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct LockIdentity {
++    device: u64,
++    object: u64,
++}
++
++impl LockIdentity {
++    fn of(metadata: &fs::Metadata) -> io::Result<Self> {
++        identity_of(metadata)
++    }
++}
++
++fn identity_of(metadata: &fs::Metadata) -> io::Result<LockIdentity> {
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::MetadataExt;
++        Ok(LockIdentity {
++            device: metadata.dev(),
++            object: metadata.ino(),
++        })
++    }
++    #[cfg(windows)]
++    {
++        use std::os::windows::fs::MetadataExt;
++        match (metadata.volume_serial_number(), metadata.file_index()) {
++            (Some(device), Some(object)) => Ok(LockIdentity {
++                device: device.into(),
++                object,
++            }),
++            _ => Err(io::Error::new(
++                io::ErrorKind::Unsupported,
++                "filesystem does not expose a stable file identity",
++            )),
++        }
++    }
++    #[cfg(not(any(unix, windows)))]
++    {
++        let _ = metadata;
++        Err(io::Error::new(
++            io::ErrorKind::Unsupported,
++            "stable file identity is not available on this platform",
++        ))
++    }
++}
++
+ #[derive(Debug)]
+ pub struct FileLock {
+     file: File,
+     path: PathBuf,
++    identity: LockIdentity,
+ }
+ 
+ impl FileLock {
+     /// Open/create `path` and acquire an exclusive non-blocking OS lock.
+     ///
+     /// Returns `WouldBlock` when another live process holds the lock. The lock
+-    /// path is never removed or stolen by this API.
++    /// path is never removed or stolen by this API, and its contents are never
++    /// truncated before the lock is held.
+     pub fn acquire(path: &Path) -> io::Result<Self> {
+-        let file = OpenOptions::new()
+-            .read(true)
+-            .write(true)
+-            .create(true)
+-            .truncate(false)
+-            .open(path)?;
++        let mut options = OpenOptions::new();
++        options.read(true).write(true).create(true).truncate(false);
++        #[cfg(windows)]
++        {
++            use std::os::windows::fs::OpenOptionsExt;
++            // Omitting FILE_SHARE_DELETE makes the operating system refuse to
++            // delete, rename or re-point the lock resource while this handle is
++            // open, which is the Windows equivalent of a non-replaceable lock
++            // inode. Read/write sharing stays enabled so ordinary attribute
++            // queries (and the identity re-check below) keep working.
++            const FILE_SHARE_READ: u32 = 0x0000_0001;
++            const FILE_SHARE_WRITE: u32 = 0x0000_0002;
++            options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
++        }
++        let file = options.open(path)?;
+         acquire_os_lock(&file)?;
++        let identity = LockIdentity::of(&file.metadata()?)?;
++        // The pathname may already refer to a different object (replaced
++        // between `open` and `flock`). Refuse instead of publishing behind a
++        // stale identity.
++        let observed = fs::metadata(path).map_err(|error| {
++            let _ = release_os_lock(&file);
++            error
++        })?;
++        let observed = LockIdentity::of(&observed).map_err(|error| {
++            let _ = release_os_lock(&file);
++            error
++        })?;
++        if observed != identity {
++            let _ = release_os_lock(&file);
++            return Err(io::Error::other(
++                "lock resource was replaced while it was being acquired",
++            ));
++        }
+         Ok(Self {
+             file,
+             path: path.to_path_buf(),
++            identity,
+         })
+     }
+ 
+     pub fn path(&self) -> &Path {
+         &self.path
+     }
++
++    /// Confirm that the pathname still refers to the locked object.
++    ///
++    /// Publication is only safe while this returns `Ok`. A mismatch means the
++    /// lock resource was unlinked, replaced or re-pointed by another process;
++    /// the OS lock still exists, but it no longer protects the published path.
++    pub fn verify(&self) -> io::Result<()> {
++        let observed = fs::metadata(&self.path)?;
++        if LockIdentity::of(&observed)? != self.identity {
++            return Err(io::Error::other(format!(
++                "lock resource `{}` no longer refers to the locked object",
++                self.path.display()
++            )));
++        }
++        Ok(())
++    }
++
++    /// Identity bound at acquisition, for diagnostics and tests.
++    pub fn identity(&self) -> LockIdentity {
++        self.identity
++    }
+ }
+ 
+ impl Drop for FileLock {
+diff --git a/scripts/sanitizers.sh b/scripts/sanitizers.sh
+index 76a82adb3c34dd01d8127fba237c52eaa3e72f25..b557b5548162deba22c18f5b896b236a1d3e12c4 100755
+--- a/scripts/sanitizers.sh
++++ b/scripts/sanitizers.sh
+@@ -1,7 +1,23 @@
+ #!/bin/sh
+-# Build generated C with AddressSanitizer and UndefinedBehaviorSanitizer.
++# Build generated C with AddressSanitizer and UndefinedBehaviorSanitizer and run
++# the applicable runtime fixtures through both compilation backends.
++#
+ # Supported on Linux and macOS with GCC or Clang. Windows sanitizer coverage is
+-# documented as a platform limitation in the M05 report.
++# documented as a platform limitation in the M05 report and is not claimed.
++#
++# DO025.2 additions:
++#   * every fixture in the differential matrix is executed through the default
++#     single-unit backend (A) and through the experimental separate-compilation
++#     backend (B), and stdout, stderr and exit status are compared byte for byte;
++#   * embedded NUL bytes are compared with `cmp`, never with shell command
++#     substitution or text normalisation;
++#   * the harness compiles the controlled (`test-support`) binary so it can prove
++#     from the build trace that backend B produced and linked separate native
++#     compilation units instead of silently falling back to backend A.
++#
++# `test-support` keeps the trace hook out of ordinary compiler builds; see
++# `compiler/cli/tests/separate_compilation.rs` for the proof that an ordinary
++# binary ignores every test-only variable.
+ set -eu
+ 
+ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+@@ -22,51 +38,79 @@ else
+     exit 1
+ fi
+ 
+-cargo build --quiet -p ec-cli
++cargo build --quiet -p ec-cli --features ec-cli/test-support
+ EC="$ROOT/target/debug/ec"
+ TMP=$(mktemp -d "${TMPDIR:-/tmp}/ec-sanitize.XXXXXX")
+ trap 'rm -rf "$TMP"' EXIT INT TERM
+ 
++ASAN_ENV="detect_leaks=0"
++UBSAN_ENV="halt_on_error=1"
++
++# The single-unit side is compiled with the same debug profile that `ec build`
++# uses for the separate side (-O0 -g -DEC_DEBUG=1, see compiler/cli/src/
++# toolchain.rs). Without this flag parity the two "backends" would run different
++# programs and every differential comparison would be meaningless (DO025 finding
++# N08).
++C_FLAGS="-std=c17 -Wall -Wextra -Werror -pedantic -ffp-contract=off -O0 -g -DEC_DEBUG=1"
++SAN_FLAGS="-fno-omit-frame-pointer -fsanitize=address,undefined"
++
+ compile() {
+-    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+-        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+-        -fsanitize=address,undefined "$1" -o "$2" -lm
++    # shellcheck disable=SC2086
++    "$CC_BIN" $C_FLAGS $SAN_FLAGS "$1" -o "$2" -lm
+ }
+ 
+ compile_native() {
+-    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+-        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+-        -fsanitize=address,undefined "$1" "$2" -o "$3" -lm
++    # shellcheck disable=SC2086
++    "$CC_BIN" $C_FLAGS $SAN_FLAGS "$1" "$2" -o "$3" -lm
+ }
+ 
+ compile_portable() {
+-    "$CC_BIN" -std=c17 -Wall -Wextra -Werror -pedantic \
+-        -ffp-contract=off -O1 -g -fno-omit-frame-pointer \
+-        -DEC_FORCE_PORTABLE_ARITH \
+-        -fsanitize=address,undefined "$1" -o "$2" -lm
++    # shellcheck disable=SC2086
++    "$CC_BIN" $C_FLAGS $SAN_FLAGS -DEC_FORCE_PORTABLE_ARITH "$1" -o "$2" -lm
++}
++
++fail() {
++    echo "sanitizers: $*" >&2
++    exit 1
++}
++
++compare_bytes() {
++    # compare_bytes <expected> <actual> <description>
++    local expected=$1
++    local actual=$2
++    local description=$3
++    if ! cmp -s "$expected" "$actual"; then
++        echo "sanitizers: $description does not match" >&2
++        echo "--- expected ---" >&2
++        od -An -c "$expected" >&2 || true
++        echo "--- actual ---" >&2
++        od -An -c "$actual" >&2 || true
++        exit 1
++    fi
+ }
+ 
+ run_success() {
+-    source=$1
+-    expected=$2
+-    name=$3
++    local source=$1
++    local expected=$2
++    local name=$3
+     "$EC" translate "$source" --to c -o "$TMP/$name.c"
+     compile "$TMP/$name.c" "$TMP/$name"
+-    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++    ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+         "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+     printf '%b' "$expected" >"$TMP/$name.expected"
+-    diff -u "$TMP/$name.expected" "$TMP/$name.out"
++    compare_bytes "$TMP/$name.expected" "$TMP/$name.out" "$name stdout"
+ }
+ 
+ run_runtime_error() {
+-    source=$1
+-    code=$2
+-    name=$3
+-    compiler=${4:-compile}
++    local source=$1
++    local code=$2
++    local name=$3
++    local compiler=${4:-compile}
++    local status
+     "$EC" translate "$source" --to c -o "$TMP/$name.c"
+     "$compiler" "$TMP/$name.c" "$TMP/$name"
+     set +e
+-    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++    ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+         "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+     status=$?
+     set -e
+@@ -81,6 +125,168 @@ run_runtime_error() {
+     fi
+ }
+ 
++# --- Separate-compilation backend (B) -------------------------------------
++
++# The wrapper injects the sanitizer runtime into both object compilation and
++# final linking.
++cat > "$TMP/cc-asan" <<EOF
++#!/bin/sh
++case "\${1:-}" in
++    --version|/nologo|/Bv) exec "$CC_BIN" "\$@" ;;
++esac
++exec "$CC_BIN" -fsanitize=address,undefined -fno-omit-frame-pointer "\$@"
++EOF
++chmod +x "$TMP/cc-asan"
++
++assert_separate_trace() {
++    # assert_separate_trace <trace label> <trace file> [expect-module-units]
++    local label=$1
++    local trace=$2
++    local expect_modules=${3:-no}
++    local link
++    grep -q '^backend=separate$' "$trace" || fail "$label did not select the separate backend"
++    grep -q '^unit=ec_entry.c$' "$trace" || fail "$label did not compile a dedicated entry unit"
++    grep -q '^unit=ec_runtime.c$' "$trace" || fail "$label did not compile the shared runtime unit"
++    if [ "$expect_modules" = "yes" ]; then
++        grep -q '^unit=ec_module_' "$trace" || fail "$label produced no module compilation unit"
++    fi
++    link=$(sed -n 's/^link=//p' "$trace" | head -n 1)
++    if [ -z "$link" ]; then
++        fail "$label recorded no link inputs"
++    fi
++    # Approved order: entry object, canonically ordered module objects, shared
++    # runtime object, then native source objects and libraries.
++    printf '%s' "$link" | awk -F',' '
++        {
++            for (i = 1; i <= NF; i++) {
++                if ($i ~ /^ec_entry\./ && entry == 0) entry = i
++                if ($i ~ /^ec_module_/ && module == 0) module = i
++                if ($i ~ /^ec_runtime\./ && runtime == 0) runtime = i
++                if ($i ~ /^native_/ && native == 0) native = i
++            }
++        }
++        END {
++            if (entry != 1) exit 1
++            if (runtime == 0) exit 2
++            if (module != 0 && module < entry) exit 3
++            if (module != 0 && module > runtime) exit 4
++            if (native != 0 && runtime > native) exit 5
++            exit 0
++        }' || fail "$label link order is not entry, modules, runtime, native objects ($link)"
++    echo "sanitizers: $label trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)"
++}
++
++separate_build() {
++    # separate_build <trace label> <ec build arguments...>
++    local label=$1
++    shift
++    EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" EC_BUILD_TRACE="$TMP/$label.trace" \
++        "$EC" build "$@" || fail "$label separate build failed"
++}
++
++unit_build() {
++    # unit_build <fixture> <binary label>
++    local fixture=$1
++    local label=$2
++    "$EC" translate "$fixture" --to c -o "$TMP/$label.c"
++    compile "$TMP/$label.c" "$TMP/$label"
++}
++
++capture() {
++    # capture <binary> <label> [stdin] [working directory]
++    local binary=$1
++    local label=$2
++    local stdin=${3:-}
++    local directory=${4:-}
++    local status
++    set +e
++    if [ -n "$directory" ]; then
++        if [ -n "$stdin" ]; then
++            (cd "$directory" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
++                "$binary" <"$stdin" >"$TMP/$label.out" 2>"$TMP/$label.err")
++        else
++            (cd "$directory" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
++                "$binary" >"$TMP/$label.out" 2>"$TMP/$label.err")
++        fi
++    else
++        if [ -n "$stdin" ]; then
++            ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
++                "$binary" <"$stdin" >"$TMP/$label.out" 2>"$TMP/$label.err"
++        else
++            ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
++                "$binary" >"$TMP/$label.out" 2>"$TMP/$label.err"
++        fi
++    fi
++    status=$?
++    set -e
++    printf '%s\n' "$status" >"$TMP/$label.status"
++}
++
++no_sanitizer_report() {
++    if grep -q "Sanitizer" "$TMP/$1.err" 2>/dev/null; then
++        echo "sanitizers: $1 produced a sanitizer report" >&2
++        cat "$TMP/$1.err" >&2
++        exit 1
++    fi
++}
++
++assert_same_backends() {
++    # assert_same_backends <label> : compare stdout, stderr and exit status
++    local label=$1
++    compare_bytes "$TMP/$label-single.out" "$TMP/$label-separate.out" "$label stdout"
++    compare_bytes "$TMP/$label-single.err" "$TMP/$label-separate.err" "$label stderr"
++    compare_bytes "$TMP/$label-single.status" "$TMP/$label-separate.status" "$label exit status"
++    no_sanitizer_report "$label-single"
++    no_sanitizer_report "$label-separate"
++    echo "sanitizers: $label stdout, stderr and exit status identical across backends"
++}
++
++assert_same_binary_output() {
++    # assert_same_binary_output <label> <relative file> : produced file parity
++    local label=$1
++    local artifact=$2
++    compare_bytes "$TMP/$label-single.dir/$artifact" \
++        "$TMP/$label-separate.dir/$artifact" \
++        "$label produced file $artifact"
++    echo "sanitizers: $label produced file $artifact identical across backends"
++}
++
++diff_success() {
++    # diff_success <fixture> <label> [module-units]
++    local fixture=$1
++    local label=$2
++    local modules=${3:-yes}
++    unit_build "$fixture" "$label-single"
++    separate_build "$label-separate" "$fixture" -o "$TMP/$label-separate"
++    assert_separate_trace "$label-separate" "$TMP/$label-separate.trace" "$modules"
++    capture "$TMP/$label-single" "$label-single"
++    capture "$TMP/$label-separate" "$label-separate"
++    assert_same_backends "$label"
++}
++
++diff_runtime_error() {
++    # diff_runtime_error <fixture> <code> <label> [module-units]
++    local fixture=$1
++    local code=$2
++    local label=$3
++    local modules=${4:-yes}
++    local single_status
++    unit_build "$fixture" "$label-single"
++    separate_build "$label-separate" "$fixture" -o "$TMP/$label-separate"
++    assert_separate_trace "$label-separate" "$TMP/$label-separate.trace" "$modules"
++    capture "$TMP/$label-single" "$label-single"
++    capture "$TMP/$label-separate" "$label-separate"
++    assert_same_backends "$label"
++    single_status=$(cat "$TMP/$label-single.status")
++    if [ "$single_status" -eq 0 ]; then
++        fail "$label unexpectedly succeeded on the single-unit backend"
++    fi
++    grep -q "$code" "$TMP/$label-single.err" || fail "$label did not report $code (single-unit)"
++    grep -q "$code" "$TMP/$label-separate.err" || fail "$label did not report $code (separate)"
++}
++
++# --- Single-unit backend (A): retained DO023/DO024 coverage ----------------
++
+ run_success tests/native/sanitizer.e \
+ '2147483647
+ -2147483648
+@@ -95,7 +301,7 @@ héllo 😀
+ 
+ "$EC" translate tests/native/sanitizer_control_flow.e --to c -o "$TMP/sanitizer-control-flow.c"
+ compile "$TMP/sanitizer-control-flow.c" "$TMP/sanitizer-control-flow"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-control-flow" >"$TMP/sanitizer-control-flow.out" 2>"$TMP/sanitizer-control-flow.err"
+ printf '%s' '8
+ 2
+@@ -103,7 +309,7 @@ printf '%s' '8
+ 120
+ true
+ ' >"$TMP/sanitizer-control-flow.expected"
+-diff -u "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out"
++compare_bytes "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out" "sanitizer-control-flow stdout"
+ 
+ run_success tests/native/sanitizer_aggregates.e \
+ '22
+@@ -140,7 +346,6 @@ empty
+ ' sanitizer-null
+ run_runtime_error tests/native/sanitizer_bounds.e E-R0010 sanitizer-bounds
+ run_runtime_error tests/native/sanitizer_loop_step.e E-R0011 sanitizer-loop-step
+-
+ run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
+ run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow
+ run_runtime_error tests/native/sanitizer_conversion.e E-R0009 sanitizer-conversion
+@@ -165,84 +370,6 @@ run_success tests/native/modular/main.e \
+ '10
+ 40
+ ' sanitizer-modular
+-
+-# Real separate-compilation execution under ASan/UBSan. The wrapper injects the
+-# sanitizer runtime into both object compilation and final linking.
+-cat > "$TMP/cc-asan" <<EOF
+-#!/bin/sh
+-case "\${1:-}" in
+-    --version|/nologo|/Bv) exec "$CC_BIN" "\$@" ;;
+-esac
+-exec "$CC_BIN" -fsanitize=address,undefined -fno-omit-frame-pointer "\$@"
+-EOF
+-chmod +x "$TMP/cc-asan"
+-
+-run_success_separate() {
+-    source=$1
+-    expected=$2
+-    name=$3
+-    EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+-        "$EC" build "$source" -o "$TMP/$name"
+-    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+-        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+-    printf '%s' "$expected" >"$TMP/$name.expected"
+-    diff -u "$TMP/$name.expected" "$TMP/$name.out"
+-}
+-
+-run_runtime_error_separate() {
+-    source=$1
+-    code=$2
+-    name=$3
+-    EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+-        "$EC" build "$source" -o "$TMP/$name"
+-    set +e
+-    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+-        "$TMP/$name" >"$TMP/$name.out" 2>"$TMP/$name.err"
+-    status=$?
+-    set -e
+-    if [ "$status" -eq 0 ]; then
+-        echo "sanitizers: separate $name unexpectedly succeeded" >&2
+-        exit 1
+-    fi
+-    if ! grep -q "$code" "$TMP/$name.err"; then
+-        echo "sanitizers: separate $name did not report $code" >&2
+-        cat "$TMP/$name.err" >&2
+-        exit 1
+-    fi
+-}
+-EC_SEPARATE_COMPILATION=1 EC_CC="$TMP/cc-asan" \
+-    "$EC" build tests/native/modular/main.e -o "$TMP/sanitizer-modular-separate"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+-    "$TMP/sanitizer-modular-separate" >"$TMP/sanitizer-modular-separate.out" 2>"$TMP/sanitizer-modular-separate.err"
+-printf '%s' '10
+-40
+-' >"$TMP/sanitizer-modular-separate.expected"
+-diff -u "$TMP/sanitizer-modular-separate.expected" "$TMP/sanitizer-modular-separate.out"
+-
+-run_success_separate tests/native/sanitizer_memory.e \
+-'25
+-25
+-7
+-0
+-' sanitizer-memory-separate
+-run_success_separate tests/native/sanitizer_collection.e \
+-'20
+-32
+-500
+-25
+-7
+-3
+-2
+-0
+-' sanitizer-collection-separate
+-run_success_separate tests/native/sanitizer_math.e \
+-'12
+-256
+-3
+--0
+-true
+-' sanitizer-math-separate
+-run_runtime_error_separate tests/native/sanitizer_memory_invalid_realloc.e E-R0014 sanitizer-memory-invalid-realloc-separate
+ run_runtime_error tests/native/modular/index_oob.e E-R0010 sanitizer-modular-index-oob
+ run_success tests/native/sanitizer_collection.e \
+ '20
+@@ -267,71 +394,72 @@ run_runtime_error tests/native/extended_memory_range.e E-R0023 sanitizer-extende
+ "$EC" translate tests/native/sanitizer_file.e --to c -o "$TMP/sanitizer-file.c"
+ compile "$TMP/sanitizer-file.c" "$TMP/sanitizer-file"
+ mkdir -p "$TMP/sanitizer-file.dir"
+-(cd "$TMP/sanitizer-file.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file") >"$TMP/sanitizer-file.out" 2>"$TMP/sanitizer-file.err"
++(cd "$TMP/sanitizer-file.dir" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV "$TMP/sanitizer-file") >"$TMP/sanitizer-file.out" 2>"$TMP/sanitizer-file.err"
+ printf 'file ok\n' >"$TMP/sanitizer-file.expected"
+-diff -u "$TMP/sanitizer-file.expected" "$TMP/sanitizer-file.out"
++compare_bytes "$TMP/sanitizer-file.expected" "$TMP/sanitizer-file.out" "sanitizer-file stdout"
+ printf 'sanitize\n' >"$TMP/sanitizer-file.content"
+-diff -u "$TMP/sanitizer-file.content" "$TMP/sanitizer-file.dir/sanitizer-output.txt"
++compare_bytes "$TMP/sanitizer-file.content" "$TMP/sanitizer-file.dir/sanitizer-output.txt" "sanitizer-file content"
+ 
+ "$EC" translate tests/native/sanitizer_file_resources.e --to c -o "$TMP/sanitizer-file-resources.c"
+ compile "$TMP/sanitizer-file-resources.c" "$TMP/sanitizer-file-resources"
+ mkdir -p "$TMP/sanitizer-file-resources.dir"
+-(cd "$TMP/sanitizer-file-resources.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file-resources") >"$TMP/sanitizer-file-resources.out" 2>"$TMP/sanitizer-file-resources.err"
++(cd "$TMP/sanitizer-file-resources.dir" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV "$TMP/sanitizer-file-resources") >"$TMP/sanitizer-file-resources.out" 2>"$TMP/sanitizer-file-resources.err"
+ printf 'resource ok\n' >"$TMP/sanitizer-file-resources.expected"
+-diff -u "$TMP/sanitizer-file-resources.expected" "$TMP/sanitizer-file-resources.out"
++compare_bytes "$TMP/sanitizer-file-resources.expected" "$TMP/sanitizer-file-resources.out" "sanitizer-file-resources stdout"
+ printf 'resource' >"$TMP/sanitizer-file-resources.content"
+-diff -u "$TMP/sanitizer-file-resources.content" "$TMP/sanitizer-file-resources.dir/sanitizer-resource.txt"
++compare_bytes "$TMP/sanitizer-file-resources.content" "$TMP/sanitizer-file-resources.dir/sanitizer-resource.txt" "sanitizer-file-resources content"
+ 
+ "$EC" translate tests/native/sanitizer_file_reading.e --to c -o "$TMP/sanitizer-file-reading.c"
+ compile "$TMP/sanitizer-file-reading.c" "$TMP/sanitizer-file-reading"
+ mkdir -p "$TMP/sanitizer-file-reading.dir"
+ printf 'Bonjour Easy C' >"$TMP/sanitizer-file-reading.dir/sanitizer-read.txt"
+-(cd "$TMP/sanitizer-file-reading.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-file-reading") >"$TMP/sanitizer-file-reading.out" 2>"$TMP/sanitizer-file-reading.err"
++(cd "$TMP/sanitizer-file-reading.dir" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV "$TMP/sanitizer-file-reading") >"$TMP/sanitizer-file-reading.out" 2>"$TMP/sanitizer-file-reading.err"
+ printf 'Bonjour Easy C\n14\n' >"$TMP/sanitizer-file-reading.expected"
+-diff -u "$TMP/sanitizer-file-reading.expected" "$TMP/sanitizer-file-reading.out"
++compare_bytes "$TMP/sanitizer-file-reading.expected" "$TMP/sanitizer-file-reading.out" "sanitizer-file-reading stdout"
+ 
+ "$EC" translate tests/native/sanitizer_input.e --to c -o "$TMP/sanitizer-input.c"
+ compile "$TMP/sanitizer-input.c" "$TMP/sanitizer-input"
+ printf 'café\r\nsecond\n' >"$TMP/sanitizer-input.stdin"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-input" <"$TMP/sanitizer-input.stdin" >"$TMP/sanitizer-input.out" 2>"$TMP/sanitizer-input.err"
+ printf 'café\n5\nsecond\n6\n' >"$TMP/sanitizer-input.expected"
+-diff -u "$TMP/sanitizer-input.expected" "$TMP/sanitizer-input.out"
++compare_bytes "$TMP/sanitizer-input.expected" "$TMP/sanitizer-input.out" "sanitizer-input stdout"
+ 
++# Embedded NUL output is compared as raw bytes.
+ "$EC" translate tests/native/sanitizer_strings.e --to c -o "$TMP/sanitizer-strings.c"
+ compile "$TMP/sanitizer-strings.c" "$TMP/sanitizer-strings"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-strings" >"$TMP/sanitizer-strings.out" 2>"$TMP/sanitizer-strings.err"
+-printf 'A\0B\n3\nagain\n' >"$TMP/sanitizer-strings.expected"
+-diff -u "$TMP/sanitizer-strings.expected" "$TMP/sanitizer-strings.out"
++printf '%b' 'A\0B\n3\nagain\n' >"$TMP/sanitizer-strings.expected"
++compare_bytes "$TMP/sanitizer-strings.expected" "$TMP/sanitizer-strings.out" "sanitizer-strings stdout"
+ 
+ "$EC" translate tests/native/sanitizer_dynamic_writing.e --to c -o "$TMP/sanitizer-dynamic-writing.c"
+ compile "$TMP/sanitizer-dynamic-writing.c" "$TMP/sanitizer-dynamic-writing"
+ mkdir -p "$TMP/sanitizer-dynamic-writing.dir"
+-(cd "$TMP/sanitizer-dynamic-writing.dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMP/sanitizer-dynamic-writing") >"$TMP/sanitizer-dynamic-writing.out" 2>"$TMP/sanitizer-dynamic-writing.err"
++(cd "$TMP/sanitizer-dynamic-writing.dir" && ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV "$TMP/sanitizer-dynamic-writing") >"$TMP/sanitizer-dynamic-writing.out" 2>"$TMP/sanitizer-dynamic-writing.err"
+ printf '8\n' >"$TMP/sanitizer-dynamic-writing.expected"
+-diff -u "$TMP/sanitizer-dynamic-writing.expected" "$TMP/sanitizer-dynamic-writing.out"
++compare_bytes "$TMP/sanitizer-dynamic-writing.expected" "$TMP/sanitizer-dynamic-writing.out" "sanitizer-dynamic-writing stdout"
+ printf 'caf\303\251\000ok' >"$TMP/sanitizer-dynamic-writing.content"
+-diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic.txt"
+-diff -u "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic-advanced.txt"
++compare_bytes "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic.txt" "sanitizer-dynamic-writing content"
++compare_bytes "$TMP/sanitizer-dynamic-writing.content" "$TMP/sanitizer-dynamic-writing.dir/sanitizer-dynamic-advanced.txt" "sanitizer-dynamic-writing advanced content"
+ 
+ "$EC" translate tests/native/sanitizer_native_interop.e --to c -o "$TMP/sanitizer-native-interop.c"
+ compile_native "$TMP/sanitizer-native-interop.c" tests/native/sanitizer_native_interop.c "$TMP/sanitizer-native-interop"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-native-interop" >"$TMP/sanitizer-native-interop.out" 2>"$TMP/sanitizer-native-interop.err"
+ printf '42\n1\n' >"$TMP/sanitizer-native-interop.expected"
+-diff -u "$TMP/sanitizer-native-interop.expected" "$TMP/sanitizer-native-interop.out"
++compare_bytes "$TMP/sanitizer-native-interop.expected" "$TMP/sanitizer-native-interop.out" "sanitizer-native-interop stdout"
+ 
+ "$EC" translate tests/native/sanitizer_math.e --to c -o "$TMP/sanitizer-math.c"
+ compile "$TMP/sanitizer-math.c" "$TMP/sanitizer-math"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-math" >"$TMP/sanitizer-math.out" 2>"$TMP/sanitizer-math.err"
+ printf '12\n256\n3\n-0\ntrue\n' >"$TMP/sanitizer-math.expected"
+-diff -u "$TMP/sanitizer-math.expected" "$TMP/sanitizer-math.out"
++compare_bytes "$TMP/sanitizer-math.expected" "$TMP/sanitizer-math.out" "sanitizer-math stdout"
+ 
+ "$EC" translate tests/native/sanitizer_portable.e --to c -o "$TMP/sanitizer-portable.c"
+ compile_portable "$TMP/sanitizer-portable.c" "$TMP/sanitizer-portable"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
++ASAN_OPTIONS=$ASAN_ENV UBSAN_OPTIONS=$UBSAN_ENV \
+     "$TMP/sanitizer-portable" >"$TMP/sanitizer-portable.out" 2>"$TMP/sanitizer-portable.err"
+ printf '%s' '2147395600
+ -2147395600
+@@ -339,23 +467,114 @@ printf '%s' '2147395600
+ 0
+ 9223372030926249001
+ ' >"$TMP/sanitizer-portable.expected"
+-diff -u "$TMP/sanitizer-portable.expected" "$TMP/sanitizer-portable.out"
+-
+-"$EC" translate tests/native/sanitizer_control_flow.e --to c -o "$TMP/sanitizer-control-flow.c"
+-compile "$TMP/sanitizer-control-flow.c" "$TMP/sanitizer-control-flow"
+-ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
+-    "$TMP/sanitizer-control-flow" >"$TMP/sanitizer-control-flow.out" 2>"$TMP/sanitizer-control-flow.err"
+-printf '%s' '8
+-2
+-4
+-120
+-true
+-' >"$TMP/sanitizer-control-flow.expected"
+-diff -u "$TMP/sanitizer-control-flow.expected" "$TMP/sanitizer-control-flow.out"
++compare_bytes "$TMP/sanitizer-portable.expected" "$TMP/sanitizer-portable.out" "sanitizer-portable stdout"
+ 
+-run_runtime_error tests/native/sanitizer_overflow.e E-R0001 sanitizer-overflow
+ run_runtime_error tests/native/sanitizer_loop_overflow.e E-R0003 sanitizer-loop-overflow-portable compile_portable
+ run_runtime_error tests/native/sanitizer_mul_overflow.e E-R0003 sanitizer-mul-overflow-portable compile_portable
+ run_runtime_error tests/native/sanitizer_neg_overflow.e E-R0008 sanitizer-neg-overflow-portable compile_portable
+ 
+-echo "sanitizers: ASan/UBSan checks passed with $CC_BIN"
++# --- Two-backend differential matrix (DO025.2 C03) -------------------------
++
++# Memory: allocation, reallocation, release, cross-module and failure paths.
++diff_success tests/native/sanitizer_memory.e memory no
++diff_success tests/native/sanitizer_extended_memory.e extended-memory no
++diff_runtime_error tests/native/sanitizer_memory_invalid_realloc.e E-R0014 memory-invalid-realloc no
++diff_runtime_error tests/native/sanitizer_memory_bad_count.e E-R0015 memory-bad-count no
++diff_runtime_error tests/native/extended_memory_overlap.e E-R0024 extended-memory-overlap no
++diff_runtime_error tests/native/extended_memory_range.e E-R0023 extended-memory-range no
++
++# Dynamic strings, including the restored separate fixture with embedded NUL.
++diff_success tests/native/sanitizer_strings.e strings no
++printf '%b' 'A\0B\n3\nagain\n' >"$TMP/strings.expected"
++compare_bytes "$TMP/strings.expected" "$TMP/strings-single.out" "restored strings fixture (single-unit) stdout"
++compare_bytes "$TMP/strings.expected" "$TMP/strings-separate.out" "restored strings fixture (separate) stdout"
++
++# Collections and bounds.
++diff_success tests/native/sanitizer_collection.e collection no
++diff_runtime_error tests/native/collection_oob.e E-R0010 collection-oob no
++
++# File resources with prepared working directories and produced-file parity.
++"$EC" translate tests/native/sanitizer_file.e --to c -o "$TMP/file-single.c"
++compile "$TMP/file-single.c" "$TMP/file-single"
++separate_build file-separate tests/native/sanitizer_file.e -o "$TMP/file-separate"
++assert_separate_trace file-separate "$TMP/file-separate.trace" no
++mkdir -p "$TMP/file-single.dir" "$TMP/file-separate.dir"
++capture "$TMP/file-single" file-single "" "$TMP/file-single.dir"
++capture "$TMP/file-separate" file-separate "" "$TMP/file-separate.dir"
++assert_same_backends file
++assert_same_binary_output file sanitizer-output.txt
++
++"$EC" translate tests/native/sanitizer_file_resources.e --to c -o "$TMP/file-resources-single.c"
++compile "$TMP/file-resources-single.c" "$TMP/file-resources-single"
++separate_build file-resources-separate tests/native/sanitizer_file_resources.e -o "$TMP/file-resources-separate"
++assert_separate_trace file-resources-separate "$TMP/file-resources-separate.trace" no
++mkdir -p "$TMP/file-resources-single.dir" "$TMP/file-resources-separate.dir"
++capture "$TMP/file-resources-single" file-resources-single "" "$TMP/file-resources-single.dir"
++capture "$TMP/file-resources-separate" file-resources-separate "" "$TMP/file-resources-separate.dir"
++assert_same_backends file-resources
++assert_same_binary_output file-resources sanitizer-resource.txt
++
++"$EC" translate tests/native/sanitizer_file_reading.e --to c -o "$TMP/file-reading-single.c"
++compile "$TMP/file-reading-single.c" "$TMP/file-reading-single"
++separate_build file-reading-separate tests/native/sanitizer_file_reading.e -o "$TMP/file-reading-separate"
++assert_separate_trace file-reading-separate "$TMP/file-reading-separate.trace" no
++mkdir -p "$TMP/file-reading-single.dir" "$TMP/file-reading-separate.dir"
++printf 'Bonjour Easy C' >"$TMP/file-reading-single.dir/sanitizer-read.txt"
++printf 'Bonjour Easy C' >"$TMP/file-reading-separate.dir/sanitizer-read.txt"
++capture "$TMP/file-reading-single" file-reading-single "" "$TMP/file-reading-single.dir"
++capture "$TMP/file-reading-separate" file-reading-separate "" "$TMP/file-reading-separate.dir"
++assert_same_backends file-reading
++printf 'Bonjour Easy C\n14\n' >"$TMP/file-reading.expected"
++compare_bytes "$TMP/file-reading.expected" "$TMP/file-reading-single.out" "file reading stdout"
++
++# Console input: CRLF, UTF-8 and EOF handling with scripted stdin.
++printf 'café\r\nsecond\n' >"$TMP/input.stdin"
++"$EC" translate tests/native/sanitizer_input.e --to c -o "$TMP/input-single.c"
++compile "$TMP/input-single.c" "$TMP/input-single"
++separate_build input-separate tests/native/sanitizer_input.e -o "$TMP/input-separate"
++assert_separate_trace input-separate "$TMP/input-separate.trace" no
++capture "$TMP/input-single" input-single "$TMP/input.stdin"
++capture "$TMP/input-separate" input-separate "$TMP/input.stdin"
++assert_same_backends input
++printf 'café\n5\nsecond\n6\n' >"$TMP/input.expected"
++compare_bytes "$TMP/input.expected" "$TMP/input-single.out" "console input stdout"
++
++# Mathematics: integer and decimal operations plus approved floating point.
++diff_success tests/native/sanitizer_math.e math no
++
++# Aggregates, ABI and control flow.
++diff_success tests/native/sanitizer_aggregates.e aggregates no
++diff_success tests/native/sanitizer_aggregate_abi.e aggregate-abi no
++diff_success tests/native/sanitizer_control_flow.e control-flow no
++diff_success tests/native/sanitizer_simplified_loops.e simplified-loops no
++
++# Arithmetic, conversions, bounds and null/pointer paths.
++diff_runtime_error tests/native/sanitizer_bounds.e E-R0010 bounds no
++diff_runtime_error tests/native/sanitizer_conversion.e E-R0009 conversion no
++diff_runtime_error tests/native/sanitizer_overflow.e E-R0001 overflow no
++diff_runtime_error tests/native/sanitizer_neg_overflow.e E-R0008 neg-overflow no
++diff_success tests/native/sanitizer_indexing.e indexing no
++diff_runtime_error tests/native/sanitizer_index_oob.e E-R0010 index-oob no
++diff_runtime_error tests/native/sanitizer_index_null.e E-R0012 index-null no
++diff_runtime_error tests/native/sanitizer_index_unregistered.e E-R0017 index-unregistered no
++diff_success tests/native/sanitizer_null.e null no
++diff_runtime_error tests/native/sanitizer_null_deref.e E-R0012 null-deref no
++
++# Native scalar interoperability: object isolation, include paths, linkage.
++"$EC" translate tests/native/sanitizer_native_interop.e --to c -o "$TMP/native-single.c"
++compile_native "$TMP/native-single.c" tests/native/sanitizer_native_interop.c "$TMP/native-single"
++separate_build native-separate tests/native/sanitizer_native_interop.e \
++    --c-source tests/native/sanitizer_native_interop.c \
++    -o "$TMP/native-separate"
++assert_separate_trace native-separate "$TMP/native-separate.trace" no
++capture "$TMP/native-single" native-single
++capture "$TMP/native-separate" native-separate
++assert_same_backends native
++printf '42\n1\n' >"$TMP/native.expected"
++compare_bytes "$TMP/native.expected" "$TMP/native-single.out" "native interop stdout"
++
++# Modules: shared registry state, cross-module calls and module-level faults.
++diff_success tests/native/modular/main.e modular yes
++diff_runtime_error tests/native/modular/index_oob.e E-R0010 modular-index-oob yes
++
++echo "sanitizers: ASan/UBSan checks passed with $CC_BIN (single-unit and separate compilation)"

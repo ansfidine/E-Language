@@ -1,0 +1,38 @@
+# Environment for the DO025.2 closure verification
+$ date -u
+Tue Dec 29 18:04:20 UTC 2026
+
+$ uname -a
+Darwin ansfidines-MacBook-Air.local 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:02:57 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T8132 arm64
+
+$ sw_vers
+ProductName:		macOS
+ProductVersion:		27.0.1
+BuildVersion:		26A434
+
+$ rustc -Vv
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.5
+
+$ cargo -V
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+$ cc --version
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+
+$ git rev-parse HEAD
+57c489ff6d8dd98120cd7f0f385ad8bf89831c16
+
+$ git status --porcelain (tracked only)
+ M compiler/cli/src/driver.rs
+ M compiler/cli/tests/separate_compilation.rs
+ M compiler/fslock/src/lib.rs
+ M scripts/sanitizers.sh

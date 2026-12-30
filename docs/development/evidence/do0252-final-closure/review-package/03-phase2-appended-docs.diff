@@ -1,0 +1,32 @@
+diff --git a/docs/development/DEVBRIDGE_PHASE01_TECHNICAL_REPORT.md b/docs/development/DEVBRIDGE_PHASE01_TECHNICAL_REPORT.md
+index c7679d0..e919e31 100644
+--- a/docs/development/DEVBRIDGE_PHASE01_TECHNICAL_REPORT.md
++++ b/docs/development/DEVBRIDGE_PHASE01_TECHNICAL_REPORT.md
+@@ -639,3 +639,27 @@ no mapping has been invented here.
+    and N04 (symlinked destinations), since both need owner/architect authority.
+ 
+ Phase 1 stops here. No Phase 2 work was started.
++
++---
++
++## 31. Owner-approved evidence-review limitation (recorded 2026-12-30)
++
++This section records a limitation of the Phase 1 acceptance, as authorized by the
++DO025.2 final-closure order (§2). It adds a record; it does not change any
++historical evidence.
++
++- Phase 1 was closed by project-owner authorization with an **explicit
++  evidence-review limitation**: DevBridge's reporting mechanism prevented the
++  architect from independently inspecting the complete substantive contents of
++  the historical reconciliation and baseline documentation produced by OpenCode.
++- The documentation and evidence described in this report therefore exist, were
++  produced and were inspected locally by the implementation engineer, but were
++  **not** subject to unrestricted independent evidence verification before
++  Phase 1 was closed.
++- Phase 1 must not be described as having received unrestricted independent
++  evidence verification. Local execution evidence, hashes and archive contents
++  remain as recorded in the sections above and in
++  `docs/development/evidence/`, but independent verification of their complete
++  substantive contents remains outstanding.
++- No Phase 1 work is repeated or re-executed by this record. All existing
++  historical documents and evidence are preserved unchanged.

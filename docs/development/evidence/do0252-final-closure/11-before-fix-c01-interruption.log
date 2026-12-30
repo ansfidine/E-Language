@@ -1,0 +1,39 @@
+# C01-c before/after demonstration
+# Command: cargo test -p ec-cli --features test-support --test publication_safety process_killed_during_install_preserves_the_previous_executable
+# Tree state: publish_file reverted to the baseline rename-away protocol
+   Compiling ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/93e06f9ee43982c8/out/publication_safety-93e06f9ee43982c8)
+
+running 1 test
+test process_killed_during_install_preserves_the_previous_executable ... FAILED
+
+failures:
+
+---- process_killed_during_install_preserves_the_previous_executable stdout ----
+
+thread 'process_killed_during_install_preserves_the_previous_executable' (23177804) panicked at compiler/cli/tests/publication_safety.rs:333:5:
+the destination must never disappear
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    process_killed_during_install_preserves_the_previous_executable
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 1.39s
+
+error: test failed, to rerun pass `-p ec-cli --test publication_safety`
+# exit=101
+
+# Restored tree: atomic hard-link publication re-enabled.
+# Command: cargo test -p ec-cli --features test-support --test publication_safety process_killed_during_install_preserves_the_previous_executable
+   Compiling ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/93e06f9ee43982c8/out/publication_safety-93e06f9ee43982c8)
+
+running 1 test
+test process_killed_during_install_preserves_the_previous_executable ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 1.84s
+
+# exit=0

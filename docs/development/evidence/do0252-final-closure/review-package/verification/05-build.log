@@ -1,0 +1,4 @@
+$ cargo build --workspace
+# started 2026-12-29T18:01:49Z
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+# finished 2026-12-29T18:01:49Z duration=0s exit=0

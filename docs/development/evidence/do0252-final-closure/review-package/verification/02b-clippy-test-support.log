@@ -1,0 +1,5 @@
+$ cargo clippy --workspace --all-targets --features ec-cli/test-support -- -D warnings
+# started 2026-12-29T17:58:19Z
+    Checking ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
+# finished 2026-12-29T17:58:19Z duration=0s exit=0

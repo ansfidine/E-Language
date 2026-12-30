@@ -1,0 +1,5 @@
+$ cargo build --workspace --release
+# started 2026-12-29T18:01:49Z
+   Compiling ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+    Finished `release` profile [optimized] target(s) in 1.80s
+# finished 2026-12-29T18:01:51Z duration=2s exit=0

@@ -1,0 +1,168 @@
+$ bash scripts/sanitizers.sh
+# started 2026-12-29T18:10:02Z
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-control-flow.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-aggregates.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-simplified-loops.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-aggregate-abi.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-null.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-bounds.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-loop-step.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-overflow.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-loop-overflow.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-conversion.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-null-deref.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-memory.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-memory-invalid-realloc.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-memory-bad-count.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-indexing.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-index-oob.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-index-unregistered.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-index-null.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-modular.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-modular-index-oob.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-collection.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-collection-oob.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-extended-memory.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-extended-memory-overlap.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-extended-memory-range.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-file.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-file-resources.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-file-reading.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-input.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-strings.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-dynamic-writing.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-native-interop.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-math.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-portable.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-loop-overflow-portable.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-mul-overflow-portable.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/sanitizer-neg-overflow-portable.c`
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-separate`
+sanitizers: memory-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: memory stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-separate`
+sanitizers: extended-memory-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: extended-memory stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-invalid-realloc-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-invalid-realloc-separate`
+sanitizers: memory-invalid-realloc-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: memory-invalid-realloc stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-bad-count-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/memory-bad-count-separate`
+sanitizers: memory-bad-count-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: memory-bad-count stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-overlap-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-overlap-separate`
+sanitizers: extended-memory-overlap-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: extended-memory-overlap stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-range-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/extended-memory-range-separate`
+sanitizers: extended-memory-range-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: extended-memory-range stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/strings-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/strings-separate`
+sanitizers: strings-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: strings stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/collection-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/collection-separate`
+sanitizers: collection-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: collection stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/collection-oob-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/collection-oob-separate`
+sanitizers: collection-oob-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: collection-oob stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-separate`
+sanitizers: file-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: file stdout, stderr and exit status identical across backends
+sanitizers: file produced file sanitizer-output.txt identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-resources-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-resources-separate`
+sanitizers: file-resources-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: file-resources stdout, stderr and exit status identical across backends
+sanitizers: file-resources produced file sanitizer-resource.txt identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-reading-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/file-reading-separate`
+sanitizers: file-reading-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: file-reading stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/input-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/input-separate`
+sanitizers: input-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: input stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/math-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/math-separate`
+sanitizers: math-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: math stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/aggregates-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/aggregates-separate`
+sanitizers: aggregates-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: aggregates stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/aggregate-abi-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/aggregate-abi-separate`
+sanitizers: aggregate-abi-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: aggregate-abi stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/control-flow-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/control-flow-separate`
+sanitizers: control-flow-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: control-flow stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/simplified-loops-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/simplified-loops-separate`
+sanitizers: simplified-loops-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: simplified-loops stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/bounds-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/bounds-separate`
+sanitizers: bounds-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: bounds stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/conversion-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/conversion-separate`
+sanitizers: conversion-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: conversion stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/overflow-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/overflow-separate`
+sanitizers: overflow-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: overflow stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/neg-overflow-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/neg-overflow-separate`
+sanitizers: neg-overflow-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: neg-overflow stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/indexing-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/indexing-separate`
+sanitizers: indexing-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: indexing stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-oob-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-oob-separate`
+sanitizers: index-oob-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: index-oob stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-null-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-null-separate`
+sanitizers: index-null-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: index-null stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-unregistered-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/index-unregistered-separate`
+sanitizers: index-unregistered-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: index-unregistered stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/null-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/null-separate`
+sanitizers: null-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: null stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/null-deref-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/null-deref-separate`
+sanitizers: null-deref-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: null-deref stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/native-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/native-separate`
+sanitizers: native-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: native stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/modular-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/modular-separate`
+sanitizers: modular-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: modular stdout, stderr and exit status identical across backends
+wrote `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/modular-index-oob-single.c`
+built `/var/folders/bn/z__jjmts5dd7mvf6x5thb5mh0000gn/T//ec-sanitize.jOpT6y/modular-index-oob-separate`
+sanitizers: modular-index-oob-separate trace verified (backend=separate, dedicated entry unit, shared runtime unit, approved link order)
+sanitizers: modular-index-oob stdout, stderr and exit status identical across backends
+sanitizers: ASan/UBSan checks passed with cc (single-unit and separate compilation)
+# finished 2026-12-29T18:10:51Z duration=49s exit=0

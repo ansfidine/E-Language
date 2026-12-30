@@ -1,0 +1,48 @@
+# C01 before/after demonstration
+# Command: cargo test -p ec-cli --test publication_safety compiler_refuses_to_publish_over_a_lock_resource
+# Tree state: reserved lock-resource guards disabled (simulated baseline)
+   Compiling ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+warning: function `is_reserved_lock_resource` is never used
+    --> compiler/cli/src/driver.rs:1938:4
+     |
+1938 | fn is_reserved_lock_resource(path: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ec-cli` (bin "ec") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/cb4f7a596eef86b3/out/publication_safety-cb4f7a596eef86b3)
+
+running 1 test
+test compiler_refuses_to_publish_over_a_lock_resource ... FAILED
+
+failures:
+
+---- compiler_refuses_to_publish_over_a_lock_resource stdout ----
+
+thread 'compiler_refuses_to_publish_over_a_lock_resource' (23176822) panicked at compiler/cli/tests/publication_safety.rs:185:5:
+publishing over a lock resource must fail
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    compiler_refuses_to_publish_over_a_lock_resource
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.68s
+
+error: test failed, to rerun pass `-p ec-cli --test publication_safety`
+# exit=101
+
+# Restored tree: reserved lock-resource guards re-enabled.
+# Command: cargo test -p ec-cli --test publication_safety compiler_refuses_to_publish_over_a_lock_resource
+   Compiling ec-cli v0.0.1 (/Users/ansfidine/Desktop/Projects/E Language/compiler/cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/cb4f7a596eef86b3/out/publication_safety-cb4f7a596eef86b3)
+
+running 1 test
+test compiler_refuses_to_publish_over_a_lock_resource ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.33s
+
+# exit=0

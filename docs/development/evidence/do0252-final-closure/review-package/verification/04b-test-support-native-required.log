@@ -1,0 +1,1018 @@
+$ EC_REQUIRE_NATIVE_TESTS=1 cargo test --workspace --features ec-cli/test-support
+# started 2026-12-29T18:06:07Z
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (target/debug/build/ec-ast/a2c4c197eff4f788/out/ec_ast-a2c4c197eff4f788)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/ec-cli/d2e0db357a2ab6a7/out/ec-d2e0db357a2ab6a7)
+
+running 19 tests
+test driver::tests::native_header_include_policy_is_platform_aware ... ok
+test driver::tests::reserved_lock_resources_are_never_publish_destinations ... ok
+test driver::tests::lock_identity_replacement_is_detected_before_publication ... ok
+test driver::tests::inert_lock_metadata_is_never_used_to_steal_a_lock ... ok
+test driver::tests::destination_locks_serialize_the_same_output_and_clean_up ... ok
+test project::audit_tests::automatic_root_header_is_validated_even_without_an_import ... ok
+test driver::tests::interrupted_install_keeps_the_previous_artifact_at_the_destination ... ok
+test project::tests::declaration_counter_is_checked_bounded ... ok
+test project::tests::topological_sort_accepts_diamonds_and_orders_dependencies_first ... ok
+test project::tests::topological_sort_rejects_three_module_cycles ... ok
+test driver::tests::symlinked_destination_resolves_to_the_locked_object ... ok
+test project::audit_tests::header_and_implementation_dependencies_are_separate ... ok
+test project::audit_tests::depth_is_measured_once_per_dependency_edge ... ok
+test project::audit_tests::cached_dependencies_cannot_hide_an_excessively_deep_path ... ok
+test project::audit_tests::project_resource_limits_are_enforced_with_checked_codes ... ok
+test driver::tests::bounded_source_read_accepts_the_exact_boundary ... ok
+test driver::tests::bounded_source_read_rejects_oversized_input_without_reading_it_all ... ok
+test driver::tests::build_manifest_round_trips_and_rejects_valid_looking_but_incorrect_metadata ... ok
+test driver::tests::publication_faults_preserve_destinations_and_recovery_artifacts ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/c17_references.rs (target/debug/build/ec-cli/2059139565de3a2e/out/c17_references-2059139565de3a2e)
+
+running 1 test
+test traditional_c17_references_compile_and_execute ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.15s
+
+     Running tests/cli.rs (target/debug/build/ec-cli/434b06f4827018fe/out/cli-434b06f4827018fe)
+
+running 38 tests
+test check_missing_file_exits_two ... ok
+test check_accepts_english_reference_example ... ok
+test check_accepts_french_reference_example ... ok
+test build_refuses_to_overwrite_the_input_source ... ok
+test check_reports_missing_directive_in_english_by_default ... ok
+test check_accepts_library_sources_without_an_entry_point ... ok
+test check_reports_parser_error_in_english ... ok
+test check_accepts_primitive_type_examples ... ok
+test build_and_translate_reject_directory_outputs ... ok
+test check_reports_parser_error_in_french ... ok
+test check_accepts_executable_arithmetic_examples ... ok
+test check_accepts_function_call_examples ... ok
+test diag_lang_option_localizes_missing_directive ... ok
+test english_sources_report_english_diagnostics ... ok
+test help_exits_zero_and_mentions_usage_and_diag_lang ... ok
+test french_sources_report_french_diagnostics ... ok
+test invalid_diag_lang_option_exits_two ... ok
+test invalid_utf8_source_is_a_source_error ... ok
+test failed_translation_preserves_an_existing_output_file ... ok
+test equivalent_parser_errors_share_code_and_exit_status ... ok
+test equivalent_invalid_programs_have_the_same_exit_status_and_code ... ok
+test invalid_utf8_source_uses_explicit_diagnostic_locale ... ok
+test no_arguments_exits_two ... ok
+test run_rejects_build_only_options ... ok
+test file_writing_requires_the_localized_file_module ... ok
+test keep_c_rejects_executable_and_c_path_collision ... ok
+test keep_c_refuses_a_generated_c_path_that_is_the_source ... ok
+test semantic_duplicate_declaration_is_reported ... ok
+test unknown_command_exits_two ... ok
+test unresolved_includes_make_the_check_explicitly_partial ... ok
+test semantic_control_flow_errors_are_localized ... ok
+test translate_refuses_to_overwrite_the_input_source ... ok
+test version_prints_package_version ... ok
+test semantic_undefined_identifier_is_localized ... ok
+test check_accepts_control_flow_examples ... ok
+test semantic_type_errors_are_localized ... ok
+test translate_requires_c_target_and_emits_c17_for_hello ... ok
+test source_protection_handles_relative_absolute_symlink_and_hardlink_aliases ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/collection_runtime_faults.rs (target/debug/build/ec-cli/1da900078c4ef6ff/out/collection_runtime_faults-1da900078c4ef6ff)
+
+running 1 test
+test collection_runtime_preserves_state_on_failure_and_growth ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/documentation_examples.rs (target/debug/build/ec-cli/3becf270feb36789/out/documentation_examples-3becf270feb36789)
+
+running 10 tests
+test canonical_manifest_containment_rejects_escapes ... ok
+test marker_scanning_ignores_fenced_code_samples ... ok
+test documentation_markers_are_validated_bidirectionally ... ok
+test canonical_manifest_containment_rejects_symlink_escapes ... ok
+test artifact_contracts_reject_missing_wrong_and_escaping_outputs ... ok
+test malformed_documentation_manifests_are_rejected ... ok
+test manifest_is_valid_and_unique ... ok
+test calculation_walkthrough_links_match_executed_files ... ok
+test calculation_walkthrough_link_drift_is_rejected ... ok
+test documented_complete_examples_execute_and_match_output has been running for over 60 seconds
+test documented_complete_examples_execute_and_match_output ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 65.19s
+
+     Running tests/dynamic_strings.rs (target/debug/build/ec-cli/150f1c8453f20ace/out/dynamic_strings-150f1c8453f20ace)
+
+running 5 tests
+test empty_created_and_cleared_strings_display_a_single_newline ... ok
+test reserve_clear_compare_release_and_reuse_are_stable ... ok
+test utf8_byte_lengths_embedded_nul_and_line_endings_are_exact ... ok
+test debug_text_storage_leak_report_is_release_quiet ... ok
+test english_and_french_create_append_display_and_release ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.86s
+
+     Running tests/dynamic_text_writing.rs (target/debug/build/ec-cli/cfca012670aa2a5b/out/dynamic_text_writing-cfca012670aa2a5b)
+
+running 3 tests
+test dynamic_source_evaluation_avoids_stale_storage_and_failures_preserve_source ... ok
+test french_dynamic_text_writing_is_bilingual ... ok
+test beginner_and_advanced_writes_use_exact_owned_bytes_without_mutation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+
+     Running tests/elib_runtime.rs (target/debug/build/ec-cli/3cee1764a7d1b496/out/elib_runtime-3cee1764a7d1b496)
+
+running 1 test
+test runtime_capabilities_follow_imported_modules ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/extended_memory_runtime_faults.rs (target/debug/build/ec-cli/87593c665854125b/out/extended_memory_runtime_faults-87593c665854125b)
+
+running 1 test
+test extended_memory_operations_are_typed_and_transactional ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests/file_module.rs (target/debug/build/ec-cli/a280aa3fb4ad2cf5/out/file_module-a280aa3fb4ad2cf5)
+
+running 2 tests
+test file_module_metadata_and_headers_match_the_contract ... ok
+test file_headers_resolve_only_through_the_standard_registry ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/file_reading.rs (target/debug/build/ec-cli/374914983479e904/out/file_reading-374914983479e904)
+
+running 6 tests
+test advanced_read_handles_eof_zero_requests_and_bounded_chunks ... ok
+test unicode_paths_embedded_nul_and_large_files_are_exact ... ok
+test too_small_delivery_limits_preserve_destination_and_pending_scalars ... ok
+test invalid_utf8_truncated_and_wrong_mode_are_recoverable ... ok
+test beginner_read_replaces_destination_and_preserves_on_failure ... ok
+test beginner_limit_is_enforced_at_exact_and_over_limit_boundaries ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.87s
+
+     Running tests/file_resources.rs (target/debug/build/ec-cli/fcdd9089c851cbb6/out/file_resources-fcdd9089c851cbb6)
+
+running 8 tests
+test recoverable_statuses_and_output_initialization_are_explicit ... ok
+test unix_permission_failure_is_reported_not_misclassified_as_missing ... ok
+test utf8_paths_explicit_line_endings_and_embedded_nul_content_are_exact ... ok
+test large_sparse_files_report_checked_64_bit_sizes ... ok
+test aliases_close_reopen_and_reject_stale_or_null_operations ... ok
+test empty_files_utf8_paths_and_existing_content_are_preserved ... ok
+test english_and_french_advanced_resources_match_bytes ... ok
+test debug_leak_report_is_not_a_release_failure ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+
+     Running tests/file_runtime_faults.rs (target/debug/build/ec-cli/7e9f9776d6b04278/out/file_runtime_faults-7e9f9776d6b04278)
+
+running 1 test
+test file_runtime_is_length_aware_partial_safe_and_failure_transactional ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests/file_writing.rs (target/debug/build/ec-cli/b8293190f89e139b/out/file_writing-b8293190f89e139b)
+
+running 5 tests
+test file_writing_preserves_utf8_paths_and_content ... ok
+test file_writing_truncates_empty_content_and_never_adds_a_newline ... ok
+test file_writing_uses_application_working_directory_and_debug_release_parity ... ok
+test french_and_english_file_writing_programs_match_bytes ... ok
+test file_writing_failures_are_recoverable_and_isolated ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+
+     Running tests/input_runtime_faults.rs (target/debug/build/ec-cli/1e6422eaf92f17c8/out/input_runtime_faults-1e6422eaf92f17c8)
+
+running 1 test
+test input_runtime_preserves_destinations_and_recovers_after_faults ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests/linked_list_faults.rs (target/debug/build/ec-cli/b3db4578b0110fb4/out/linked_list_faults-b3db4578b0110fb4)
+
+running 1 test
+test linked_list_cleans_up_on_each_allocation_failure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/math_reference_execution.rs (target/debug/build/ec-cli/1b37468f45c09458/out/math_reference_execution-1b37468f45c09458)
+
+running 2 tests
+test mutant_fixtures_are_detected ... ok
+test mathematical_fixtures_execute_with_status_and_preservation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+
+     Running tests/math_reference_fixtures.rs (target/debug/build/ec-cli/0cace10a217a646d/out/math_reference_fixtures-0cace10a217a646d)
+
+running 1 test
+test high_precision_math_fixtures_cover_operations_policies_and_provenance ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/math_runtime.rs (target/debug/build/ec-cli/f18e88646f8397e3/out/math_runtime-f18e88646f8397e3)
+
+running 5 tests
+test advanced_math_preserves_output_and_reports_statuses ... ok
+test math_numerical_contracts_and_edge_cases_hold ... ok
+test advanced_math_abs_minimum_overflow_preserves_output ... ok
+test beginner_math_executes_bilingually ... ok
+test beginner_math_errors_are_controlled_and_localized ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.29s
+
+     Running tests/math_runtime_faults.rs (target/debug/build/ec-cli/10f961ea76e8ff0d/out/math_runtime_faults-10f961ea76e8ff0d)
+
+running 1 test
+test mathematical_runtime_preserves_ieee_edge_cases_and_outputs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running tests/memory_module.rs (target/debug/build/ec-cli/0f809732fd242f56/out/memory_module-0f809732fd242f56)
+
+running 2 tests
+test bilingual_memory_headers_document_the_same_api_without_macros ... ok
+test memory_module_metadata_matches_the_compiler_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/memory_runtime_faults.rs (target/debug/build/ec-cli/02c2232496750511/out/memory_runtime_faults-02c2232496750511)
+
+running 1 test
+test memory_registry_fault_injection_and_hash_behaviour ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running tests/modular_audit.rs (target/debug/build/ec-cli/054f7977a9c08eb6/out/modular_audit-054f7977a9c08eb6)
+
+running 8 tests
+test dependency_importing_the_root_header_is_a_cycle ... ok
+test implementation_importing_its_own_header_remains_valid ... ok
+test symlinked_cycle_aliases_are_detected ... ok
+test diamond_dependencies_are_accepted_deterministically ... ok
+test symlinked_headers_and_implementations_cannot_escape_the_project_root ... ok
+test module_diagnostics_follow_the_root_language_and_fallback ... ok
+test self_two_and_three_module_cycles_are_rejected ... ok
+test import_depth_accepts_exactly_sixty_four_edges_and_rejects_sixty_five ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/native.rs (target/debug/build/ec-cli/100c6bba9623c92a/out/native-100c6bba9623c92a)
+
+running 134 tests
+test aggregate_fields_and_elements_are_addressable ... ok
+test array_index_bounds_fail_at_runtime_with_e_r0010 ... ok
+test arrays_structures_and_nested_aggregates_execute ... ok
+test aggregate_initializers_materialize_left_to_right_exactly_once ... ok
+test array_wrapper_abi_assertions_cover_all_primitive_and_aggregate_categories ... ok
+test aggregate_parameters_returns_and_array_copies_execute ... ok
+test binary32_constant_and_runtime_results_match ... ok
+test array_lvalue_resolution_precedes_rhs_and_nested_indices_are_ordered ... ok
+test c17_trigraph_sequences_are_preserved_in_native_output ... ok
+test arithmetic_and_prelude_reference_matches_expected_output ... ok
+test call_mutated_pointer_release_uses_the_registry ... ok
+test automatic_counter_binds_bilingually_through_native_execution ... ok
+test checked_heap_indexing_supports_allocated_structure_elements ... ok
+test case_sensitive_structure_fields_and_function_names_execute ... ok
+test case_sensitive_identifiers_execute_bilingually ... ok
+test checked_integer_overflow_terminates_with_runtime_diagnostic ... ok
+test checked_heap_pointer_indexing_tracks_growth_shrink_and_failed_reallocation ... ok
+test checked_heap_pointer_indexing_preserves_evaluation_order ... ok
+test break_and_continue_preserve_for_loop_update_and_nesting ... ok
+test boolean_display_follows_the_source_language ... ok
+test collection_release_is_repeatable_and_the_descriptor_is_reusable ... ok
+test checked_heap_pointer_indexing_reads_writes_and_addresses_bilingually ... ok
+test collection_resize_evaluates_fill_exactly_once_even_without_growth ... ok
+test checked_indexing_and_pointer_arrays_have_debug_release_parity ... ok
+test comparisons_cover_numeric_boolean_float_and_character_cases ... ok
+test decimal_and_double_literal_rounding_is_consistent_at_runtime ... ok
+test debug_and_release_do_not_change_arithmetic_results ... ok
+test do_while_with_unconditional_return_executes ... ok
+test control_flow_debug_and_release_are_equivalent ... ok
+test contextual_loop_words_remain_ordinary_identifiers ... ok
+test division_by_zero_inside_a_loop_condition_is_checked_every_iteration ... ok
+test division_remainder_and_signed_minimum_errors_terminate ... ok
+test dynamic_array_growth_across_many_capacity_boundaries ... ok
+test dynamic_array_negative_indices_are_bounds_checked ... ok
+test documentation_dynamic_array_example_executes_bilingually ... ok
+test dynamic_array_runtime_bounds_are_mandatory ... ok
+test dynamic_array_struct_and_string_elements_execute ... ok
+test checked_runtime_helpers_cover_every_integer_error_code ... ok
+test dynamic_array_debug_and_release_profiles_match ... ok
+test dynamic_null_member_access_is_checked_before_reading_fields ... ok
+test dynamic_array_reference_programs_execute ... ok
+test dynamic_null_member_write_is_checked_before_rhs_side_effects ... ok
+test dynamic_null_read_reports_e_r0012_with_source_location ... ok
+test dynamic_null_write_is_checked_before_rhs_side_effects ... ok
+test english_hello_world_compiles_and_runs ... ok
+test evaluation_order_is_left_to_right_with_exactly_once_calls ... ok
+test extended_memory_operations_cross_module_boundaries ... ok
+test extended_memory_typed_fill_supports_floats_booleans_and_characters ... ok
+test factorial_overflow_inside_a_loop_is_checked ... ok
+test checked_heap_pointer_indexing_rejects_invalid_runtime_conditions ... ok
+test explicit_conversions_execute_and_reject_out_of_range_values ... ok
+test extended_memory_reference_programs_execute ... ok
+test floating_point_special_values_have_stable_spellings ... ok
+test french_hello_world_compiles_and_runs ... ok
+test for_loop_omitted_clauses_and_break_are_supported ... ok
+test incorrect_keyword_capitalization_is_rejected_with_a_suggestion ... ok
+test extended_memory_runtime_rejects_overlap_and_invalid_ranges ... ok
+test french_named_logical_operators_short_circuit ... ok
+test functions_forward_calls_and_typed_values_execute ... ok
+test keep_c_and_translate_preserve_generated_source ... ok
+test extended_memory_zero_count_and_null_free_contracts_hold ... ok
+test generated_helper_like_identifiers_do_not_collide ... ok
+test linked_list_empty_and_single_node_cleanup_are_safe ... ok
+test french_and_english_conditionals_execute ... ok
+test logical_precedence_and_negation_execute ... ok
+test factorial_and_fibonacci_reference_programs_execute ... ok
+test long_arithmetic_chains_lower_and_execute ... ok
+test memory_free_of_automatic_storage_is_rejected_at_compile_time ... ok
+test memory_import_paths_are_exact_in_both_languages ... ok
+test do015_reference_programs_execute_bilingually ... ok
+test memory_allocation_count_is_evaluated_exactly_once ... ok
+test fixed_pointer_arrays_copy_shallowly_and_validate_bounds ... ok
+test linked_list_reference_programs_execute_bilingually ... ok
+test memory_failed_reallocation_preserves_the_original_allocation ... ok
+test missing_entry_point_and_unresolved_includes_fail_without_executable ... ok
+test memory_leak_report_is_bounded_and_does_not_change_exit_status ... ok
+test loop_carried_nullness_and_side_effect_refinement_execute ... ok
+test memory_leak_report_lists_at_most_eight_records_and_summarizes_the_rest ... ok
+test modular_project_diagnostics_reject_cycles_missing_definitions_and_conflicts ... ok
+test memory_module_resolves_without_external_include_paths ... ok
+test memory_allocation_reallocation_and_release_execute_bilingually ... ok
+test memory_reallocation_of_automatic_storage_is_a_runtime_error ... ok
+test memory_dynamic_invalid_counts_are_diagnosed_before_allocation ... ok
+test memory_zero_count_and_free_null_are_noops ... ok
+test modular_translation_preserves_per_file_source_mapping ... ok
+test modular_cross_module_memory_operations_share_one_registry ... ok
+test memory_invalid_release_is_a_runtime_error_preserving_valid_guarantees ... ok
+test modular_imports_resolve_paths_with_spaces_and_unicode ... ok
+test native_compiler_failure_is_reported_without_false_success ... ok
+test modular_public_structures_support_arrays_and_typed_reallocation ... ok
+test modular_recursive_public_structure_shares_type_identity ... ok
+test named_structure_initializers_evaluate_in_source_order ... ok
+test native_publication_is_transactional_for_simulated_compilers ... ok
+test nested_dynamic_null_dereference_is_checked_before_the_inner_access ... ok
+test null_assignment_preserves_independent_aliases ... ok
+test null_checks_short_circuit_without_dereferencing ... ok
+test null_checks_inside_traditional_and_simplified_loops_are_safe ... ok
+test modular_projects_execute_in_debug_and_release ... ok
+test null_crosses_function_boundaries_and_guards_dereferences ... ok
+test nullable_pointer_after_a_loop_retains_the_runtime_guard ... ok
+test paths_with_comment_delimiters_quotes_and_unicode_build_safely ... ok
+test paths_with_spaces_build_and_run ... ok
+test pointer_arrays_cross_function_boundaries_and_nest ... ok
+test null_debug_and_release_behavior_is_equivalent ... ok
+test null_pointer_reference_programs_execute_bilingually ... ok
+test null_declaration_comparison_and_reassignment_execute_bilingually ... ok
+test modular_dynamic_array_reference_projects_execute ... ok
+test pointer_containing_aggregates_cross_function_boundaries_by_value ... ok
+test pointer_member_access_and_assignment_execute ... ok
+test modular_public_structure_reference_projects_execute ... ok
+test pointers_and_nested_pointers_read_and_write ... ok
+test runtime_source_mapping_inside_a_loop_points_to_the_operation ... ok
+test pointer_containing_structures_copy_shallowly_and_reallocate ... ok
+test simplified_loop_boundaries_and_non_divisible_ranges ... ok
+test simplified_loop_break_continue_and_return_execute ... ok
+test simplified_loop_captures_range_sources_before_body_mutation ... ok
+test recursive_factorial_and_definite_returns_execute ... ok
+test recursive_tree_and_mutual_pointer_fields_execute_bilingually ... ok
+test simplified_loop_checks_all_integer_counter_boundaries ... ok
+test simplified_loop_counter_scope_and_shadowing ... ok
+test simplified_loop_range_expressions_are_evaluated_once_in_order ... ok
+test short_circuit_logical_operators_are_lazy_and_exactly_once ... ok
+test unwritable_output_directory_fails_before_native_compilation ... ok
+test simplified_loop_debug_and_release_are_equivalent ... ok
+test simplified_loop_non_positive_runtime_steps_fail_with_e_r0011 ... ok
+test temporary_aggregate_results_can_be_read ... ok
+test traditional_and_simplified_loops_coexist ... ok
+test modular_reference_projects_execute_bilingually ... ok
+test simplified_loop_reference_examples_execute_bilingually ... ok
+test student_management_reference_examples_execute_bilingually ... ok
+test simplified_loop_student_management_examples_execute_bilingually ... ok
+test utf8_strings_characters_and_embedded_nul_are_preserved ... ok
+test runtime_conversion_boundaries_cover_all_integer_widths ... ok
+test while_and_do_while_loop_semantics_execute ... ok
+
+test result: ok. 134 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.88s
+
+     Running tests/native_interop.rs (target/debug/build/ec-cli/26e2f1d5ef6a9a66/out/native_interop-26e2f1d5ef6a9a66)
+
+running 12 tests
+test native_header_paths_are_platform_aware_and_reproducible ... ok
+test check_and_translate_handle_external_declarations_without_native_builds ... ok
+test protected_build_inputs_are_never_overwritten ... ok
+test ec_run_accepts_native_sources_and_headers ... ok
+test native_static_library_links_and_runs ... ok
+test external_calls_preserve_evaluation_order_and_side_effects ... ok
+test native_dependency_and_header_failures_are_controlled ... ok
+test scalar_native_calls_execute_in_both_languages ... ok
+test separate_native_headers_use_native_include_directories ... ok
+test separate_native_sources_compile_into_contained_objects ... ok
+test external_wrappers_work_across_mixed_language_modules ... ok
+test multiple_native_libraries_resolve_across_directories ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s
+
+     Running tests/native_references.rs (target/debug/build/ec-cli/1c1d9a10579ee48d/out/native_references-1c1d9a10579ee48d)
+
+running 1 test
+test native_scalar_references_execute_bilingually_and_modularly ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.50s
+
+     Running tests/publication_safety.rs (target/debug/build/ec-cli/93e06f9ee43982c8/out/publication_safety-93e06f9ee43982c8)
+
+running 12 tests
+test failed_builds_preserve_the_previous_executable ... ok
+test lock_resource_replacement_is_detected_before_publication ... ok
+test compiler_refuses_to_publish_over_a_lock_resource ... ok
+test separate_link_failure_preserves_the_previous_executable ... ok
+test process_killed_while_holding_the_lock_allows_a_restart ... ok
+test native_input_change_during_the_build_is_refused ... ok
+test paths_with_spaces_and_unicode_publish_atomically ... ok
+test process_killed_during_install_preserves_the_previous_executable ... ok
+test symlinked_destination_is_published_through_the_link ... ok
+test source_change_during_the_build_is_refused ... ok
+test competing_compiler_processes_cannot_publish_concurrently ... ok
+test rejected_manifest_never_publishes_an_executable ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.37s
+
+     Running tests/separate_compilation.rs (target/debug/build/ec-cli/4fe47f0e3a1e5345/out/separate_compilation-4fe47f0e3a1e5345)
+
+running 18 tests
+test backend_trace_detects_a_bypassed_selector ... ok
+test manifest_binds_exact_module_sources_for_shared_basenames ... ok
+test killed_lock_holder_releases_the_destination_for_restart ... ok
+test competing_builds_are_locked_out_without_replacing_the_previous_output ... ok
+test manifest_interface_fingerprint_covers_ordered_parameter_types ... ok
+test separate_backend_links_native_scalar_calls ... ok
+test manifest_interface_fingerprint_covers_return_types_and_structure_layouts ... ok
+test manifest_content_and_interface_fingerprints_distinguish_change_classes ... ok
+test module_symbols_are_stable_across_relocation_order_and_unrelated_insertion ... ok
+test manifest_binds_native_inputs_capabilities_and_relocated_identities ... ok
+test failed_separate_manifest_or_link_preserves_the_previous_executable ... ok
+test separate_module_headers_are_public_only_and_entry_is_dedicated ... ok
+test separate_runtime_interface_keeps_private_registries_in_one_runtime_unit ... ok
+test separate_backend_matches_single_unit_for_multiple_modules ... ok
+test separate_runtime_registry_is_authoritative_across_modules ... ok
+test run_and_build_honor_the_separate_selector_in_both_profiles ... ok
+test separate_backend_preserves_mixed_language_examples ... ok
+test separate_backend_preserves_negative_runtime_contracts ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.95s
+
+     Running tests/standard_input.rs (target/debug/build/ec-cli/e1028cc270635313/out/standard_input-e1028cc270635313)
+
+running 5 tests
+test french_saisir_reads_unicode_and_preserves_on_eof ... ok
+test english_input_replaces_on_success_and_handles_line_endings ... ok
+test embedded_nul_is_content_and_empty_input_at_eof_is_false ... ok
+test invalid_utf8_and_oversized_lines_are_discarded_and_recoverable ... ok
+test redirected_input_preserves_control_bytes_and_split_crlf ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests/string_runtime_faults.rs (target/debug/build/ec-cli/8532df2957f9bf2b/out/string_runtime_faults-8532df2957f9bf2b)
+
+running 1 test
+test string_runtime_is_checked_owned_and_failure_atomic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+     Running unittests src/lib.rs (target/debug/build/ec-codegen/6f838779be7f25df/out/ec_codegen-6f838779be7f25df)
+
+running 46 tests
+test tests::c_string_escaping_neutralizes_all_nine_trigraph_sequences ... ok
+test hash::tests::sha256_matches_known_vectors ... ok
+test tests::array_parameters_are_rejected_by_semantic_analysis ... ok
+test tests::aggregate_layout_size_accounts_for_padding ... ok
+test tests::binary32_expressions_use_float_temporaries_and_float_helpers ... ok
+test tests::aggregate_initializers_lower_to_ordered_assignments ... ok
+test tests::control_flow_generation_is_deterministic ... ok
+test tests::comparison_conditions_do_not_emit_redundant_equality_parentheses ... ok
+test tests::aggregate_parameters_and_returns_lower_by_value ... ok
+test tests::allocation_identities_are_nominal_and_not_textual_hashes ... ok
+test tests::cumulative_function_storage_has_a_controlled_backend_limit ... ok
+test tests::checked_heap_indexing_lowers_to_the_registry_helper ... ok
+test tests::entry_point_arguments_are_rejected_not_discarded ... ok
+test tests::arrays_and_structures_lower_to_c17_declarators_and_checks ... ok
+test tests::function_storage_budget_is_test_configurable_and_checked ... ok
+test tests::control_flow_lowers_to_structured_c17 ... ok
+test tests::external_scalar_declarations_and_calls_lower_directly ... ok
+test tests::fixed_arrays_lower_to_wrapper_structs_for_value_semantics ... ok
+test tests::decimal_literals_use_binary32_suffix_and_double_uses_binary64 ... ok
+test tests::evaluation_order_is_materialized_left_to_right ... ok
+test tests::module_identity_normalization_rejects_escape_and_absolute_paths ... ok
+test tests::generated_c_is_ascii_even_for_french_and_emoji_sources ... ok
+test tests::every_pointer_dereference_emits_a_mandatory_null_guard ... ok
+test tests::generated_c_budget_fails_closed_without_returning_truncated_output ... ok
+test tests::named_initializers_and_aggregate_addresses_lower_explicitly ... ok
+test tests::output_budget_is_shared_across_functions_and_reports_the_limit ... ok
+test tests::hello_generates_c17_without_manual_headers ... ok
+test tests::pointer_assignment_checks_the_destination_before_rhs_side_effects ... ok
+test tests::primitive_mapping_matches_the_specification ... ok
+test tests::null_literals_and_comparisons_lower_to_standard_c17_null ... ok
+test tests::native_string_literals_preserve_question_marks_and_embedded_bytes ... ok
+test tests::generation_is_deterministic ... ok
+test tests::memory_module_runtime_is_emitted_once_and_only_when_imported ... ok
+test tests::math_selects_math_runtime_and_native_library ... ok
+test tests::memory_reallocation_lowers_pointer_and_count_once_in_order ... ok
+test tests::recursive_structures_emit_forward_typedefs_and_layout_assertions ... ok
+test tests::pointer_array_wrappers_emit_pointer_layout_assertions ... ok
+test tests::string_literals_preserve_utf8_and_embedded_nul ... ok
+test tests::simplified_loops_lower_to_checked_range_iteration ... ok
+test tests::unresolved_includes_are_rejected ... ok
+test tests::signed_minimum_literals_avoid_unsigned_unary_minus_in_c ... ok
+test tests::pointers_lower_to_typed_address_and_dereference ... ok
+test tests::storage_location_checks_precede_rhs_side_effects ... ok
+test tests::short_circuit_right_operand_is_lowered_inside_a_guard ... ok
+test tests::unreachable_source_statements_are_not_emitted ... ok
+test tests::user_controlled_paths_never_raw_text_in_generated_comments ... ok
+
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/ec-diagnostics/595a6c3441ea233c/out/ec_diagnostics-595a6c3441ea233c)
+
+running 12 tests
+test diagnostic::tests::diagnostics_track_error_severity ... ok
+test locale::tests::display_names_are_localized ... ok
+test diagnostic::tests::renders_notes_and_empty_spans ... ok
+test locale::tests::tags_round_trip ... ok
+test diagnostic::tests::renders_error_with_caret ... ok
+test source::tests::line_col_tracks_unicode_columns ... ok
+test source::tests::line_text_strips_crlf ... ok
+test diagnostic::tests::long_source_lines_are_truncated_without_losing_the_caret ... ok
+test source::tests::positions_past_the_end_are_clamped ... ok
+test span::tests::empty_span_is_a_point ... ok
+test diagnostic::tests::diagnostics_are_capped_to_prevent_floods ... ok
+test span::tests::merge_covers_both_spans ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ec-fslock/d07519d6f0a4d6de/out/ec_fslock-d07519d6f0a4d6de)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ec-lexer/43074791ee434f32/out/ec_lexer-43074791ee434f32)
+
+running 80 tests
+test keywords::tests::case_variants_are_detected_without_touching_identifiers ... ok
+test keywords::tests::integer_is_the_english_memory_type_name ... ok
+test keywords::tests::every_registry_entry_has_complete_metadata ... ok
+test keywords::tests::conversion_keywords_are_bilingual ... ok
+test keywords::tests::contextual_identities_resolve_to_exact_spellings ... ok
+test keywords::tests::display_and_file_write_are_distinct_keywords ... ok
+test keywords::tests::every_token_entry_has_both_spellings_with_identical_kind ... ok
+test keywords::tests::english_spellings_are_unique ... ok
+test keywords::tests::lookup_is_mode_specific_and_case_sensitive ... ok
+test keywords::tests::french_spellings_are_unique ... ok
+test keywords::tests::pending_and_deferred_vocabulary_is_not_tokenized ... ok
+test keywords::tests::every_keyword_variant_of_different_case_is_an_identifier ... ok
+test keywords::tests::prelude_functions_are_not_keywords ... ok
+test keywords::tests::registry_contains_43_token_keywords ... ok
+test keywords::tests::simplified_loop_keywords_are_reserved_and_case_sensitive ... ok
+test keywords::tests::textual_logical_operators_share_symbolic_token_kinds ... ok
+test keywords::tests::spelling_round_trips ... ok
+test lexer::tests::all_errors_are_reported ... ok
+test lexer::tests::bom_is_ignored ... ok
+test lexer::tests::character_literals_are_decoded ... ok
+test lexer::tests::comments_are_skipped ... ok
+test lexer::tests::comments_only_file_reports_missing_directive ... ok
+test lexer::tests::crlf_error_positions_are_correct ... ok
+test lexer::tests::crlf_sources_are_supported ... ok
+test lexer::tests::decode_source_accepts_valid_utf8 ... ok
+test lexer::tests::cross_mode_keywords_are_identifiers ... ok
+test lexer::tests::decode_source_rejects_invalid_utf8_with_localized_message ... ok
+test lexer::tests::detects_language_modes ... ok
+test lexer::tests::display_and_file_write_keywords_are_distinct ... ok
+test lexer::tests::duplicate_language_directive_is_rejected ... ok
+test lexer::tests::empty_character_literal_is_reported ... ok
+test lexer::tests::empty_file_reports_missing_directive ... ok
+test lexer::tests::empty_include_path_is_reported ... ok
+test lexer::tests::english_sources_get_english_diagnostics ... ok
+test lexer::tests::equivalent_errors_keep_identical_spans ... ok
+test lexer::tests::escape_at_end_of_file_in_character_literal_is_reported ... ok
+test lexer::tests::escape_at_end_of_file_is_reported ... ok
+test lexer::tests::explicit_locale_applies_when_directive_is_missing ... ok
+test lexer::tests::french_sources_get_french_diagnostics ... ok
+test lexer::tests::huge_integer_literal_is_one_token ... ok
+test lexer::tests::include_directive_is_bilingual ... ok
+test lexer::tests::include_path_is_trimmed ... ok
+test lexer::tests::identifiers_accept_unicode_letters ... ok
+test lexer::tests::include_with_wrong_mode_keyword_is_reported ... ok
+test lexer::tests::include_without_angle_brackets_is_reported ... ok
+test lexer::tests::keyword_case_and_accents_are_significant ... ok
+test lexer::tests::lexes_english_reference_program ... ok
+test lexer::tests::malformed_directive_without_tag_is_reported ... ok
+test lexer::tests::malformed_directive_word_is_reported ... ok
+test lexer::tests::misplaced_directive_is_rejected ... ok
+test lexer::tests::lexes_french_reference_program ... ok
+test lexer::tests::missing_directive_reports_error_and_falls_back_to_english ... ok
+test lexer::tests::missing_semicolon_is_reported_and_mode_is_kept ... ok
+test lexer::tests::multi_character_literal_is_reported ... ok
+test lexer::tests::nested_pointer_closers_lex_as_shift_right ... ok
+test lexer::tests::numbers_are_classified ... ok
+test lexer::tests::quoted_project_imports_are_lexed_with_spaces_and_unicode ... ok
+test lexer::tests::string_escapes_are_decoded ... ok
+test lexer::tests::token_spans_track_positions ... ok
+test lexer::tests::reference_programs_have_identical_token_kinds_after_directive ... ok
+test lexer::tests::null_spellings_are_exact_and_case_sensitive ... ok
+test lexer::tests::unexpected_characters_are_reported_with_spans ... ok
+test lexer::tests::unicode_error_positions_are_character_based ... ok
+test lexer::tests::unknown_escape_is_reported_but_literal_is_kept ... ok
+test lexer::tests::unknown_escape_renders_localized_suggestion ... ok
+test lexer::tests::unsupported_language_tag_is_rejected ... ok
+test lexer::tests::unsupported_tag_uses_explicit_locale ... ok
+test lexer::tests::unterminated_block_comment_is_reported ... ok
+test lexer::tests::unterminated_character_literal_is_reported ... ok
+test lexer::tests::unterminated_include_at_end_of_file_is_reported ... ok
+test lexer::tests::unterminated_include_path_is_reported ... ok
+test lexer::tests::hostile_inputs_do_not_panic ... ok
+test lexer::tests::unterminated_string_at_end_of_file_is_reported ... ok
+test lexer::tests::unterminated_string_at_end_of_line_is_reported ... ok
+test messages::tests::codes_are_language_independent ... ok
+test messages::tests::include_errors_name_the_mode_specific_keyword ... ok
+test messages::tests::missing_directive_is_localized_with_suggestion ... ok
+test messages::tests::unknown_escape_lists_supported_sequences ... ok
+test messages::tests::unsupported_tag_is_localized ... ok
+test lexer::tests::token_limit_is_reported_without_unbounded_growth ... ok
+
+test result: ok. 80 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+     Running tests/bilingual_parity.rs (target/debug/build/ec-lexer/80d9080f4aeab58f/out/bilingual_parity-80d9080f4aeab58f)
+
+running 5 tests
+test header_free_hello_fixtures_have_identical_token_kinds ... ok
+test pointer_fixtures_have_identical_token_kinds ... ok
+test include_directive_paths_match_across_modes ... ok
+test hello_fixtures_have_identical_token_kinds ... ok
+test control_flow_fixtures_have_identical_token_kinds ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ec-parser/986256158e071498/out/ec_parser-986256158e071498)
+
+running 52 tests
+test messages::tests::expected_messages_are_localized ... ok
+test messages::tests::describe_token_labels_identifiers_and_eof ... ok
+test messages::tests::codes_are_stable ... ok
+test messages::tests::describe_token_uses_mode_spelling_for_keywords ... ok
+test messages::tests::unsupported_messages_are_localized ... ok
+test parser::robustness_tests::invalid_assignment_targets_are_rejected ... ok
+test parser::robustness_tests::aggregate_declarations_accept_default_initialization ... ok
+test parser::robustness_tests::aggregate_parameters_returns_and_named_initializers_parse ... ok
+test parser::do019_parser_tests::file_reading_calls_parse_in_both_modes ... ok
+test parser::header_prototypes_and_quoted_imports_parse ... ok
+test parser::robustness_tests::malformed_control_flow_reports_diagnostics_without_panicking ... ok
+test parser::robustness_tests::structures_arrays_and_member_access_parse ... ok
+test parser::tests::contextual_loop_words_remain_identifiers_outside_headers ... ok
+test parser::tests::boolean_character_and_arithmetic_expressions_parse ... ok
+test parser::robustness_tests::typed_memory_calls_and_comparisons_parse_without_ambiguity ... ok
+test parser::tests::comparison_and_logical_precedence_is_canonical_and_bilingual ... ok
+test parser::tests::canonical_ast_has_expected_shape ... ok
+test parser::tests::cross_mode_keywords_are_not_silently_accepted ... ok
+test parser::tests::display_statements_accept_integers_and_strings ... ok
+test parser::tests::display_without_expression_is_rejected ... ok
+test parser::tests::display_statements_have_bilingual_parity ... ok
+test parser::tests::deeply_nested_blocks_report_a_nesting_limit ... ok
+test parser::tests::external_declarations_parse_bilingually_with_aliases ... ok
+test parser::tests::control_flow_parses_in_both_modes ... ok
+test parser::tests::external_declarations_reject_bodies_and_invalid_abi_or_alias ... ok
+test parser::tests::float_literals_parse ... ok
+test parser::tests::file_writing_calls_parse_in_both_modes ... ok
+test parser::tests::function_calls_and_conversions_parse ... ok
+test parser::tests::missing_display_semicolon_is_reported_in_both_modes ... ok
+test parser::tests::missing_semicolon_reports_localized_expected_token ... ok
+test parser::tests::incorrect_keyword_capitalization_is_suggested_contextually ... ok
+test parser::tests::nested_display_statements_parse ... ok
+test parser::tests::keyword_like_identifiers_remain_case_sensitive_identifiers ... ok
+test parser::tests::nested_pointer_types_split_shift_right_tokens ... ok
+test parser::tests::null_literals_parse_and_share_one_canonical_node ... ok
+test parser::tests::ordinary_functions_and_array_parameters_parse ... ok
+test parser::tests::parentheses_are_preserved_in_canonical_form ... ok
+test parser::tests::deeply_nested_expressions_report_a_nesting_limit ... ok
+test parser::tests::parse_is_resilient_to_missing_directive_tokens ... ok
+test parser::tests::parser_recovers_and_parses_following_functions ... ok
+test parser::tests::top_level_declarations_are_rejected_explicitly ... ok
+test parser::tests::pointer_keyword_capitalization_is_preserved ... ok
+test parser::tests::unsupported_bitwise_operators_are_rejected ... ok
+test parser::tests::void_entry_point_forms_are_equivalent ... ok
+test parser::tests::reference_programs_have_identical_canonical_ast ... ok
+test parser::tests::simplified_loops_parse_in_both_languages ... ok
+test parser::robustness_tests::deeply_nested_control_flow_hits_the_nesting_guard ... ok
+test parser::tests::simplified_loop_header_diagnostics_are_localized ... ok
+test parser::robustness_tests::large_statement_lists_parse_without_error ... ok
+test parser::tests::large_shallow_programs_parse_without_nesting_issues ... ok
+test parser::robustness_tests::pathological_expression_and_initializer_sizes_are_diagnosed ... ok
+test parser::robustness_tests::oversized_parameter_and_field_lists_are_rejected_before_ast_growth ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/bilingual_parity.rs (target/debug/build/ec-parser/7c927aaf13da5591/out/bilingual_parity-7c927aaf13da5591)
+
+running 9 tests
+test header_free_hello_has_no_include_and_identical_ast ... ok
+test simplified_loop_fixtures_have_identical_ast ... ok
+test invalid_pairs_have_equivalent_diagnostics ... ok
+test pointer_fixtures_have_identical_ast ... ok
+test aggregate_abi_fixtures_have_identical_ast ... ok
+test feature_fixtures_have_identical_ast ... ok
+test hello_fixtures_have_identical_ast ... ok
+test control_flow_fixtures_have_identical_ast ... ok
+test aggregate_fixtures_have_identical_ast ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ec-semantic/3386c92d905422f0/out/ec_semantic-3386c92d905422f0)
+
+running 205 tests
+test messages::tests::codes_and_severities_are_stable ... ok
+test prelude::tests::language_mode_contract_is_checked_elsewhere ... ok
+test module_messages::tests::paths_and_identifiers_are_not_translated ... ok
+test messages::tests::messages_are_localized ... ok
+test messages::tests::entry_point_messages_are_localized ... ok
+test module_messages::tests::module_diagnostics_are_bilingual_and_codes_are_stable ... ok
+test symbols::tests::unknown_names_are_not_resolved ... ok
+test symbols::tests::lookup_walks_parent_scopes_and_shadowing_is_per_scope ... ok
+test symbols::tests::duplicate_declarations_are_rejected_per_scope ... ok
+test symbols::tests::declarations_receive_stable_ids ... ok
+test prelude::tests::metadata_return_mismatch_is_rejected ... ok
+test prelude::tests::missing_implementation_is_rejected ... ok
+test prelude::tests::parameter_count_mismatch_is_rejected ... ok
+test prelude::tests::metadata_type_mismatch_is_rejected ... ok
+test prelude::tests::bundled_prelude_metadata_matches_source ... ok
+test prelude::tests::duplicate_canonical_and_keyword_collisions_are_rejected ... ok
+test tests::a_definition_cannot_read_the_variable_being_defined ... ok
+test tests::a_structure_may_use_a_keyword_capitalization_variant_as_its_name ... ok
+test tests::aggregate_diagnostics_are_bilingual ... ok
+test tests::aggregate_pointer_provenance_accepts_caller_and_heap_backed_references ... ok
+test tests::allocation_result_nullness_is_uncertain ... ok
+test tests::an_initializer_can_read_an_outer_shadowed_variable ... ok
+test tests::aggregate_parameters_returns_array_copy_and_named_initializers_type_check ... ok
+test tests::aggregate_pointer_arguments_can_invalidate_indexed_destinations ... ok
+test tests::addressability_validation_rejects_non_storage_targets ... ok
+test tests::aggregate_pointer_provenance_crosses_by_value_function_boundaries ... ok
+test tests::arithmetic_precedence_is_represented_in_hir ... ok
+test tests::advanced_file_operations_type_check_in_both_languages ... ok
+test tests::aggregate_pointer_provenance_rejects_known_local_escapes ... ok
+test tests::aggregate_declarations_reject_invalid_shapes_and_initializers ... ok
+test tests::aggregate_fields_and_elements_are_addressable_with_lifetime_checks ... ok
+test tests::arrays_and_structures_have_typed_hir_and_default_initialization ... ok
+test tests::bilingual_prelude_names_share_one_canonical_symbol ... ok
+test tests::block_scope_lifetime_expiration_is_rejected_for_pointer_parameters ... ok
+test tests::branch_and_loop_scopes_are_lexical ... ok
+test tests::break_and_continue_require_an_enclosing_loop ... ok
+test tests::break_continue_and_nested_loop_states_are_merged_conservatively ... ok
+test tests::collection_arity_and_argument_types_are_stable ... ok
+test tests::character_conversions_validate_scalar_values ... ok
+test tests::collection_operations_are_language_mode_and_import_scoped ... ok
+test tests::comparison_semantics_cover_numeric_boolean_and_character_operands ... ok
+test tests::contextual_literal_retry_does_not_duplicate_diagnostics ... ok
+test tests::conditional_pointer_provenance_merges_reachable_branches ... ok
+test tests::collection_range_diagnostic_is_bilingual ... ok
+test tests::constant_overflow_is_rejected ... ok
+test tests::cross_module_collection_effects_reach_indexed_assignment ... ok
+test tests::console_input_type_checks_in_both_languages_and_requires_modules ... ok
+test tests::default_integer_literal_outside_integer_is_rejected ... ok
+test tests::conditions_and_logical_operators_require_boolean_values ... ok
+test tests::cross_module_effects_are_not_assumed_pure ... ok
+test tests::collection_mutation_matrix_rejects_unsafe_indexed_destinations ... ok
+test tests::definite_return_analysis_handles_branches_and_conservative_loops ... ok
+test tests::division_and_remainder_by_zero_are_rejected ... ok
+test tests::do_while_definite_return_is_rejected_when_break_can_escape ... ok
+test tests::duplicate_entry_points_are_rejected ... ok
+test tests::display_expression_types_are_checked ... ok
+test tests::descriptor_pointers_cannot_escape_through_returns_fields_or_indirection ... ok
+test tests::diamond_public_structure_imports_share_one_identity ... ok
+test tests::duplicate_declarations_and_nested_shadowing_follow_adr_020 ... ok
+test tests::dynamic_array_program_has_restricted_typed_hir ... ok
+test tests::canonical_identity_boundaries_and_contract_types_are_validated ... ok
+test tests::dynamic_array_operations_require_mutable_descriptor_access ... ok
+test tests::dynamic_array_rejects_generic_non_collection_types ... ok
+test tests::dynamic_array_mixed_language_types_share_canonical_identity ... ok
+test tests::dynamic_array_rejects_nonzero_initial_capacity ... ok
+test tests::dynamic_array_descriptor_pointers_cross_module_boundaries ... ok
+test tests::dynamic_array_rejects_unsafe_element_types_and_element_addresses ... ok
+test tests::dynamic_array_requires_an_explicit_collection_import ... ok
+test tests::dynamic_arrays_support_supported_struct_and_string_elements ... ok
+test tests::analysis_is_deterministic_on_large_programs ... ok
+test tests::dynamic_string_operations_type_check_in_both_languages ... ok
+test tests::else_if_and_nested_conditions_merge_pointer_provenance ... ok
+test tests::dynamic_string_ownership_lifetime_and_query_rules_are_enforced ... ok
+test tests::dynamic_array_rejects_descriptor_copies_and_by_value_signatures ... ok
+test tests::dynamic_text_sources_are_accepted_in_both_writing_paths ... ok
+test tests::explicit_conversion_context_types_boundary_literals_without_changing_codes ... ok
+test tests::explicit_diagnostic_locale_is_respected ... ok
+test tests::entry_point_forms_and_signatures_are_validated ... ok
+test tests::explicit_conversions_validate_constants_and_types ... ok
+test tests::extended_memory_names_are_not_global_keywords ... ok
+test tests::explicit_loop_counters_accept_every_integer_type ... ok
+test tests::field_names_remain_case_sensitive ... ok
+test tests::extended_memory_arity_null_and_type_contracts_are_stable ... ok
+test tests::duplicate_metadata_fields_are_rejected_even_when_values_match ... ok
+test tests::extended_memory_operations_type_check_and_lower ... ok
+test tests::extended_memory_supports_strings_and_pointer_free_structures ... ok
+test tests::every_required_export_field_must_be_explicit ... ok
+test tests::file_module_import_and_bilingual_write_calls_type_check ... ok
+test tests::file_output_pointer_parentheses_do_not_bypass_restrictions ... ok
+test tests::file_constants_are_read_only_and_status_comparison_is_typed ... ok
+test tests::file_read_and_end_require_approved_arguments ... ok
+test tests::float_to_integer_conversion_truncates_finite_values ... ok
+test tests::extended_memory_operations_reject_invalid_pointer_and_range_shapes ... ok
+test tests::floating_literal_overflow_is_rejected ... ok
+test tests::float_to_integer_conversion_rejects_non_finite_values ... ok
+test tests::floating_point_remainder_is_rejected ... ok
+test tests::floating_special_values_follow_ieee_contract ... ok
+test tests::floating_point_types_and_operations_type_check ... ok
+test tests::fixed_pointer_arrays_require_explicit_initialization_and_copy_shallowly ... ok
+test tests::function_calls_type_check_and_resolve ... ok
+test tests::forward_and_recursive_function_resolution_works ... ok
+test tests::function_call_errors_are_reported ... ok
+test tests::header_and_implementation_cannot_redeclare_the_same_structure ... ok
+test tests::header_declarations_cannot_refer_to_implementation_only_structures ... ok
+test tests::implicit_float_narrowing_is_rejected ... ok
+test tests::implicit_narrowing_is_rejected ... ok
+test tests::float_to_integer_boundaries_are_checked_mathematically ... ok
+test tests::identifiers_functions_structures_and_fields_are_case_sensitive ... ok
+test tests::function_examples_type_check ... ok
+test tests::file_resource_ownership_and_lifetime_are_restricted ... ok
+test tests::integer_to_decimal_requires_explicit_conversion ... ok
+test tests::file_reading_type_checks_in_both_languages_and_requires_modules ... ok
+test tests::invalid_arithmetic_operands_are_rejected ... ok
+test tests::heap_pointer_indexing_is_distinct_and_requires_memory_module ... ok
+test tests::keyword_like_identifiers_are_not_rejected_by_semantics ... ok
+test tests::integer_boundaries_accept_exact_limits ... ok
+test tests::local_declarations_shadow_prelude_names ... ok
+test tests::indexed_collection_assignment_rejects_descriptor_mutating_rhs ... ok
+test tests::later_arguments_cannot_invalidate_earlier_pointer_arguments ... ok
+test tests::literal_operand_type_is_independent_of_source_order ... ok
+test tests::index_and_reallocation_count_expressions_cannot_invalidate_captured_pointers ... ok
+test tests::memory_allocation_accepts_every_integer_count_type ... ok
+test tests::missing_entry_point_is_allowed_for_check_and_library_sources ... ok
+test tests::minimum_integer_literals_fold_correctly ... ok
+test tests::loop_provenance_uses_execution_order_and_reaches_a_fixed_point ... ok
+test tests::mixed_width_arithmetic_types_and_operand_order_are_consistent ... ok
+test tests::mixed_language_public_structures_keep_user_names ... ok
+test tests::nested_aggregate_members_and_indexes_are_checked ... ok
+test tests::memory_release_and_reallocation_type_check ... ok
+test tests::authoritative_elib_metadata_validates_and_matches_generated_contracts ... ok
+test tests::nested_parenthesized_output_forwarding_is_equivalent ... ok
+test tests::nested_pointer_assignment_updates_alias_provenance ... ok
+test tests::named_structure_initializers_validate_fields ... ok
+test tests::null_case_variants_get_a_case_sensitive_suggestion ... ok
+test tests::mathematical_operations_type_check_bilingually_and_restrict_dispatch ... ok
+test tests::null_checks_refine_short_circuit_and_branch_paths ... ok
+test tests::null_crosses_typed_function_arguments_and_returns ... ok
+test tests::memory_module_resolves_bilingually_and_requires_import ... ok
+test tests::native_external_declarations_validate_scalar_abi_bilingually ... ok
+test tests::null_pointers_are_contextually_typed_across_assignments_and_comparisons ... ok
+test tests::non_numeric_arithmetic_is_rejected_in_both_modes ... ok
+test tests::ordinary_integer_division_and_remainder_type_check ... ok
+test tests::null_dereferences_that_are_statically_established_are_rejected ... ok
+test tests::nullness_refinement_is_invalidated_across_calls_and_merges_reachable_paths ... ok
+test tests::opposite_language_prelude_names_are_not_exposed ... ok
+test tests::nullness_ignores_unreachable_control_flow ... ok
+test tests::pointer_conversions_are_rejected ... ok
+test tests::partial_pointer_aggregate_updates_preserve_local_address_summaries ... ok
+test tests::null_rejects_non_pointer_contexts_and_unsupported_operations ... ok
+test tests::pointer_field_access_assignment_and_address_are_typed ... ok
+test tests::official_arithmetic_examples_type_check ... ok
+test tests::out_of_range_integer_literals_are_rejected ... ok
+test tests::pointer_provenance_allows_caller_owned_pointers ... ok
+test tests::pointer_operations_and_types_are_checked ... ok
+test tests::pointer_field_initialization_is_explicit_and_typed ... ok
+test tests::pointer_provenance_rejects_local_address_aliases_and_outer_scope_storage ... ok
+test tests::pointer_arrays_reject_known_local_address_escapes ... ok
+test tests::pointer_provenance_is_conservatively_merged_across_branches_and_loops ... ok
+test tests::prelude_functions_are_available_in_both_modes ... ok
+test tests::primitive_symbols_get_canonical_type_ids ... ok
+test tests::private_implementation_structures_are_not_imported ... ok
+test tests::excessive_structure_nesting_is_rejected_by_layout_analysis ... ok
+test tests::malformed_elib_metadata_is_rejected ... ok
+test tests::project_modules_link_declarations_definitions_and_cross_module_calls ... ok
+test tests::prelude_source_is_parseable_and_semantically_valid ... ok
+test tests::project_module_ambiguity_multiple_entries_and_header_restrictions ... ok
+test tests::public_header_signatures_require_header_dependencies ... ok
+test tests::primitive_type_examples_are_valid_in_both_languages ... ok
+test tests::pointer_target_mutation_through_calls_preserves_escape_rejection ... ok
+test tests::project_modules_support_mixed_languages_and_missing_dependencies ... ok
+test tests::recursive_effects_reach_a_fixed_point ... ok
+test tests::pointer_provenance_uses_simulated_branch_and_loop_states ... ok
+test tests::project_module_diagnostics_cover_compatibility_visibility_and_cycles ... ok
+test tests::public_structures_share_canonical_identity_across_modules ... ok
+test tests::pure_calls_without_pointer_arguments_remain_accepted ... ok
+test tests::semantic_messages_use_the_explicit_fallback_locale_when_needed ... ok
+test tests::recursive_value_layouts_and_forward_by_value_references_are_rejected ... ok
+test tests::return_statements_are_validated ... ok
+test tests::returning_a_local_address_is_rejected ... ok
+test tests::recursive_structure_diagnostics_are_localized ... ok
+test tests::signed_minimum_remainder_by_negative_one_is_rejected ... ok
+test tests::safe_collection_evaluation_patterns_remain_accepted ... ok
+test tests::simplified_loop_automatic_counter_binds_bilingually ... ok
+test tests::recursive_pointer_structures_resolve_with_nominal_layouts ... ok
+test tests::metadata_runtime_and_shape_consistency_is_enforced ... ok
+test tests::simplified_loop_counters_are_scoped_and_shadow_outer_bindings ... ok
+test tests::same_named_public_structures_remain_distinct_nominals ... ok
+test tests::simplified_loop_definite_returns_remain_conservative ... ok
+test tests::simplified_loop_pointer_provenance_handles_nesting ... ok
+test tests::strings_and_characters_preserve_values ... ok
+test tests::unknown_type_case_variants_get_a_suggestion ... ok
+test tests::type_errors_are_localized_and_consistent_across_languages ... ok
+test tests::simplified_loop_counter_types_and_steps_are_validated ... ok
+test tests::unreachable_source_is_analyzed_but_warned ... ok
+test tests::unresolved_includes_are_warnings_not_errors ... ok
+test tests::void_variables_are_rejected ... ok
+test tests::simplified_loop_pointer_provenance_is_conservative ... ok
+test tests::uncertain_call_mutation_defers_release_validation_to_the_registry ... ok
+test tests::transitive_heap_effects_apply_without_pointer_arguments ... ok
+test tests::semantic_expression_depth_has_a_controlled_limit ... ok
+test tests::widening_conversions_are_implicit ... ok
+test tests::typed_memory_calls_validate_types_counts_and_arity ... ok
+test tests::structure_declarations_and_members_are_validated ... ok
+test tests::writable_output_parameter_reassignment_and_escape_are_rejected ... ok
+test tests::writable_output_pointer_provenance_is_enforced ... ok
+
+test result: ok. 205 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/build/ec-types/db583b4925a4826c/out/ec_types-db583b4925a4826c)
+
+running 10 tests
+test tests::pointer_and_string_layout_does_not_depend_on_host_pointer_width ... ok
+test tests::authoritative_native_layout_matches_the_approved_abi ... ok
+test tests::numeric_categories_are_classified ... ok
+test tests::pointers_are_interned_structurally ... ok
+test tests::signatures_hold_semantic_types ... ok
+test tests::primitive_ids_are_canonical ... ok
+test tests::native_layout_accounts_for_padding_and_nesting ... ok
+test tests::integer_ranges_are_fixed ... ok
+test tests::runtime_identities_are_exact_and_nominal ... ok
+test tests::runtime_identity_does_not_expand_recursive_or_deep_types ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_ast
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_codegen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_diagnostics
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_fslock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_lexer
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_parser
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_semantic
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ec_types
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+# finished 2026-12-29T18:08:07Z duration=120s exit=0

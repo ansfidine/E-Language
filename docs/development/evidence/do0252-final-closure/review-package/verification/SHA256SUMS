@@ -1,0 +1,24 @@
+# DO025.2 final closure — SHA-256 of the engineering report and all retained evidence
+# Generated 2026-12-29T18:13:00Z at HEAD 57c489ff6d8dd98120cd7f0f385ad8bf89831c16
+# Verify with: shasum -a 256 -c docs/development/evidence/do0252-final-closure/SHA256SUMS
+266615e323320715afc372be3c9c2026a6b4defee6a8065fa1991444ae0e654f  docs/development/evidence/do0252-final-closure/00-environment.log
+13e0fe9f4d9deb08e53de172f4dd8460c40a82933d213a5b4234001f0fcac2b2  docs/development/evidence/do0252-final-closure/01-fmt.log
+02370773e9e585a32b4a23a9be3e3b7e60bc1f0dbb2abd6ea3ed514381efd23d  docs/development/evidence/do0252-final-closure/02-clippy.log
+b7a5b11cb26d32e22db32f21003d9cae4460d054b902fa26dcd5c607c67948cc  docs/development/evidence/do0252-final-closure/02b-clippy-test-support.log
+83d0dc9c5d626817832b2a1316595e0dff2f9a3e3dea923cf643077f772dbf9f  docs/development/evidence/do0252-final-closure/03-test-ordinary.log
+4c22a1a880f45f2080791ac243ff1cf61e31d8ef35e46d6e84c3e09375152752  docs/development/evidence/do0252-final-closure/03b-test-ordinary-native-required.log
+79dc8b8ab5898cecd25283f7ac905f27f06fc644ad28b80ce8b599e82a7e9d41  docs/development/evidence/do0252-final-closure/04-test-support.log
+d50052b0937e34e1d9f80bc48c582dcd0935088da713b462384fde59967e0e79  docs/development/evidence/do0252-final-closure/04b-test-support-native-required.log
+7d9b26d178c208530fafc9aad757f6c52c5208359f91c687cae2e69b9a17f02e  docs/development/evidence/do0252-final-closure/05-build.log
+9670983c89a62be5c40ab4e6fa31936ab06236eda16a351e2c584cc67b8854d5  docs/development/evidence/do0252-final-closure/05b-build-release.log
+7b0fd726bb714f39f234e6b5e9858efc09c54bc846b1442c77a3c39f60188c7f  docs/development/evidence/do0252-final-closure/06-sanitizers.log
+2800233e3ee4691f8e15ee036290633ebdf39e3a4f701459b01faeb1a453e3f8  docs/development/evidence/do0252-final-closure/07-c17-strict.log
+51d78c7d5a1f7adef03fbeedcac582e3759fe65ebc4c1b76092a26ebeb622d69  docs/development/evidence/do0252-final-closure/08-publication-safety.log
+6a0bd196f0752aad61efc78221ef350019464e9d008a66d4d5ea787467c84667  docs/development/evidence/do0252-final-closure/09-separate-compilation.log
+fc9633018e264b88191d8ff2c2111e80925dba55a93acc4c89ca6fa7337492a0  docs/development/evidence/do0252-final-closure/10-before-fix-c01.log
+611201b0d96738d31f31cacf93a2c0c83305c1d83f7fe376f50ad052a0cf1671  docs/development/evidence/do0252-final-closure/11-before-fix-c01-interruption.log
+599ff80ec6cb34c5dbbf0e35d1b282c85016d6c793c47f646abc3ee18c6504d2  docs/development/evidence/do0252-final-closure/gates.tsv
+4f6d6ccc00fc97c5f77b1b67b3081c9aa045c541adf1c46ca98f653549269122  docs/development/evidence/do0252-final-closure/run-gates.sh
+d9911208b26c0687172bdc51c98b53d3c1c29183577a121224a522962b3dbb84  docs/development/DO0252_FINAL_CLOSURE_REPORT.md
+30a0827a43b7a41cda5558cf4d13df5eddea19a02c2dc663408ca703026e21c7  docs/development/DO0252_FINAL_CLOSURE_TRACEABILITY.md
+065da4537f651196fe24fc9aef382f8b7c941337de1387249e6b057b1cb813b8  E Language Report/E-Language-Technical-Report-DO025.2-Final-Closure.pdf

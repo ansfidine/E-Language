@@ -1,0 +1,156 @@
+class	status	bytes	sha256	path
+phase2-modified	M	117845	c3d968181131aa55baeb209e8adcd4c27abb545408ffc0882504e116c227d3ec	compiler/cli/src/driver.rs
+phase2-modified	M	40825	39618d6d383624efbbd90cdbe9bf5a922e93f07b3f84cd975b7021f9d7277977	compiler/cli/tests/separate_compilation.rs
+phase2-modified	M	8706	006e796fa0998b137dd7f917d276a3b52ff372a6a1fe21b2ba02034bd321594c	compiler/fslock/src/lib.rs
+phase2-modified	M	25598	7ed80501296ca97a2686cc7af7cda230c21d3bea45eac07b04d5f6e49decf4d2	scripts/sanitizers.sh
+pre-existing-untracked	??	5827	77788dc95d4d214e15bade32fa0b003b1c7054e539bc326ce75f683998aed8da	E Language Promo/CAPTIONS.md
+pre-existing-untracked	??	213643	c8943e1c344765ad50058d319273bd7f620b367b6a3d8f7eb1594940c306e9c4	E Language Promo/elanguage-join-1080x1080.png
+pre-existing-untracked	??	299540	7b0261a9c5bf6daa0e079840f8d6f8b2fb33cc022b652d77c2449e642ff3668c	E Language Promo/elanguage-join-1080x1920.png
+pre-existing-untracked	??	213471	98430ae17c01f09e0189af7c5a5498871d838cd41d5dbda1588b4340c1bc3062	E Language Promo/elanguage-join-fr-1080x1080.png
+pre-existing-untracked	??	7826	bde1f0af781482c32660f49ac9a9ffc99b4d59ee4eaf506cf0f807c69226a949	E Language Promo/post-square-fr.html
+pre-existing-untracked	??	7854	a4167e5af7be16f582a8e7604e297cb807a7f6ed1d0d2b297eba9439bda7db60	E Language Promo/post-square.html
+pre-existing-untracked	??	7706	9766caafcf7933fddd9ed26c0f9446747e14e54b1f1bb15dbeb3f568b0d9d61e	E Language Promo/post-story.html
+pre-existing-untracked	??	18216	14bca278b6a83a6aa7994852617e90cf913fa8d3d3b51d9c5e62b354f5874ec8	E Language Report/DO012_Technical_Report.md
+pre-existing-untracked	??	11756	f7ecf1acb857d39a44b2c5ad895ec6ffc1ed17556caccf7f33ee2b00fbb288b5	E Language Report/E-Language-Technical-Report-DO002.md
+pre-existing-untracked	??	20444	95bffc76badd92481c14bac5a61bb849c91f31a13e15c6b236eb37e4aecbd0dc	E Language Report/E-Language-Technical-Report-DO003.md
+pre-existing-untracked	??	16743	3df7d95165cbb45b224523982ba78b3ffe9ec8551e3ccb21342132797fc06227	E Language Report/E-Language-Technical-Report-DO004.md
+pre-existing-untracked	??	16569	0184cb0f5190a8b7e5b6d220b7f067871c53424a8535fc2825c3729fad61510a	E Language Report/E-Language-Technical-Report-DO005.md
+pre-existing-untracked	??	27812	3f88bde0065b8c449622f90471a914aec07ebc84b5c5d7a7f749d05894d341e0	E Language Report/E-Language-Technical-Report-DO006.md
+pre-existing-untracked	??	21699	3fa036858d6fb4fdf75232d30514dc917f4493938572ba28d513151dc91da2c0	E Language Report/E-Language-Technical-Report-DO007.md
+pre-existing-untracked	??	25573	91af6a52052d28b2471a88d2dddc6d047e84f42c8ac6be758a8184fb8d382ab4	E Language Report/E-Language-Technical-Report-DO008.md
+pre-existing-untracked	??	24087	8872b3b19140d9939d8f14bdfb54db9ae57fe9e113aacd40b5fade0c03b07d3d	E Language Report/E-Language-Technical-Report-DO009.md
+pre-existing-untracked	??	21111	c0e247a8407baf4474b37b127b4e4ab47564704ba0fff68fa94f6d9cdca48aaa	E Language Report/E-Language-Technical-Report-DO010.md
+pre-existing-untracked	??	16118	1c734757eb1c2b86ee2d7fe1d81f37fce668d7584fbbb648b89d59c577a0998a	E Language Report/E-Language-Technical-Report-DO011.md
+pre-existing-untracked	??	22604	25047ae3ffaff95070c92210b8256f3add45a4035dcc4f4acd9d39a1dba438e4	E Language Report/E-Language-Technical-Report-DO013.md
+pre-existing-untracked	??	31885	160d1b624feae9cd67b17494e0ca13ffe607263b1b6da6371724dcfe60bc20ba	E Language Report/E-Language-Technical-Report-DO014.md
+pre-existing-untracked	??	29696	d79cf3f71ca29b2d3cec1f317a34ef4af52b85cca8defa0d5e6f7b8b1035ee98	E Language Report/E-Language-Technical-Report-DO015.md
+pre-existing-untracked	??	23554	5bfdf42f5945285f7c1542bdbd7097819e566a49874a53a22b18d700f8050323	E Language Report/E-Language-Technical-Report-DO016.md
+pre-existing-untracked	??	37732	1256edcaf425a51a80a925dbac3d187a9b0d04243f414621ced08dedc179094f	E Language Report/E-Language-Technical-Report-DO017.md
+pre-existing-untracked	??	22692	af3e1320e216b5df474c7313cfa86c669e8a7a3ec2940d258b0d3a79b5f9474b	E Language Report/E-Language-Technical-Report-DO018.md
+pre-existing-untracked	??	40737	cd22c939b2d5cb947b61ebcaf89c4ced4ab0f7efbfd9a93e339e085311349f83	E Language Report/E-Language-Technical-Report-DO019.md
+pre-existing-untracked	??	30030	43c10a2aa66a26a237da3b4d864c2c8eae01eae27e705a9e521f21f4aa77b639	E Language Report/E-Language-Technical-Report-DO020.md
+pre-existing-untracked	??	29956	095fbcab002d4e8ff40e67cf417062c211ec24f3556553e8887ab6a81485aa38	E Language Report/E-Language-Technical-Report-DO021.md
+pre-existing-untracked	??	39897	a033c41187ae40a0ed85d6207e68e7074260f574541184e7b4407a9eb9867759	E Language Report/E-Language-Technical-Report-DO022.md
+pre-existing-untracked	??	35123	da070d263f900e5a96023f05c06292c15952fe188ff77c78621e96e6cfff0d2a	E Language Report/E-Language-Technical-Report-DO023.md
+pre-existing-untracked	??	35847	511bf72ca1ba3543c8cb4e4d02b1305515358e8c00e300793c1a3f5bc4e23928	E Language Report/E-Language-Technical-Report-DO024.md
+pre-existing-untracked	??	329685	ff14006344a2d8bf817e9467fcb9ca31b992025d735a87c941de232be889fb82	E Language Report/E-Language-Technical-Report-DO025.1.pdf
+phase2-created	??	1343004	065da4537f651196fe24fc9aef382f8b7c941337de1387249e6b057b1cb813b8	E Language Report/E-Language-Technical-Report-DO025.2-Final-Closure.pdf
+pre-existing-untracked	??	308603	dd72bd17ca874f4cfd53d3e79a7bbbc7abf4bcab23da65c82b0b3601a7b3afc1	E Language Report/E-Language-Technical-Report-DO025.2.pdf
+pre-existing-untracked	??	23471	c9c5d2ee0cc54a748fee9facae75d52d24fe87be5b3f761f211d9adf14bda823	E Language Report/E-Language-Technical-Report-DO025.md
+pre-existing-untracked	??	395119	fd4a6b4ee8fbacf9e0256ad4419440a8179c5e5e45579de60ddf834d0a00662f	E Language Report/E-Language-Technical-Report-DO025.pdf
+pre-existing-untracked	??	898613	3e3a22a40b3c19a789192e9203a6cc4852579959891c9dc2b6189ae424a5e950	E Language Report/E-Language-Technical-Report-DevBridge-Phase01.pdf
+phase2-created	??	21878	435dc3ee066f6bfe663123d8d2dee923b17f905fbbe98141096bdf54e9ab8c95	compiler/cli/tests/publication_safety.rs
+pre-existing-untracked	??	135818	f4271e4abc68d9bf4ad5f128c9f83a0c6ee242a7c6d2adee2f8e1f4fb831983d	docs/development/ARCHITECTURE_DECISION_INDEX.md
+pre-existing-untracked	??	32335	e134651765259cbb0e077f42f9b0f644bafdf57d16e45ed715dcb4b17dd66efe	docs/development/CURRENT_PROJECT_BASELINE.md
+phase2-appended	??	41051	74dc12851c26c8c26c7affb7956cee426efb9fe141cdfc560347dba00299bf38	docs/development/DEVBRIDGE_PHASE01_TECHNICAL_REPORT.md
+handover	??	14157	ae5448d8cb7c2aac59321a456342512d2243cd701f1a6b0b5e645093c0a188cd	docs/development/DO0252_EVIDENCE_HANDOVER.md
+phase2-created	??	46766	d9911208b26c0687172bdc51c98b53d3c1c29183577a121224a522962b3dbb84	docs/development/DO0252_FINAL_CLOSURE_REPORT.md
+phase2-created	??	13439	30a0827a43b7a41cda5558cf4d13df5eddea19a02c2dc663408ca703026e21c7	docs/development/DO0252_FINAL_CLOSURE_TRACEABILITY.md
+pre-existing-untracked	??	33221	4415db60a2d9bb807514e548b031c503c20f0eb365ec1aea3fc4ded3c3c201be	docs/development/DO025_FINAL_CLOSURE_FINDINGS.md
+phase2-appended	??	75005	eb60c1d9fe47ddfbdde7f567783f99ebaba0dac26b6b499122c92c1441d2d4dd	docs/development/PHASE01_ARCHITECT_HANDOVER.md
+pre-existing-untracked	??	5492	cb953aa3f5e0d0204a878d8451644b9142fe54370683816a1a3157964aa58326	docs/development/PHASE01_EVIDENCE_DELIVERY.md
+pre-existing-untracked	??	21352	9ca472eb8f93a45495a98790b8fdf5d400e9364a6a6a0fe335cf102851b1848c	docs/development/PHASE01_REVIEW_RESPONSE.md
+pre-existing-untracked	??	85613	ebf30f2afc7447c4b9f3aa8353214bc94e0a32885cb5854db63aee1c97711481	docs/development/PROJECT_DEVELOPMENT_HISTORY.md
+pre-existing-untracked	??	6148	80ea3494071aa443b7e38a645afe2f1802365ab0cd2b15b75dd4ca4200ee8407	docs/development/PROPOSED_DOCUMENTATION_TEST_PARALLELISM.md
+pre-existing-untracked	??	2485	ff2ec2bcde5c40474e24a008995c6bd0e1715a900ad1c452ebbaa9ef01548eae	docs/development/evidence/ARCHIVE_INTEGRITY.md
+pre-existing-untracked	??	675927	24991c0ef403da05bcb7212ba910de75708d09fd08d3499869f2ea43d7a5a0aa	docs/development/evidence/DB-P01-001-Phase01-Evidence.zip
+pre-existing-untracked	??	98	c7e067c3af018b1c05bd45e86754af1e66667b36eab6ad5449ce0e3341713d79	docs/development/evidence/DB-P01-001-Phase01-Evidence.zip.sha256
+pre-existing-untracked	??	3152	caec0ddfbd07347f4c144bdb13dd76ec151eda2754bf3ca78234e24d0ad96a63	docs/development/evidence/devbridge-phase01/01-initial-state.md
+pre-existing-untracked	??	1084	8b5312907e47bab470dff4b0e6f5f57ea5ddb72f9ba6bc30326ff7a3d1fc0793	docs/development/evidence/devbridge-phase01/02-environment.md
+pre-existing-untracked	??	17731	1bd645a35d2e2ed73e641d3292cc6bdd2dc2d5a72e6d1c85338b552ea18b643a	docs/development/evidence/devbridge-phase01/03-historical-inventory.md
+pre-existing-untracked	??	12529	656c15e497d925d3ba675425da027a812661700ab6e18cc36cfa44aea68d12b6	docs/development/evidence/devbridge-phase01/04-test-count-reconciliation.md
+pre-existing-untracked	??	21	71e6a6bf5d3329502ebffa1c2197e0677bd6256947861603287548b7977e9b3c	docs/development/evidence/devbridge-phase01/05-verification/00-start.txt
+pre-existing-untracked	??	1389	d91932d1e9fe64a7ac5998b7d7eaa87348473b99e31a708b1f5ebf096e0d713a	docs/development/evidence/devbridge-phase01/05-verification/00-status.txt
+pre-existing-untracked	??	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	docs/development/evidence/devbridge-phase01/05-verification/01-fmt.log
+pre-existing-untracked	??	72	5a98124ec862935b7871f29f50e2f8500bb7f484065a46c249739acf8120ba21	docs/development/evidence/devbridge-phase01/05-verification/02-clippy.log
+pre-existing-untracked	??	909	5e9e96c6453e497e7e6af23b1c1f0693a3d4cf45e778ab0199dfa910b9fde525	docs/development/evidence/devbridge-phase01/05-verification/02b-clippy-forced.log
+pre-existing-untracked	??	169	88382487f83a4ab671a11850b3c44b8b628d77bbceb676be30dceb4ef2b477c2	docs/development/evidence/devbridge-phase01/05-verification/02c-clippy-semantic.log
+pre-existing-untracked	??	58167	7c34e53f90c1005da44e1ddd8822d60ea51875920b0483888b527a01095c1c59	docs/development/evidence/devbridge-phase01/05-verification/03-test-ordinary.log
+pre-existing-untracked	??	58784	7f5a6fda5882a5f08e16bf26f350a1b29adfb8c2ec8d6218c4d405d8937bedc0	docs/development/evidence/devbridge-phase01/05-verification/04-test-support.log
+pre-existing-untracked	??	72	a13905646e2aed93ec6ea9ed6ac91490a4e01f91af0215c3965279a910612149	docs/development/evidence/devbridge-phase01/05-verification/05-build.log
+pre-existing-untracked	??	4652	fb8a0d204791a59d85382c11fa6500ae9e3cea1ee03e08d607ac8d2aba4b2d11	docs/development/evidence/devbridge-phase01/05-verification/06-sanitizers.log
+pre-existing-untracked	??	1316	7eb332638d5713c313a6f4dfc4c15f24aebe9edfa6183cda161dd1bf20fdbce8	docs/development/evidence/devbridge-phase01/05-verification/07-docs-c17.log
+pre-existing-untracked	??	850	4aa09d689dd60e4e4db79585e05360eb18f10796cf316b385eaf22b6fd5cea99	docs/development/evidence/devbridge-phase01/05-verification/08-separate.log
+pre-existing-untracked	??	850	3ba7cb54294a2d14d328a990150b3f168d4bb7b01180abe86101667102b89216	docs/development/evidence/devbridge-phase01/05-verification/09-separate-env.log
+pre-existing-untracked	??	598	05744cb42a950b126ea07aa15fd8501f2908984f110da5b2162434d5d409fbef	docs/development/evidence/devbridge-phase01/05-verification/11-c01-probe.log
+pre-existing-untracked	??	1629	07bcf9e4c53344ff18c6ab7a1171fa65d9441ff6f559695d912502f72d8136e4	docs/development/evidence/devbridge-phase01/05-verification/11-c01-probe.sh
+pre-existing-untracked	??	1512	08ef1f3e4eb855d4b2c6b9f85a0193544b0b4a0e3b5685cf40cf310e5ab4d52b	docs/development/evidence/devbridge-phase01/05-verification/12-c03-probe.log
+pre-existing-untracked	??	3868	1ac79cb56ed025dd248389fac705ed924aba4b651b6ece96b072a6a2f7092a5a	docs/development/evidence/devbridge-phase01/05-verification/12-c03-probe.sh
+pre-existing-untracked	??	1336	995cc9cbb5a5a915b5239651d27a3a51aa2fe8108c4a18f15f984c97b4be532c	docs/development/evidence/devbridge-phase01/05-verification/COMMANDS.md
+pre-existing-untracked	??	46	cfd00a1615b82ab7c160002bdf84b7ff009ce8da119b4ec0385a7a382e09e7e3	docs/development/evidence/devbridge-phase01/05-verification/ci/artifacts-52446567596.json
+pre-existing-untracked	??	13698	dccd7c8dd71b7c483a5ee80d004d357be9161563ea68857a4d74e194cf088689	docs/development/evidence/devbridge-phase01/05-verification/ci/run-49069988113.json
+pre-existing-untracked	??	13802	351e6f8820b7fd723376a52c7a33f97a613d2ab7f479bae83ffcfc837c752e67	docs/development/evidence/devbridge-phase01/05-verification/ci/run-49155557083.json
+pre-existing-untracked	??	13710	4a4653b6fb937bbf6f57cd4ad4cb119323b3771ff5e60ef4d32bced1d12aa88b	docs/development/evidence/devbridge-phase01/05-verification/ci/run-52414531535.json
+pre-existing-untracked	??	13714	b2abf9b8660e8b4617ce3f2169524ec5e4cca13373d06bd124428b858a7678aa	docs/development/evidence/devbridge-phase01/05-verification/ci/run-52416716910.json
+pre-existing-untracked	??	13758	e3d74ad7845a901f33cc1235cad3c25f1ec769f9c3f19a41eb4f7526280c0e3c	docs/development/evidence/devbridge-phase01/05-verification/ci/run-52444825469.json
+pre-existing-untracked	??	13995	291d98e6ceacee922c13af0b0c5282683d02788a32e51c1b761f137fc58d1bb8	docs/development/evidence/devbridge-phase01/05-verification/ci/run-52445844226.json
+pre-existing-untracked	??	12534	70a99b82eeaf40938edf4b1570e8070e84f5fa2d54dda94f76cdf413ce65c780	docs/development/evidence/devbridge-phase01/05-verification/ci/run-52446567596-jobs.json
+pre-existing-untracked	??	36	10c62aee6b446a9ff707204b1e71728039ae263b0400df9ac2a8f4d923b8bb89	docs/development/evidence/devbridge-phase01/05-verification/correction/01-fmt.log
+pre-existing-untracked	??	195	67e441ffe6e52ae289e63f9ae95433b6fb901dc698aba88c232f436984c1abdb	docs/development/evidence/devbridge-phase01/05-verification/correction/02-clippy.log
+pre-existing-untracked	??	108	7264f683a2e9eaed0c86263e0c49061a10f8a7beac51067e3c54294a76144f5c	docs/development/evidence/devbridge-phase01/05-verification/correction/03-build.log
+pre-existing-untracked	??	1056	0c95df982d1f8023c66b018ba382fb2471f0e702316fafcbcb0fa345fbae9ec0	docs/development/evidence/devbridge-phase01/05-verification/correction/04-docs-sequential.log
+pre-existing-untracked	??	400	26210878b5b25a02274551c88bef33663af51094b5fbf007fdf1447fb66f5854	docs/development/evidence/devbridge-phase01/05-verification/correction/05-c17.log
+pre-existing-untracked	??	7066	83174c37255128c1fb319b7cf39f689f0c3c649566691b81f9e6e459744b96aa	docs/development/evidence/devbridge-phase01/06-final-state.md
+pre-existing-untracked	??	6299	242754725882696aab5b88bfbb3d48fb5d3a55f1989d059e27b54ebbe1afd0f7	docs/development/evidence/devbridge-phase01/07-report-integrity.md
+pre-existing-untracked	??	8758	31020c3d88a9a2b7c75bed07240f4d572994b4528a53bb04908e1fc5f6097261	docs/development/evidence/devbridge-phase01/08-quality-gate-evidence.md
+pre-existing-untracked	??	8252	8dd0191c360b3e40ee77e2e6a7a3f2de1acf6f820c78f808f26ed62a1248a259	docs/development/evidence/devbridge-phase01/09-test-inventory.md
+pre-existing-untracked	??	11178	2f251671b7cc03ab8737a94c81db5458518f1b0caf5dd10f2665721f4e8fc3e3	docs/development/evidence/devbridge-phase01/10-working-tree-preservation.md
+pre-existing-untracked	??	7075	c7813014f17a6e7ac654cc43dab7df5f896ca48fd65551539124f8b7a5d35437	docs/development/evidence/devbridge-phase01/11-documentation-test-parallelism.patch
+pre-existing-untracked	??	4041	ec1a9fc64a23585a4068c6a8fa3e011131b2b3deeb1686db3ae6a3ab30c97720	docs/development/evidence/devbridge-phase01/12-verification-timeout.md
+pre-existing-untracked	??	6768	5452c25db4cce2e87ca5aaca81137ab435b590185967391f5252df345c0fbce3	docs/development/evidence/devbridge-phase01/13-working-tree-integrity-correction.md
+pre-existing-untracked	??	3401	39211eceb5411d7c675193dd144c69ecededa62de0f4763b6dc9ab24fe143922	docs/development/evidence/devbridge-phase01/README.md
+pre-existing-untracked	??	4540	624bca17fea3e10a716ab8d84e742967572a9c3e574f574a81fdd4e0cb6beccf	docs/development/evidence/devbridge-phase01/SHA256SUMS
+pre-existing-untracked	??	139443	057e67bf50908117cf7c25cbd0ec47d60b4424f6bdcc43a31d5555c2818a7a3e	docs/development/evidence/devbridge-phase01/adr-metadata.json
+phase2-created	??	1043	266615e323320715afc372be3c9c2026a6b4defee6a8065fa1991444ae0e654f	docs/development/evidence/do0252-final-closure/00-environment.log
+phase2-created	??	111	13e0fe9f4d9deb08e53de172f4dd8460c40a82933d213a5b4234001f0fcac2b2	docs/development/evidence/do0252-final-closure/01-fmt.log
+phase2-created	??	297	02370773e9e585a32b4a23a9be3e3b7e60bc1f0dbb2abd6ea3ed514381efd23d	docs/development/evidence/do0252-final-closure/02-clippy.log
+phase2-created	??	328	b7a5b11cb26d32e22db32f21003d9cae4460d054b902fa26dcd5c607c67948cc	docs/development/evidence/do0252-final-closure/02b-clippy-test-support.log
+phase2-created	??	59029	83d0dc9c5d626817832b2a1316595e0dff2f9a3e3dea923cf643077f772dbf9f	docs/development/evidence/do0252-final-closure/03-test-ordinary.log
+phase2-created	??	58968	4c22a1a880f45f2080791ac243ff1cf61e31d8ef35e46d6e84c3e09375152752	docs/development/evidence/do0252-final-closure/03b-test-ordinary-native-required.log
+phase2-created	??	60428	79dc8b8ab5898cecd25283f7ac905f27f06fc644ad28b80ce8b599e82a7e9d41	docs/development/evidence/do0252-final-closure/04-test-support.log
+phase2-created	??	60464	d50052b0937e34e1d9f80bc48c582dcd0935088da713b462384fde59967e0e79	docs/development/evidence/do0252-final-closure/04b-test-support-native-required.log
+phase2-created	??	180	7d9b26d178c208530fafc9aad757f6c52c5208359f91c687cae2e69b9a17f02e	docs/development/evidence/do0252-final-closure/05-build.log
+phase2-created	??	267	9670983c89a62be5c40ab4e6fa31936ab06236eda16a351e2c584cc67b8854d5	docs/development/evidence/do0252-final-closure/05b-build-release.log
+phase2-created	??	16917	7b0fd726bb714f39f234e6b5e9858efc09c54bc846b1442c77a3c39f60188c7f	docs/development/evidence/do0252-final-closure/06-sanitizers.log
+phase2-created	??	493	2800233e3ee4691f8e15ee036290633ebdf39e3a4f701459b01faeb1a453e3f8	docs/development/evidence/do0252-final-closure/07-c17-strict.log
+phase2-created	??	1244	51d78c7d5a1f7adef03fbeedcac582e3759fe65ebc4c1b76092a26ebeb622d69	docs/development/evidence/do0252-final-closure/08-publication-safety.log
+phase2-created	??	1795	6a0bd196f0752aad61efc78221ef350019464e9d008a66d4d5ea787467c84667	docs/development/evidence/do0252-final-closure/09-separate-compilation.log
+phase2-created	??	2129	fc9633018e264b88191d8ff2c2111e80925dba55a93acc4c89ca6fa7337492a0	docs/development/evidence/do0252-final-closure/10-before-fix-c01.log
+phase2-created	??	1942	611201b0d96738d31f31cacf93a2c0c83305c1d83f7fe376f50ad052a0cf1671	docs/development/evidence/do0252-final-closure/11-before-fix-c01-interruption.log
+phase2-created	??	3059	c80047cbfbd2aaae220f7f8db2d11679252112a1b0d7096da6641e2d10902757	docs/development/evidence/do0252-final-closure/SHA256SUMS
+phase2-created	??	782	599ff80ec6cb34c5dbbf0e35d1b282c85016d6c793c47f646abc3ee18c6504d2	docs/development/evidence/do0252-final-closure/gates.tsv
+phase2-created	??	1930	4f6d6ccc00fc97c5f77b1b67b3081c9aa045c541adf1c46ca98f653549269122	docs/development/evidence/do0252-final-closure/run-gates.sh
+pre-existing-untracked	??	504359	5d56ce21fef1d067066bcaf9880ffd86d08da9676efa498bd2e941a5bc52b0c2	reports/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio-report.pdf
+pre-existing-untracked	??	44125	82d404cd13f91bbf08deea98a5bc0c1fd0710f5c4b11fcca07b441cd9c471a87	reports/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio/source/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio-report.html
+pre-existing-untracked	??	34375	19e63a53d3f26e58657671c8a35dbf7982b1d021f8adec59ce7a8d236d887053	reports/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio/source/2026-12-29-1940-historical-reconciliation-and-baseline-verificatio-report.md
+pre-existing-untracked	??	486365	027a77968ae9145a01a35a634c200fa7d015e4298de26592296558d04b05f0b2	reports/2026-12-29-2112-correction-historical-reconciliation-and-baseline-/2026-12-29-2112-correction-historical-reconciliation-and-baseline--report.pdf
+pre-existing-untracked	??	31459	b22019c3605b2f6ba61a7dcb6e4cee66ff6866c817ae8126dd7957e03848078e	reports/2026-12-29-2112-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2112-correction-historical-reconciliation-and-baseline--report.html
+pre-existing-untracked	??	21969	6ae3f7b1d95f76721909526494f64e4754205870b9f0f5cebab99878e7e51300	reports/2026-12-29-2112-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2112-correction-historical-reconciliation-and-baseline--report.md
+pre-existing-untracked	??	534148	8d5e3e665fbd8b715d50114fa0e3f32e507040822759cc0ffc269f1c42f5ce6c	reports/2026-12-29-2126-correction-historical-reconciliation-and-baseline-/2026-12-29-2126-correction-historical-reconciliation-and-baseline--report.pdf
+pre-existing-untracked	??	39691	2da966f3f237960f5f0acebf953cd67fbf025848abc75125027b5fd36691c5e4	reports/2026-12-29-2126-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2126-correction-historical-reconciliation-and-baseline--report.html
+pre-existing-untracked	??	29570	82f65ffe7b9ea91b53aac60d15c4cb0b9f7191ed001209f23ac351e2596bb9a0	reports/2026-12-29-2126-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2126-correction-historical-reconciliation-and-baseline--report.md
+pre-existing-untracked	??	485125	f32e4b338636c291b65ae9f9ced2ce381c47d1b19446389e6b2742da6f108fbf	reports/2026-12-29-2301-correction-historical-reconciliation-and-baseline-/2026-12-29-2301-correction-historical-reconciliation-and-baseline--report.pdf
+pre-existing-untracked	??	29678	62029d026cca2b1db46093d7f7d1420c47670cec1d2b820a84730416867985c9	reports/2026-12-29-2301-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2301-correction-historical-reconciliation-and-baseline--report.html
+pre-existing-untracked	??	20039	c58a971bb60d53c09ed46a248f7fbaa81f35bcb6ad60b1f5cc259c044130bbcb	reports/2026-12-29-2301-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2301-correction-historical-reconciliation-and-baseline--report.md
+pre-existing-untracked	??	486947	7822f4ac314c7334831712b6673025b5cbcbe82840e1fed4f1063d7df46cfe8b	reports/2026-12-29-2305-correction-historical-reconciliation-and-baseline-/2026-12-29-2305-correction-historical-reconciliation-and-baseline--report.pdf
+pre-existing-untracked	??	30173	3d8006d3ce968a6f74491b79697194760aa19c6050023bb290de6453ddcd2097	reports/2026-12-29-2305-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2305-correction-historical-reconciliation-and-baseline--report.html
+pre-existing-untracked	??	20564	e66ea853aa3cbff93a535f4fb75c925cdf77200187360af994572049831435f6	reports/2026-12-29-2305-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2305-correction-historical-reconciliation-and-baseline--report.md
+pre-existing-untracked	??	487832	a2c3cb86caf2f1ec3d0f28ecddc79c65da2e4080842624d9b5499347bd501c24	reports/2026-12-29-2313-correction-historical-reconciliation-and-baseline-/2026-12-29-2313-correction-historical-reconciliation-and-baseline--report.pdf
+pre-existing-untracked	??	28272	872aeabfe37e0f2f9014a63092ecf655b1c651109c54cfa8c222a4006534cd41	reports/2026-12-29-2313-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2313-correction-historical-reconciliation-and-baseline--report.html
+pre-existing-untracked	??	18695	6c6a090b72b146ab4997e39d14cfa0ff716a48bc85b27b7c1604ee66a182e328	reports/2026-12-29-2313-correction-historical-reconciliation-and-baseline-/source/2026-12-29-2313-correction-historical-reconciliation-and-baseline--report.md
+pre-existing-untracked	??	482613	59f93b0e5d774f79212f23a097a57dab370814f01599481c78c3300aeeee1427	reports/2026-12-29-2330-phase-1-architectural-evidence-handover/2026-12-29-2330-phase-1-architectural-evidence-handover-report.pdf
+pre-existing-untracked	??	32437	83946fac008960eb9e492a5d94865f9d9ff16e467486c3fa15c06eead9c9e480	reports/2026-12-29-2330-phase-1-architectural-evidence-handover/source/2026-12-29-2330-phase-1-architectural-evidence-handover-report.html
+pre-existing-untracked	??	23333	b7da36a728c3f7fe647a701437f6ede0c8750fe2fe5c9cf418089e00e238f8ab	reports/2026-12-29-2330-phase-1-architectural-evidence-handover/source/2026-12-29-2330-phase-1-architectural-evidence-handover-report.md
+pre-existing-untracked	??	492529	c9fdca4d8fa2464c28a103c4aa2f11b5a061e248a0d0ffaba2bb030f2d669dab	reports/2026-12-30-0016-correction-phase-1-architectural-evidence-handover/2026-12-30-0016-correction-phase-1-architectural-evidence-handover-report.pdf
+pre-existing-untracked	??	34511	800b43ddabf178c7407acb8b524669dd6d514175ea51cb2c84e9839495b52617	reports/2026-12-30-0016-correction-phase-1-architectural-evidence-handover/source/2026-12-30-0016-correction-phase-1-architectural-evidence-handover-report.html
+pre-existing-untracked	??	24144	c1cd7ad1a311fec1b624ccab8068349d33cbcd28ccd3a56b637f289e8c641be3	reports/2026-12-30-0016-correction-phase-1-architectural-evidence-handover/source/2026-12-30-0016-correction-phase-1-architectural-evidence-handover-report.md
+pre-existing-untracked	??	488302	13dbf5f1a2697f028736b9d770cc43e0c8e45b814fe2236d599643f138e0cfd1	reports/2026-12-30-0033-correction-phase-1-architectural-evidence-handover/2026-12-30-0033-correction-phase-1-architectural-evidence-handover-report.pdf
+pre-existing-untracked	??	28734	3866e22d729fe5eb717ca969721a8dcdc1fcb1421814c7d6a3002a73aaeb8905	reports/2026-12-30-0033-correction-phase-1-architectural-evidence-handover/source/2026-12-30-0033-correction-phase-1-architectural-evidence-handover-report.html
+pre-existing-untracked	??	19226	c6805a424d9d2b98a142d8edd1bf8c8b04db5e0cf5c4bd421ee32958b3c94df7	reports/2026-12-30-0033-correction-phase-1-architectural-evidence-handover/source/2026-12-30-0033-correction-phase-1-architectural-evidence-handover-report.md
+pre-existing-untracked	??	484446	17de57894be39a10d930cd9d02e839688919c12712733b960dbc58e519e017b4	reports/2026-12-30-0100-phase-1-final-evidence-inspection/2026-12-30-0100-phase-1-final-evidence-inspection-report.pdf
+pre-existing-untracked	??	31722	0026d5638c325fd3e1b7dc337025c6fc28d9eeafd8363067a94276f3428e3b28	reports/2026-12-30-0100-phase-1-final-evidence-inspection/source/2026-12-30-0100-phase-1-final-evidence-inspection-report.html
+pre-existing-untracked	??	22634	a0739f1476c86935a2f4123435b3a0764c24077e1d2d705512288d31717a0c50	reports/2026-12-30-0100-phase-1-final-evidence-inspection/source/2026-12-30-0100-phase-1-final-evidence-inspection-report.md
+external-devbridge-report	??	525497	21973ad070959fe2035de6bc4b75e4816a25644421b3e6f5fecd7288519bf5df	reports/2026-12-30-0216-do025-2-final-safety-and-architecture-closure/2026-12-30-0216-do025-2-final-safety-and-architecture-closure-report.pdf
+external-devbridge-report	??	46563	8f2c77be09c07be567aea966bbc7e7e98301470babe92424228aa03ca4f79621	reports/2026-12-30-0216-do025-2-final-safety-and-architecture-closure/source/2026-12-30-0216-do025-2-final-safety-and-architecture-closure-report.html
+external-devbridge-report	??	36993	1cb89f2bc54b87aec1e9769b8a6f13cb96ffaf2ca49723ba2a0b7afa5d501f29	reports/2026-12-30-0216-do025-2-final-safety-and-architecture-closure/source/2026-12-30-0216-do025-2-final-safety-and-architecture-closure-report.md
+pre-existing-untracked	??	13030	b24e47d17bcec2c8d6157e7f0b456c2aa42972fcce747339b24efbc834c1cc8a	scripts/render_report_pdf.py

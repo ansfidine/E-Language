@@ -1,0 +1,28 @@
+$ cargo test -p ec-cli --features ec-cli/test-support --test separate_compilation
+# started 2026-12-29T18:02:59Z
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running tests/separate_compilation.rs (target/debug/build/ec-cli/4fe47f0e3a1e5345/out/separate_compilation-4fe47f0e3a1e5345)
+
+running 18 tests
+test backend_trace_detects_a_bypassed_selector ... ok
+test manifest_binds_exact_module_sources_for_shared_basenames ... ok
+test separate_backend_links_native_scalar_calls ... ok
+test manifest_interface_fingerprint_covers_ordered_parameter_types ... ok
+test separate_backend_preserves_mixed_language_examples ... ok
+test competing_builds_are_locked_out_without_replacing_the_previous_output ... ok
+test killed_lock_holder_releases_the_destination_for_restart ... ok
+test module_symbols_are_stable_across_relocation_order_and_unrelated_insertion ... ok
+test separate_runtime_interface_keeps_private_registries_in_one_runtime_unit ... ok
+test separate_module_headers_are_public_only_and_entry_is_dedicated ... ok
+test manifest_content_and_interface_fingerprints_distinguish_change_classes ... ok
+test failed_separate_manifest_or_link_preserves_the_previous_executable ... ok
+test manifest_binds_native_inputs_capabilities_and_relocated_identities ... ok
+test manifest_interface_fingerprint_covers_return_types_and_structure_layouts ... ok
+test separate_backend_matches_single_unit_for_multiple_modules ... ok
+test separate_runtime_registry_is_authoritative_across_modules ... ok
+test run_and_build_honor_the_separate_selector_in_both_profiles ... ok
+test separate_backend_preserves_negative_runtime_contracts ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.61s
+
+# finished 2026-12-29T18:03:04Z duration=5s exit=0
